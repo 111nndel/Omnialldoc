@@ -615,23 +615,6 @@ class _NativeDeckScreenState extends State<NativeDeckScreen> {
     'h': next.height,
   });
 
-  Future<void> duplicateSlide() => action(() async {
-    await applyPendingText();
-    if (!mounted) return;
-    final previous = data!, source = index;
-    final update = await engine!.editAndInspect(previous, {
-      'action': 'duplicate_slide',
-      'slide': source,
-    });
-    await load(
-      update.bytes,
-      preview: update.preview,
-      selected: source + 1,
-      changed: true,
-    );
-    if (mounted) history.push(previous, position: source);
-  });
-
   Future<bool> confirmRemoval(String title) async =>
     await showDialog<bool>(
       context: context,
@@ -680,24 +663,39 @@ class _NativeDeckScreenState extends State<NativeDeckScreen> {
     if (mounted) history.push(previous, position: previousIndex);
     message('Слайд удалён');
   });
-  Future<void> moveSlide(int target, {bool toEnd = false, int? first, int? last}) => action(() async {
-    if (data == null || target < 0 || target >= slides.length) return;
+  Future<void> changeSlides(
+    String command, {
+    int? first,
+    int? last,
+    int? target,
+    bool toEnd = false,
+  }) => action(() async {
+    if (data == null) return;
     await applyPendingText();
     if (!mounted) return;
-    if (toEnd) target = slides.length - 1;
     final previous = data!, previousIndex = index;
+    final start = first ?? index, end = last ?? start;
+    if (command == 'duplicate_slide' && slides.length + end - start + 1 > 256) {
+      message('После копирования будет больше 256 слайдов.');
+      return;
+    }
+    if (command == 'reverse_slides' && start == end) {
+      message('Выберите хотя бы два слайда.');
+      return;
+    }
+    final to = toEnd ? slides.length - 1 : target;
     final update = await engine!.editAndInspect(previous, {
-      'action': 'move_slide',
-      'slide': first ?? index,
+      'action': command,
+      'slide': start,
       'through': ?last,
-      'to': target,
+      'to': ?to,
     });
-    await load(
-      update.bytes,
-      preview: update.preview,
-      selected: target,
-      changed: true,
-    );
+    final selected = switch (command) {
+      'duplicate_slide' => end + 1,
+      'reverse_slides' => index >= start && index <= end ? start + end - index : index,
+      _ => to!,
+    };
+    await load(update.bytes, preview: update.preview, selected: selected, changed: true);
     if (mounted) history.push(previous, position: previousIndex);
   });
 
@@ -1168,7 +1166,7 @@ class _NativeDeckScreenState extends State<NativeDeckScreen> {
         'Дублировать': EditorTool(
           'Дублировать слайд',
           Icons.copy_outlined,
-          onPressed: !busy && slides.length < 256 ? duplicateSlide : null,
+          onPressed: !busy && slides.length < 256 ? () => changeSlides('duplicate_slide') : null,
         ),
         'Заметки': EditorTool(
           'Заметки',
@@ -1198,13 +1196,13 @@ class _NativeDeckScreenState extends State<NativeDeckScreen> {
             EditorTool(
               'На один слайд выше',
               Icons.arrow_upward,
-              onPressed: !busy && index > 0 ? () => moveSlide(index - 1) : null,
+              onPressed: !busy && index > 0 ? () => changeSlides('move_slide', target: index - 1) : null,
             ),
             EditorTool(
               'На один слайд ниже',
               Icons.arrow_downward,
               onPressed: !busy && index + 1 < slides.length
-                  ? () => moveSlide(index + 1)
+                  ? () => changeSlides('move_slide', target: index + 1)
                   : null,
             ),
             EditorTool(
@@ -1216,19 +1214,45 @@ class _NativeDeckScreenState extends State<NativeDeckScreen> {
                 current: index,
                 count: slides.length,
                 disabled: busy || slides.length < 2,
-                move: (first, last, to) => moveSlide(to, first: first, last: last),
+                move: (first, last, to) => changeSlides(
+                  'move_slide', target: to, first: first, last: last,
+                ),
+              ),
+            ),
+            EditorTool(
+              'Копирование и разворот диапазона',
+              Icons.copy_all_outlined,
+              builder: (_) => DocumentRangePanel(
+                key: ObjectKey(data),
+                slides: true,
+                current: index,
+                count: slides.length,
+                actions: [
+                  (
+                    label: 'Обратный порядок слайдов',
+                    icon: Icons.swap_vert,
+                    onPressed: busy || slides.length < 2 ? null : (first, last) =>
+                        changeSlides('reverse_slides', first: first, last: last),
+                  ),
+                  (
+                    label: 'Дублировать слайды',
+                    icon: Icons.copy_all_outlined,
+                    onPressed: busy || slides.length >= 256 ? null : (first, last) =>
+                        changeSlides('duplicate_slide', first: first, last: last),
+                  ),
+                ],
               ),
             ),
             EditorTool(
               'В начало',
               Icons.first_page,
-              onPressed: !busy && index > 0 ? () => moveSlide(0) : null,
+              onPressed: !busy && index > 0 ? () => changeSlides('move_slide', target: 0) : null,
             ),
             EditorTool(
               'В конец',
               Icons.last_page,
               onPressed: !busy && index + 1 < slides.length
-                  ? () => moveSlide(slides.length - 1, toEnd: true)
+                  ? () => changeSlides('move_slide', toEnd: true)
                   : null,
             ),
           ],

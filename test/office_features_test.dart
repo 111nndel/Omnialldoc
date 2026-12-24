@@ -2,6 +2,7 @@ import 'package:artofficecraft_mobile/native/native_word_screen.dart';
 import 'package:artofficecraft_mobile/native/native_grid_screen.dart';
 import 'package:artofficecraft_mobile/native/native_deck_screen.dart';
 import 'package:artofficecraft_mobile/native/native_pdf_screen.dart';
+import 'package:artofficecraft_mobile/native/document_range_panel.dart';
 import 'pdf_session_lifetime_test.dart' show MemoryPdfRenderer;
 import 'package:artofficecraft_mobile/ui/pdf_viewport.dart';
 import 'package:artofficecraft_mobile/ui/editor_tools.dart';
@@ -57,6 +58,70 @@ Future<void> historyAction(WidgetTester tester, bool undo) async {
 }
 
 void main() {
+  test('PDF page lists allow descending intervals and reject ambiguous input', () {
+    expect(parsePageList('5, 2–4; 8 - 6, 1', 8), [4, 1, 2, 3, 7, 6, 5, 0]);
+    expect(parsePageList('10000-1', 10000), hasLength(10000));
+    for (final invalid in ['', '1,', '0', '1.2', '2-5,3', '-1', '1-9', '2--3', '1,1']) {
+      expect(parsePageList(invalid, 8), isNull, reason: invalid);
+    }
+  });
+
+  testWidgets('Export selected PDF pages without changing the document', (tester) async {
+    final backend = FeaturesBackend({
+      'pages': [
+        for (var i = 0; i < 5; i++)
+          {'index': i, 'width': 595, 'height': 842, 'rotation': 0},
+      ],
+    });
+    final files = RecordingDocumentFiles();
+    await setup(tester, const Size(393, 873), 1, NativePdfScreen(
+      backend: backend, files: files, renderer: MemoryPdfRenderer(),
+      launch: EditorLaunch(bytes: await backend.create(), name: 'Book.pdf'),
+    ));
+    await tool(tester, 'Страницы', 'Сохранить страницы по списку');
+    final field = find.byKey(const Key('pdf-export-list'));
+    await tester.enterText(field, '2, 2-4');
+    await tester.pumpAndSettle();
+    await press(tester, 'Сохранить выбранные страницы');
+    expect(backend.requests, isEmpty);
+    await tester.enterText(field, '5, 3-1');
+    await tester.pumpAndSettle();
+    await press(tester, 'Сохранить выбранные страницы');
+    expect(backend.requests.single, {
+      'action': 'extract_pages', 'page': 4, 'pages': [4, 2, 1, 0],
+    });
+    expect(files.name, 'Book-selection.pdf');
+    expect(tester.widget<EditorToolPanel>(find.byType(EditorToolPanel)).undo, isNull);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Slide range copies and reversals are independently undoable', (tester) async {
+    final backend = FeaturesBackend({
+      'width': 960, 'height': 540,
+      'slides': [for (var i = 0; i < 3; i++) {'id': i, 'shapes': []}],
+    });
+    await setup(tester, const Size(393, 873), 1, NativeDeckScreen(
+      backend: backend, launch: EditorLaunch(bytes: await backend.create()),
+    ));
+    Future<void> apply(String command) async {
+      await tool(tester, 'Вид', 'Порядок слайдов');
+      await press(tester, 'Копирование и разворот диапазона');
+      await tester.enterText(find.byKey(const Key('deck-range-first')), '1');
+      await tester.enterText(find.byKey(const Key('deck-range-last')), '2');
+      await press(tester, command);
+    }
+    Iterable ids() => (backend.viewed!['slides'] as List).map((s) => s['id']);
+    await apply('Дублировать слайды');
+    expect(ids(), [0,1,0,1,2]);
+    await apply('Обратный порядок слайдов');
+    expect(ids(), [1,0,0,1,2]);
+    await historyAction(tester, true);
+    expect(ids(), [0,1,0,1,2]);
+    await historyAction(tester, true);
+    expect(ids(), [0,1,2]);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('Word moves a paragraph and restores it with undo', (tester) async {
     final backend = FeaturesBackend({
       'tables': 0,
@@ -173,6 +238,14 @@ void main() {
     expect(backend.requests.single, {
       'action': 'paragraph', 'block': 0, 'case': 'upper', 'start': 2, 'end': 4,
     });
+    await tool(tester, 'Главная', 'Изменить регистр');
+    await press(tester, 'Как в предложении');
+    expect(backend.requests.last['case'], 'sentence');
+    final home = tester.widget<EditorToolPanel>(find.byType(EditorToolPanel))
+        .sections.firstWhere((s) => s.label == 'Главная');
+    home.tools.firstWhere((t) => t.label == 'Убрать лишние пробелы').onPressed!();
+    await tester.pumpAndSettle();
+    expect(backend.requests.last['case'], 'spaces');
     expect(tester.takeException(), isNull);
   });
 

@@ -162,3 +162,78 @@ class _DocumentRangePanelState extends State<DocumentRangePanel> {
     );
   }
 }
+
+/// Parse one-based page numbers into a bounded, ordered list of distinct indices.
+/// Descending intervals are useful for scans loaded in reverse order.
+List<int>? parsePageList(String input, int count) {
+  if (input.isEmpty || input.length > 4096 || count < 1 || count > 10000) {
+    return null;
+  }
+  final result = <int>{};
+  final interval = RegExp(r'^([0-9]{1,5})(?:\s*[-–—]\s*([0-9]{1,5}))?$');
+  for (final part in input.split(RegExp('[,;]'))) {
+    final match = interval.firstMatch(part.trim());
+    if (match == null) return null;
+    final start = int.parse(match[1]!);
+    final end = int.parse(match[2] ?? match[1]!);
+    if (start < 1 || end < 1 || start > count || end > count) return null;
+    final step = end < start ? -1 : 1;
+    for (var page = start; ; page += step) {
+      if (!result.add(page - 1)) return null;
+      if (page == end) break;
+    }
+  }
+  return result.toList(growable: false);
+}
+
+class PdfPageListPanel extends StatefulWidget {
+  const PdfPageListPanel({super.key, required this.count, required this.onExport});
+
+  final int count;
+  final ValueChanged<List<int>>? onExport;
+
+  @override
+  State<PdfPageListPanel> createState() => _PdfPageListPanelState();
+}
+
+class _PdfPageListPanelState extends State<PdfPageListPanel> {
+  String input = '';
+
+  @override
+  Widget build(BuildContext context) {
+    final selection = parsePageList(input, widget.count);
+    final export = widget.onExport;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        TextField(
+          key: const Key('pdf-export-list'),
+          enabled: export != null,
+          autocorrect: false,
+          maxLines: 3,
+          minLines: 1,
+          maxLength: 4096,
+          decoration: InputDecoration(
+            labelText: tr(context, 'Страницы в нужном порядке'),
+            hintText: '1, 3-5, 9-7',
+            helperText: '1–${widget.count}',
+            errorMaxLines: 3,
+            errorText: input.isEmpty || selection != null ? null
+                : tr(context, 'Проверьте номера, границы диапазонов и повторы.'),
+            counterText: '',
+          ),
+          onChanged: (value) => setState(() => input = value),
+        ),
+        const SizedBox(height: 8),
+        FilledButton.icon(
+          onPressed: selection == null || export == null ? null : () {
+            FocusManager.instance.primaryFocus?.unfocus();
+            export(selection);
+          },
+          icon: const Icon(Icons.save_alt),
+          label: const UiText('Сохранить выбранные страницы'),
+        ),
+      ],
+    );
+  }
+}

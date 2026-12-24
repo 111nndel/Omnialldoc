@@ -2,6 +2,14 @@ import 'package:flutter/material.dart';
 
 import 'editor_tools.dart';
 
+const textCaseOptions = [
+  ('ВСЕ ПРОПИСНЫЕ', 'upper'),
+  ('все строчные', 'lower'),
+  ('Каждое Слово С Прописной', 'title'),
+  ('Как в предложении', 'sentence'),
+  ('Инвертировать регистр', 'toggle'),
+];
+
 // Labels and ordering are taken from the approved HTML v1.3.
 const officeToolLabels = <String, Map<String, List<String>>>{
   'word': {
@@ -16,6 +24,7 @@ const officeToolLabels = <String, Map<String, List<String>>>{
       'Цвет выделения текста',
       'Изменить регистр',
       'Очистить форматирование текста',
+      'Убрать лишние пробелы',
     ],
     'Вставка': [
       'Таблица',
@@ -58,6 +67,7 @@ const officeToolLabels = <String, Map<String, List<String>>>{
       'Сортировать',
       'Выделить диапазон',
       'Удалить дубликаты',
+      'Текст в ячейках',
       'Проверка данных',
       'Условный формат',
     ],
@@ -103,6 +113,7 @@ const officeToolLabels = <String, Map<String, List<String>>>{
       'Удалить диапазон страниц',
       'Порядок страниц',
       'Сохранить диапазон страниц',
+      'Сохранить страницы по списку',
       'Объединить PDF',
     ],
     'Изменить': ['Текст PDF', 'Изображения PDF', 'Скан и OCR', 'Конвертация'],
