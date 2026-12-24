@@ -108,7 +108,14 @@ void main() {
       await press(tester, 'Копирование и разворот диапазона');
       await tester.enterText(find.byKey(const Key('deck-range-first')), '1');
       await tester.enterText(find.byKey(const Key('deck-range-last')), '2');
-      await press(tester, command);
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pumpAndSettle();
+      final button = find.text(command);
+      await tester.ensureVisible(button);
+      await tester.pumpAndSettle();
+      expect(button.hitTestable(), findsOneWidget);
+      await tester.tap(button);
+      await tester.pumpAndSettle();
     }
     Iterable ids() => (backend.viewed!['slides'] as List).map((s) => s['id']);
     await apply('Дублировать слайды');
