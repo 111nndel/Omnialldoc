@@ -16,7 +16,8 @@ The review screen can copy text or save UTF-8 TXT. In PDF, open the file menu an
 Choose **Document fields** after scanning a photo. Bundled
 [RussianDocsOCR](https://github.com/protei300/RussianDocsOCR) recognizes supported
 Russian passports, registration pages, SNILS, driving licences, birth
-certificates, vehicle registration certificates and migration cards. The
+certificates, vehicle registration certificates, tax ID certificates (INN),
+migration cards and Russian visas. The
 Android app uses the Kotlin port. Desktop uses the .NET port with a bundled
 runtime. PP-OCR reads general Russian and English text.
 

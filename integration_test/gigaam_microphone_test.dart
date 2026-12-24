@@ -182,6 +182,8 @@ void main() {
         expect(values.length, greaterThanOrEqualTo(8));
       }
       const types = [
+        'INN_2017',
+        'VISARUS_ALL',
         'INTPASSPORTADDR_ALL',
         'MIGRATIONCARD_ALL',
         'SNILS_1996',

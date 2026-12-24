@@ -59,7 +59,8 @@ def nuget_notices(project, fields):
 
 def structured_fields(bundle, work):
     address = next(photo for photo in TEST_FIXTURES if photo.parent.name == 'INTPASSPORTADDR_ALL')
-    fixtures = (*RELEASE_OCR_FIXTURES, address)
+    fixtures = (*RELEASE_OCR_FIXTURES, address,
+                *(photo for photo in TEST_FIXTURES if photo.parent.name in {'INN_2017', 'VISARUS_ALL'}))
     reference = source_checkout(
         work, 'reference', RDOCS_REFERENCE, RDOCS_REFERENCE_COMMIT,
         ['document_processing/config', TEMPLATES.as_posix(),

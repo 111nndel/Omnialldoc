@@ -50,6 +50,23 @@ class UpdaterTests(unittest.TestCase):
             self.assertEqual(changed['RussianDocsOCR']['state'], 'REVIEW')
             self.assertGreaterEqual(sum(item['state'] == 'REVIEW' for item in changed.values()), 3)
 
+    def test_metadata_auth_only_on_direct_github_api_requests(self):
+        import io
+        with patch.dict(m.os.environ, GH_TOKEN='test-only'), patch.object(
+            m.urllib.request, 'urlopen', side_effect=lambda *a, **kw: io.BytesIO(b'{}')
+        ) as get:
+            for url, auth in [
+                ('https://api.github.com/repos/owner/project', 'Bearer test-only'),
+                ('https://api.github.com.example.org/', None),
+                ('https://raw.githubusercontent.com/owner/project/main/lock', None),
+                ('https://huggingface.co/api/models/example', None),
+                ('http://api.github.com/', None),
+            ]:
+                self.assertEqual(m._metadata(url), {})
+                req = get.call_args.args[0]
+                self.assertEqual(req.get_header('Authorization'), auth)
+                self.assertNotIn('Authorization', req.headers)
+
     def test_versions(self):
         self.assertLess(m.version('v0.14.0'), m.version('v0.15.0'))
         for t in ('main', 'v0.14.0-rc', '../x', 'v0.01.0'):
