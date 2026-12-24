@@ -50,15 +50,19 @@ def remote_commit(repo,tag):
     return sha
 
 def latest(name):
-    req=urllib.request.Request(f'https://api.github.com/repos/storytold/{name}/releases/latest',
-        headers={'Accept':'application/vnd.github+json','User-Agent':'ArtOfficeCraft-Upstream-Check/1.0'})
-    with urllib.request.urlopen(req,timeout=20) as resp: j=json.load(resp)
+    j = _metadata(f'https://api.github.com/repos/storytold/{name}/releases/latest')
     tag=j['tag_name'];version(tag)
     if j.get('prerelease') or j.get('draft'):raise RuntimeError('Unstable release')
     return tag
 
 def _metadata(url):
-    with urllib.request.urlopen(url, timeout=30) as response:
+    request = urllib.request.Request(url, headers={'User-Agent': 'Omnialldoc-Update-Check'})
+    if request.type == 'https' and request.host == 'api.github.com':
+        request.add_header('Accept', 'application/vnd.github+json')
+        token = os.environ.get('GH_TOKEN')
+        if token:
+            request.add_unredirected_header('Authorization', f'Bearer {token}')
+    with urllib.request.urlopen(request, timeout=30) as response:
         return json.load(response)
 
 

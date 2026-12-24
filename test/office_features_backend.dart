@@ -152,6 +152,17 @@ class FeaturesBackend implements DocumentBackend {
         final w = page['width'];
         page['width'] = page['height'];
         page['height'] = w;
+      case 'duplicate_slide':
+      case 'reverse_slides':
+        final slides = data['slides'] as List;
+        final first = request['slide'] as int;
+        final end = (request['through'] as int? ?? first) + 1;
+        final group = slides.sublist(first, end);
+        if (request['action'] == 'duplicate_slide') {
+          slides.insertAll(end, group);
+        } else {
+          slides.setRange(first, end, group.reversed);
+        }
       case 'move_slide':
       case 'move_to':
         final deck = request['action'] == 'move_slide';

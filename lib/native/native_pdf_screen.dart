@@ -600,7 +600,9 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
     await rememberCurrent();
     tip('Копия PDF сохранена. Подписи могут стать недействительными.');
   });
-  Future<void> exportPages(int first, int last, [String? subset]) => execute(() async {
+  Future<void> exportPages(
+    int first, int last, {String? subset, List<int>? order}
+  ) => execute(() async {
     if (first == last && (subset == 'odd' && first.isOdd || subset == 'even' && first.isEven)) {
       tip('В диапазоне нет страниц выбранной чётности');
       return;
@@ -611,7 +613,7 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
       'action': 'extract_pages',
       'subset': ?subset,
       'page': first,
-      'through': last,
+      if (order == null) 'through': last else 'pages': order,
     });
     if (!mounted) return;
     final stem = filename.replaceFirst(
@@ -621,7 +623,9 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
     final path = await widget.files.save(
       kind: EditorKind.pdf,
       bytes: bytes,
-      name: '$stem-${first + 1}-${last + 1}${subset == null ? '' : '-$subset'}.pdf',
+      name: order != null
+          ? '$stem-selection.pdf'
+          : '$stem-${first + 1}-${last + 1}${subset == null ? '' : '-$subset'}.pdf',
     );
     if (path != null) tip('Диапазон страниц сохранён');
   });
@@ -1429,6 +1433,16 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
           Icons.merge_type,
           onPressed: busy || engine is! PdfMergeDocuments ? null : mergePdf,
         ),
+        'Сохранить страницы по списку': EditorTool(
+          'Сохранить страницы по списку',
+          Icons.format_list_numbered,
+          builder: (_) => PdfPageListPanel(
+            key: ObjectKey(contents),
+            count: pages.length,
+            onExport: busy ? null : (order) =>
+                exportPages(order.first, order.last, order: order),
+          ),
+        ),
         'Сохранить диапазон страниц': EditorTool(
           'Сохранить диапазон страниц',
           Icons.file_copy_outlined,
@@ -1446,7 +1460,7 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
                 (
                   label: label,
                   icon: icon,
-                  onPressed: busy ? null : (a, b) => exportPages(a, b, subset),
+                  onPressed: busy ? null : (a, b) => exportPages(a, b, subset: subset),
                 ),
             ],
           ),

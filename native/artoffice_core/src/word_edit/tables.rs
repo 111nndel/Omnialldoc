@@ -108,7 +108,9 @@ pub(super) fn edit(doc: &mut Document, j: &J) -> Result<(), String> {
             replace_text(p, text)?;
         }
         "add_row" if fits(rows+1, cols) => table.insert_row(row+1, row),
-        "add_column" if fits(rows, cols+1) => table.insert_col(col+1),
+        "add_column" if fits(rows, cols+1) => {
+            if !table.insert_col(col + 1) { return Err("Cannot insert table column".into()); }
+        }
         "delete_row" if rows > 1 => table.delete_row(row),
         "delete_column" if cols > 1 => table.delete_col(col),
         _ => return Err("Unsupported table operation or size".into()),

@@ -37,6 +37,8 @@ jobs:
           rustup override set 1.99.1
       - name: Report upstream engine and model changes without modifying pins
         continue-on-error: ${{ github.event_name != 'schedule' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: python tools/engine_updater.py check --models
       - name: Verify sources and resolve updated path dependencies
         id: resolve
@@ -45,6 +47,7 @@ jobs:
           python tools/engine_updater.py stage
           python tools/sync_native_pins.py
           cargo update --workspace --manifest-path native/artoffice_core/Cargo.toml
+          git diff -- native/artoffice_core/Cargo.toml native/artoffice_core/Cargo.lock
       - name: Run adapter and updater tests
         if: steps.resolve.outcome == 'success'
         run: |

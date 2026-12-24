@@ -7,10 +7,10 @@ The interface supports English and Russian.
 
 | Editor | What you can do |
 | --- | --- |
-| DOCX | Format text, navigate headings, edit simple tables and dictate in Russian. |
-| XLSX | Edit formulas, calculate totals, sort, filter and remove duplicate rows. |
-| PPTX | Edit text and notes, arrange objects and change slide backgrounds. |
-| PDF | Search, annotate, reorder pages and add searchable text to scans. |
+| DOCX | Format and clean text, navigate headings, edit simple tables and dictate in Russian. |
+| XLSX | Edit formulas, calculate totals, clean text in batches, sort, filter and remove duplicate rows. |
+| PPTX | Edit text and notes, arrange objects, copy or reverse slide groups and change backgrounds. |
+| PDF | Search, annotate, reorder and export selected pages, and add searchable text to scans. |
 
 **Android upgrade.** On 0.83.0 or earlier, install the next signed APK from Releases over the existing app once. The repository address has changed.
 

@@ -320,10 +320,16 @@ pub extern "C" fn ac_pptx_edit(data:*const u8,n:usize, request:*const u8, req_le
                 deckcraft_model::edit::replace_text(&mut slide.notes, text);
                 slide.has_notes_slide |= !slide.notes.is_empty();
             },
-            "move_slide" => {
+            "move_slide" | "reverse_slides" => {
                 let source = value["slide"].as_u64().and_then(|n| usize::try_from(n).ok())
                     .ok_or("Missing slide index")?;
-                super::move_items(&mut p.slides, &value, source)?;
+                if action == "reverse_slides" {
+                    let range = super::item_range(&value, source, p.slides.len())?;
+                    if range.start() == range.end() { return Err("Select two or more slides".into()); }
+                    p.slides[range].reverse();
+                } else {
+                    super::move_items(&mut p.slides, &value, source)?;
+                }
                 // Preserve section boundaries by position, even for cross-section moves.
                 if !p.sections.is_empty() {
                     let mut slides = p.slides.iter();
@@ -336,23 +342,29 @@ pub extern "C" fn ac_pptx_edit(data:*const u8,n:usize, request:*const u8, req_le
                 }
             },
             "duplicate_slide" => {
-                if p.slides.len() >= MAX_EDITABLE_SLIDES {
+                let source = value["slide"].as_u64().and_then(|n| usize::try_from(n).ok())
+                    .ok_or("Invalid slide index")?;
+                let range = super::item_range(&value, source, p.slides.len())?;
+                let last = *range.end();
+                if p.slides.len() + range.clone().count() > MAX_EDITABLE_SLIDES {
                     return Err("Preview supports at most 256 slides".into());
                 }
-                let source = value["slide"].as_u64().and_then(|n| usize::try_from(n).ok())
-                    .filter(|&i| i < p.slides.len()).ok_or("Invalid slide index")?;
-                let mut copy = p.slides[source].as_ref().clone();
-                let original_id = copy.id;
-                copy.id = SlideId(p.alloc_id().ok_or("No free slide identifier")?);
-                // PPTX shape identifiers are scoped to a slide. Keep its connector,
-                // comment and animation references intact, and reuse package media.
-                if let Some(section) = p.section_of(original_id) {
-                    let members = &mut p.sections[section].slides;
-                    if let Some(position) = members.iter().position(|&id| id == original_id) {
-                        members.insert(position + 1, copy.id);
-                    }
+                // A contiguous copy belongs to the section at its insertion point.
+                let anchor = p.slides[last].id;
+                let mut copies = Vec::with_capacity(last - source + 1);
+                for pos in range {
+                    let mut copy = p.slides[pos].as_ref().clone();
+                    copy.id = SlideId(p.alloc_id().ok_or("No free slide identifier")?);
+                    // Preserve slide-scoped references and reuse package media.
+                    copies.push(Arc::new(copy));
                 }
-                p.slides.insert(source + 1, Arc::new(copy));
+                if let Some(section) = p.section_of(anchor) {
+                    let members = &mut p.sections[section].slides;
+                    let after = members.iter().position(|&id| id == anchor)
+                        .ok_or("Invalid slide sections")? + 1;
+                    members.splice(after..after, copies.iter().map(|s| s.id));
+                }
+                p.slides.splice(last + 1..last + 1, copies);
             },
             "delete_slide"=>{
                 if p.slides.len()<=1 {return Err("Cannot delete last slide".into())}
@@ -562,6 +574,35 @@ mod tests {
         assert!(changed.slides[1].shapes.iter().any(|shape| {
             shape.text.as_ref().is_some_and(|text| text.text() == "Копия")
         }));
+    }
+
+    #[test]
+    fn copying_and_reversing_ranges_keep_notes_and_surrounding_slides() {
+        let a = save(&Presentation::default()).unwrap();
+        let b = edit(&a, json!({"action":"add_slide"}));
+        let c = edit(&b, json!({"action":"add_slide"}));
+        let mut deck = load(&c).unwrap();
+        for (slide, label) in deck.slides.iter_mut().zip(["A", "B", "C"]) {
+            let slide = Arc::make_mut(slide);
+            slide.notes = TextBody::from_text(label);
+            slide.has_notes_slide = true;
+        }
+        deck.sections = vec![deckcraft_model::Section {
+            name: "Test".into(), slides: deck.slides.iter().map(|s| s.id).collect(),
+        }];
+        let original = save(&deck).unwrap();
+        let copied = edit(&original, json!({"action":"duplicate_slide","slide":0,"through":1}));
+        let reversed = edit(&copied, json!({"action":"reverse_slides","slide":2,"through":3}));
+        let result = load(&reversed).unwrap();
+        assert_eq!(result.slides.iter().map(|s| s.notes_text()).collect::<Vec<_>>(), ["A","B","B","A","C"]);
+        assert_eq!(result.sections[0].slides, result.slides.iter().map(|s| s.id).collect::<Vec<_>>());
+        assert!(result.validate().is_empty());
+        for action in ["duplicate_slide", "reverse_slides"] {
+            let req = json!({"action":action,"slide":1,"through":3}).to_string();
+            let invalid = ac_pptx_edit(original.as_ptr(), original.len(), req.as_ptr(), req.len());
+            assert_ne!(invalid.status, 0);
+            super::super::ac_result_free(invalid);
+        }
     }
 
     #[test]

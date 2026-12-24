@@ -241,7 +241,7 @@ pub extern "C" fn ac_xlsx_set_cell(data:*const u8,n:usize, request:*const u8,req
         let address=req.get("address").and_then(Json::as_str).ok_or("Missing A1 address")?;
         let mut wb=workbook(bytes)?;
         let action=req.get("action").and_then(Json::as_str).unwrap_or("value");
-        if matches!(action, "fill_range" | "number_series" | "remove_duplicates" | "range_totals") {
+        if matches!(action, "fill_range" | "number_series" | "transform_text" | "remove_duplicates" | "range_totals") {
             return super::grid_fill::edit(wb, idx, address, &req);
         }
         if action == "merge_range" {

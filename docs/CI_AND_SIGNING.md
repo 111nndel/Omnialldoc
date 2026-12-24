@@ -37,7 +37,11 @@ deployment is allowed. Test/build jobs receive no signing key. No
 `pull_request_target`, self-hosted runner or automatic merge is used.
 
 The Android 16 job covers editor scenarios, screenshots and an in-place upgrade
-of the ordinary app. See [Android CI coverage](android-ci.md). Physical-device
+of the ordinary app. After signing private copies of the test APKs, the runner
+builds installer fixtures while the same emulator checks recent files and touch
+input. The installer runs only after both steps pass and checks that the draft
+survives. The full ARM64 upgrade separately checks the previous published APK
+against its fixed SHA-256 before re-signing both inputs with the same temporary key. See [Android CI coverage](android-ci.md). Physical-device
 checks and visual inspection of representative documents are separate QA work.
 Hosted runner images, Java security patches and downloaded engine artifacts can
 change, so this is a version-pinned pipeline, not a claim of bit-for-bit rebuilds.

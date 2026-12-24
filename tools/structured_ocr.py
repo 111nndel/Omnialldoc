@@ -26,9 +26,9 @@ ORT_ARCHIVE = {
     'sha256': '01518867f78241138b6aa25925802e843a4fa9085af8d303d49e35bbb52aff4d',
 }
 RDOCS_PORT = 'https://github.com/protei300/RussianDocsOCR-ports.git'
-RDOCS_PORT_COMMIT = '95409c3f8bb9abf61afbc725626d5cb22e3df77e'
+RDOCS_PORT_COMMIT = '4da1bd85107320176c4bf61814ae42ba07c2cefc'
 RDOCS_REFERENCE = 'https://github.com/protei300/RussianDocsOCR.git'
-RDOCS_REFERENCE_COMMIT = '3ca3a23082e76f7423ecae945c3898a5dab67737'
+RDOCS_REFERENCE_COMMIT = 'aaf5eb9169f8be116f16cc5576f099b45a196e6e'
 DESUGAR_SOURCE = 'https://raw.githubusercontent.com/google/desugar_jdk_libs/73170c345e6a762fc6a1f0301bb15218850023ef'
 LICENSES = {
     'Desugar-JDK-LICENSE.txt': {
@@ -60,6 +60,8 @@ ORT_PATHS = (
 TEMPLATES = Path('document_processing/pipeline_modules/page_registration/templates')
 MODEL_LOCK = Path('document_processing/models.lock.json')
 TEST_FIXTURES = (
+    Path('conformance/material/INN_2017/synth_01_INN_2017.jpg'),
+    Path('conformance/material/VISARUS_ALL/synth_01_VISARUS_ALL.jpg'),
     Path('samples/BIRTHCERT_1998/2_SYN_BIRTHCERT_2010.jpg'),
     Path('samples/BIRTHCERT_2018/1_SYN_BIRTHCERT_2020.jpg'),
     Path('conformance/material/INTPASSPORTADDR_ALL/synth_01_INTPASSPORTADDR_ALL.jpg'),

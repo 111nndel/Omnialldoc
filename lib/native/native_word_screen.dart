@@ -879,12 +879,7 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
             'Изменить регистр',
             Icons.text_fields,
             children: [
-              for (final (label, mode) in const [
-                ('ВСЕ ПРОПИСНЫЕ', 'upper'),
-                ('все строчные', 'lower'),
-                ('Каждое Слово С Прописной', 'title'),
-                ('Инвертировать регистр', 'toggle'),
-              ])
+              for (final (label, mode) in textCaseOptions)
                 EditorTool(
                   label,
                   Icons.text_fields,
@@ -893,6 +888,13 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
                       : null,
                 ),
             ],
+          ),
+          'Убрать лишние пробелы': EditorTool(
+            'Убрать лишние пробелы',
+            Icons.space_bar,
+            onPressed: editing && inline.text.isNotEmpty
+                ? () => commitInline(patch: {'case': 'spaces'})
+                : null,
           ),
           'Очистить форматирование текста': EditorTool(
             'Очистить форматирование текста',

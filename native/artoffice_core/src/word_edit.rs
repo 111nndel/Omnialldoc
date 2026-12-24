@@ -51,37 +51,20 @@ fn selection(p: &Paragraph, j: &J) -> Result<std::ops::Range<usize>, String> {
 
 // Rebuild text once, keeping each original run and its link and style.
 // A single input character can expand into several output characters.
-fn change_case(p: &mut Paragraph, j: &J) -> Result<(), String> {
-    let mode = j["case"].as_str().filter(|s| matches!(*s, "upper" | "lower" | "toggle" | "title"))
-        .ok_or("Unknown text case")?;
-    let range = selection(p, j)?;
+fn transform_text(p: &mut Paragraph, j: &J) -> Result<(), String> {
+    let edit = super::text_edit::TextEdit::parse(j["case"].as_str())?;
+    let mut writer = edit.start(&p.text, selection(p, j)?);
     let mut output = String::with_capacity(p.text.len());
     let mut start = 0;
-    let mut word_start = true;
     for run in &mut p.runs {
         let end = start + run.len;
         let before = output.len();
         let text = p.text.get(start..end).ok_or("Invalid text run")?;
-        for (i, ch) in text.char_indices() {
-            if !range.contains(&(start + i)) {
-                output.push(ch);
-                continue;
-            }
-            let upper = match mode {
-                "title" => word_start,
-                "toggle" => ch.is_lowercase(),
-                _ => mode == "upper",
-            };
-            if upper { output.extend(ch.to_uppercase()); }
-            else { output.extend(ch.to_lowercase()); }
-            if ch.is_alphanumeric() { word_start = false; }
-            else if ch.is_whitespace() || ch.is_ascii_punctuation() || "«»—–".contains(ch) {
-                word_start = true;
-            }
-        }
+        writer.append(text, start, &mut output);
         run.len = output.len() - before;
         start = end;
     }
+    p.runs.retain(|run| run.len > 0);
     if start != p.text.len() { return Err("Incomplete paragraph runs".into()); }
     if output.len() > 65536 { return Err("Paragraph exceeds 64 KiB".into()); }
     p.text = output;
@@ -91,7 +74,7 @@ fn change_case(p: &mut Paragraph, j: &J) -> Result<(), String> {
 
 fn patch(p:&mut Paragraph,j:&J)->Result<(),String>{
     if let Some(text)=j.get("text") {replace_text(p,text.as_str().ok_or("Text must be a string")?)?;}
-    if j.get("case").is_some() { change_case(p, j)?; }
+    if j.get("case").is_some() { transform_text(p, j)?; }
     if let Some(c)=j.get("char") {
         let object=c.as_object().ok_or("Invalid character properties")?;
         for key in object.keys() {if !["bold","italic","underline","strike","highlight","size","color","clear"].contains(&key.as_str()){return Err("Unsupported character property".into())}}
@@ -561,6 +544,21 @@ mod tests{
      }
      assert!(edit(&input,json!({"action":"paragraph","block":0,"case":"upper","start":1})).is_err());
      assert!(edit(&input,json!({"action":"paragraph","block":0,"case":"unknown"})).is_err());
+ }
+ #[test]
+ fn clean_spaces_and_sentence_case_across_word_styles() {
+     let text = "  пРИВЕТ   мИР!  «ёЖ»  ";
+     let input = bytes(super::super::ac_docx_create(text.as_ptr(), text.len())).unwrap();
+     let styled = edit(&input, json!({"action":"paragraph","block":0,"start":10,"end":14,"char":{"bold":true}})).unwrap();
+     let clean = edit(&styled, json!({"action":"paragraph","block":0,"case":"spaces"})).unwrap();
+     let out = edit(&clean, json!({"action":"paragraph","block":0,"case":"sentence"})).unwrap();
+     let doc = wordcraft_docx::read(&out).unwrap();
+     let p = doc.body[0].as_para().unwrap();
+     assert_eq!(p.text, "Привет мир! «Ёж»");
+     assert_eq!(p.props_of_char("Привет ".len()).bold, Some(true));
+     assert_ne!(p.props_of_char(0).bold, Some(true));
+     let part = edit(&input, json!({"action":"paragraph","block":0,"case":"spaces","start":8,"end":11})).unwrap();
+     assert_eq!(wordcraft_docx::read(&part).unwrap().body[0].as_para().unwrap().text, "  пРИВЕТ мИР!  «ёЖ»  ");
  }
  #[test]fn invalid_selection_and_protected_file_fail(){
   let t="A😀B";let input=bytes(super::super::ac_docx_create(t.as_ptr(),t.len())).unwrap();

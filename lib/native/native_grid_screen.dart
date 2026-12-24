@@ -417,6 +417,10 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
       await task();
     } catch (e) {
       tip(switch (e) {
+        FormatException(message: 'No visible text changed') =>
+          'В видимых ячейках нет текста для изменения.',
+        FormatException(message: 'Cell text too long') =>
+          'После обработки текст не помещается в ячейку.',
         FormatException(message: 'Invalid series seed') =>
           'Введите одно или два числа в начале диапазона.',
         FormatException(message: 'Series destination is occupied') =>
@@ -1014,7 +1018,7 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
           ? 'Выберите диапазон без объединённых ячеек и таблиц Excel'
           : null);
 
-  Future<void> fillSelected([String? direction]) => run(() async {
+  Future<void> applyTextOrFill(String command, {String? direction, String? mode}) => run(() async {
     if (book == null) return;
     final range = selectedRange, blocked = rangeBlockReason(selectedRange);
     if (blocked != null) {
@@ -1022,7 +1026,8 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
       return;
     }
     if (!await applyUndoableEdit({
-      'action': direction == null ? 'number_series' : 'fill_range',
+      'action': command,
+      'mode': ?mode,
       'range': range.address,
       'direction': ?direction,
       if (inputDirty) 'value': input.text,
@@ -1030,7 +1035,7 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
       return;
     }
     inputFocus.unfocus();
-    tip('Диапазон заполнен');
+    tip(mode == null ? 'Диапазон заполнен' : 'Текст в ячейках обновлён');
   });
 
   ({int first, int count, String label}) lineSpan(bool rows) {
@@ -2264,6 +2269,34 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
         overrides: {
           'Строки и столбцы': lineTool(),
           'Сортировать': sortTool(),
+          'Текст в ячейках': EditorTool(
+            'Текст в ячейках',
+            Icons.text_fields,
+            builder: (_) {
+              final range = selectedRange;
+              final blocked = rangeBlockReason(range);
+              if (blocked != null) return UiText(blocked);
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(range.address),
+                  const UiText('Изменится только видимый текст. Формулы и числа сохранятся.'),
+                  for (final (label, mode) in const [
+                    ...textCaseOptions,
+                    ('Убрать лишние пробелы', 'spaces'),
+                  ])
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: FilledButton.tonal(
+                        onPressed: busy || book == null
+                            ? null : () => applyTextOrFill('transform_text', mode: mode),
+                        child: UiText(label),
+                      ),
+                    ),
+                ],
+              );
+            },
+          ),
           'Удалить дубликаты': EditorTool(
             'Удалить дубликаты',
             Icons.filter_alt_off_outlined,
@@ -2368,7 +2401,7 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
                       onPressed: busy || book == null || blocked != null ||
                               (vertical ? range.row == range.endRow : range.column == range.endColumn)
                           ? null
-                          : () => fillSelected(direction),
+                          : () => applyTextOrFill('fill_range', direction: direction),
                       icon: Icon(icon),
                       label: UiText(label),
                     ),
@@ -2377,7 +2410,7 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
                   if (range.cellCount > 1 &&
                       (range.row == range.endRow || range.column == range.endColumn)) ...[
                     FilledButton.tonalIcon(
-                      onPressed: busy || book == null || blocked != null ? null : () => fillSelected(),
+                      onPressed: busy || book == null || blocked != null ? null : () => applyTextOrFill('number_series'),
                       icon: const Icon(Icons.numbers),
                       label: const UiText('Продолжить числовой ряд'),
                     ),

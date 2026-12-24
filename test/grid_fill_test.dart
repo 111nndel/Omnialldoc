@@ -6,6 +6,21 @@ import 'grid_merge_test.dart' show MergeBackend, open, select, formula;
 import 'office_features_test.dart' show tool, press;
 
 void main() {
+  testWidgets('Range text edits include pending input in a single request', (tester) async {
+    final backend = MergeBackend();
+    await open(tester, backend);
+    await select(tester, 'A1:B3');
+    await tester.enterText(formula, '   Имя   Отчество  ');
+    await tool(tester, 'Данные', 'Текст в ячейках');
+    await press(tester, 'Убрать лишние пробелы');
+    final request = backend.requests.single;
+    expect(request['action'], 'transform_text');
+    expect(request['mode'], 'spaces');
+    expect(request['range'], 'A1:B3');
+    expect(request['value'], '   Имя   Отчество  ');
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('Number series keeps the draft and selection in one operation', (tester) async {
     final backend = MergeBackend();
     await open(tester, backend);

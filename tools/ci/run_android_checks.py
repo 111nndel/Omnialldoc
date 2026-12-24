@@ -6,6 +6,7 @@ Never upload or distribute the integration APK as a preview.
 """
 import argparse
 import hashlib
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from copy import copy
 import json
@@ -237,8 +238,8 @@ def update_fixture_apk(source, target, build_tools, log):
           flush=True)
 
 
-def update_checks(device, adb, apks, private, key, build_tools, output):
-    """Real app updater against HTTPS fixtures; QA signing keys never leave runner."""
+def prepare_update(apks, private, key, build_tools, output):
+    """Build both installer fixtures without touching the running emulator."""
     staging = ROOT / 'build/update-fixture'
     evidence = ROOT / 'build/app-update-qa'
     staging.mkdir(parents=True, exist_ok=True)
@@ -282,6 +283,12 @@ def update_checks(device, adb, apks, private, key, build_tools, output):
     fixture = {'currentVersion': current_version, 'nextVersion': next_version, 'nextCode': next_code}
     (staging / 'fixture.json').write_text(json.dumps(fixture))
     (evidence / 'fixture.json').write_text(json.dumps(fixture))
+    return staging, evidence, qa_app
+
+
+def update_checks(device, adb, private, output, prepared):
+    """Run the installer after the tests that leave a draft on the device."""
+    staging, evidence, qa_app = prepared
     certificate, tls_key = private / 'tls.crt', private / 'tls.key'
     run(['openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-nodes',
          '-keyout', tls_key, '-out', certificate, '-days', '1',
@@ -332,18 +339,19 @@ def arm64_upgrade(adb, private, key, build_tools, output, token):
          '--name', 'apk-candidate', '--dir', stage], output / 'arm64-download.log',
         env={**os.environ, 'GH_TOKEN': token}, timeout=360)
     info = json.loads((stage / 'build-info.json').read_text())
-    if info['sourceCommit'] != os.environ['GITHUB_SHA'] or info['versionCode'] <= 2095:
+    previous_code = 2096
+    if info['sourceCommit'] != os.environ['GITHUB_SHA'] or info['versionCode'] <= previous_code:
         raise ValueError('Unexpected ARM64 candidate')
     baseline = stage / 'previous.apk'
     url = ('https://github.com/111nndel/Omnialldoc/releases/download/'
-           'v0.85.0-alpha.1/Omnialldoc-0.85.0-arm64-preview.apk')
+           'v0.86.0-alpha.2/Omnialldoc-0.86.0-arm64-preview.apk')
     run(['curl', '--fail', '--location', '--retry', '3', '--output', baseline, url],
         output / 'arm64-baseline.log', timeout=300)
     if package in capture([*adb, 'shell', 'pm', 'list', 'packages', package]):
         run([*adb, 'uninstall', package], output / 'remove-x64-qa.log')
     installed = []
     for source, digest, code in [
-        (baseline, 'a853c46e0c1e0ba06429a9fc3aef70b3e0117429d66ad7fad42a6f38df935ce0', 2095),
+        (baseline, 'fb41e2fc98c41473d2868ee61ae4d1beafb4099c593fdae6d539959e7dd68eea', previous_code),
         (stage / 'app-arm64-v8a-release.apk', info['sha256BeforeSigning'], info['versionCode']),
     ]:
         with source.open('rb') as stream:
@@ -472,12 +480,17 @@ def checks(device, output, *, recognition_only=False, release_ocr_only=False):
             run([build_tools / 'apksigner', 'verify', signed], output / 'signature.txt')
             run([build_tools / 'zipalign', '-c', '-P', '16', '4', signed],
                 output / 'zipalign.txt')
-            run(['node', 'tools/test_recent_imports.js', device, signed_baseline, signed],
-                output / 'test_recent_imports.log', timeout=600)
-            print((ROOT / 'build/recents-021/result.json').read_text(), flush=True)
-            run(['node', 'tools/test_grid_touch_import.js', device, signed],
-                output / 'test_grid_touch_import.log', timeout=420)
-            update_checks(device, adb, apks, private, key, build_tools, output)
+            # The signed inputs are immutable copies in the private directory.
+            # Gradle can now reuse its output tree while one device runs both UI tests.
+            with ThreadPoolExecutor(max_workers=1) as builder:
+                prepared = builder.submit(prepare_update, apks, private, key, build_tools, output)
+                run(['node', 'tools/test_recent_imports.js', device, signed_baseline, signed],
+                    output / 'test_recent_imports.log', timeout=600)
+                print((ROOT / 'build/recents-021/result.json').read_text(), flush=True)
+                run(['node', 'tools/test_grid_touch_import.js', device, signed],
+                    output / 'test_grid_touch_import.log', timeout=420)
+                fixtures = prepared.result()
+            update_checks(device, adb, private, output, fixtures)
             ref = os.environ.get('GITHUB_REF', '')
             if ref.startswith(('refs/tags/', 'refs/heads/checks/full/')):
                 if not artifact_token:
