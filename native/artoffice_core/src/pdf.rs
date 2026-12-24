@@ -524,7 +524,25 @@ pub extern "C" fn ac_pdf_edit(data:*const u8,n:usize,req:*const u8,req_len:usize
                 if doc.permissions().is_some_and(|p| !p.extract_pages()) {
                     return Err("This PDF restricts page extraction".into());
                 }
-                let mut range = super::item_range(&j, index, all.len())?.collect::<Vec<_>>();
+                let mut range = if let Some(selection) = j.get("pages") {
+                    let list = selection.as_array().filter(|a| !a.is_empty() && a.len() <= all.len())
+                        .ok_or("Invalid PDF page list")?;
+                    if j.get("through").is_some() || j.get("subset").is_some() {
+                        return Err("Conflicting PDF page selections".into());
+                    }
+                    let mut seen = vec![false; all.len()];
+                    let mut order = Vec::with_capacity(list.len());
+                    for page in list {
+                        let at = page.as_u64().and_then(|n| usize::try_from(n).ok())
+                            .filter(|&n| n < all.len()).ok_or("Invalid PDF page list")?;
+                        if seen[at] { return Err("Duplicate PDF page".into()); }
+                        seen[at] = true;
+                        order.push(at);
+                    }
+                    order
+                } else {
+                    super::item_range(&j, index, all.len())?.collect::<Vec<_>>()
+                };
                 match j.get("subset") {
                     None => (),
                     Some(J::String(s)) if s == "odd" => range.retain(|i| i % 2 == 0),
@@ -728,6 +746,20 @@ mod tests{
             )).unwrap_err(),
             "PDF merge inputs larger than 64 MiB",
         );
+    }
+
+    #[test]
+    fn exports_noncontiguous_pages_in_requested_order_and_rejects_invalid_lists() {
+        let source = result(ac_pdf_create(std::ptr::null(), 0)).unwrap();
+        let source = edit(&edit(&source, "insert_blank", 0), "insert_blank", 1);
+        let source = edit(&source, "rotate_180", 2);
+        let export = |list: J| apply(&source, json!({"action":"extract_pages","page":2,"pages":list}));
+        let exported = parse(&export(json!([2, 0])).unwrap()).unwrap();
+        assert_eq!(pages(&exported).iter().map(|p| p.rotation(&exported)).collect::<Vec<_>>(), [180,0]);
+        for invalid in [json!([]), json!([3]), json!([-1]), json!([2,2]), json!(["2"]), json!(null)] {
+            assert!(export(invalid).is_err());
+        }
+        assert!(apply(&source, json!({"action":"extract_pages","page":0,"pages":[1],"subset":"odd"})).is_err());
     }
 
     #[test]

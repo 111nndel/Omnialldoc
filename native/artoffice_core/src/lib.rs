@@ -5,6 +5,7 @@ use std::{panic::{catch_unwind, AssertUnwindSafe}, sync::Arc};
 #[cfg(test)]
 use std::ptr;
 use serde_json::json;
+mod text_edit;
 mod word_edit;
 mod grid;
 mod grid_clipboard;

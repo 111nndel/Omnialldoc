@@ -27,8 +27,15 @@ pub(super) fn edit(mut wb: Workbook, sheet: usize, address: &str, request: &Json
         }
         put(&mut wb, sheet, address, value.as_str().ok_or("Cell input must be text")?)?;
     }
-    if request["action"] == "number_series" {
-        fill_series(&mut wb, sheet, range)?;
+    if request["action"] == "transform_text" || request["action"] == "number_series" {
+        if request["action"] == "transform_text" {
+            let edit = super::text_edit::TextEdit::parse(request["mode"].as_str())?;
+            if !transform_cells(&mut wb, sheet, range, edit)? && pending.is_none() {
+                return Err("No visible text changed".into());
+            }
+        } else {
+            fill_series(&mut wb, sheet, range)?;
+        }
         gridcraft_calc::Calc::new().recalc_all(&mut wb);
         return write(&wb);
     }
@@ -96,6 +103,32 @@ pub(super) fn edit(mut wb: Workbook, sheet: usize, address: &str, request: &Json
         gridcraft_calc::Calc::new().recalc_all(std::sync::Arc::make_mut(&mut doc.wb));
     }
     write(&doc.wb)
+}
+
+fn transform_cells(
+    wb: &mut Workbook, sheet: usize, range: RangeRef, edit: super::text_edit::TextEdit,
+) -> Result<bool, String> {
+    use gridcraft_core::Value;
+    let sh = wb.sheet_mut(sheet).unwrap();
+    let mut changed = false;
+    for at in range.iter() {
+        if sh.is_row_hidden(at.row) || sh.is_col_hidden(at.col) || sh.cell_pictures.contains_key(&at) {
+            continue;
+        }
+        let Some(cell) = sh.cell(at) else { continue };
+        if cell.formula.is_some() || cell.py.is_some() { continue; }
+        let Value::Text(text) = &cell.value else { continue };
+        let mut output = String::with_capacity(text.len());
+        edit.start(text, 0..text.len()).append(text, 0, &mut output);
+        if output == text.as_ref() { continue; }
+        if output.len() > 65535 || output.encode_utf16().count() > 32767 {
+            return Err("Cell text too long".into());
+        }
+        // Keep literal identifiers and strings beginning with '=' as text.
+        sh.set_value(at, if output.is_empty() { Value::Empty } else { Value::text(output) });
+        changed = true;
+    }
+    Ok(changed)
 }
 
 // A single seed means +1. A second seed supplies the step, including negatives.
@@ -179,6 +212,30 @@ mod tests {
         }
         sh.set_cell(at("B1"), Cell::styled(Value::text("original"), id));
         wb
+    }
+    #[test]
+    fn text_edits_preserve_literal_values_styles_and_formulas() {
+        let mut wb = source();
+        let sh = wb.sheet_mut(0).unwrap();
+        sh.set_value(at("B2"), Value::text("  =1+2  "));
+        sh.set_value(at("B3"), Value::text(" 00123 "));
+        sh.set_cell(at("C1"), Cell::formula(Formula::new("=A1+2")));
+        let raw = write(&wb).unwrap();
+        let out = invoke(&raw, json!({"action":"transform_text","mode":"spaces","range":"A1:C3",
+            "value":"  аБв   гД\u{a0}е  "})).unwrap();
+        let book = workbook(&out).unwrap();
+        let sh = book.sheet(0).unwrap();
+        assert_eq!(sh.cell(at("B1")).unwrap().value, Value::text("аБв гД\u{a0}е"));
+        assert!(book.styles.get(sh.style_id(at("B1"))).font.bold);
+        assert_eq!(sh.cell(at("B2")).unwrap().value, Value::text("=1+2"));
+        assert!(sh.cell(at("B2")).unwrap().formula.is_none());
+        assert_eq!(sh.cell(at("B3")).unwrap().value, Value::text("00123"));
+        assert_eq!(sh.cell(at("A1")).unwrap().value, Value::number(10.0));
+        assert!(sh.cell(at("C1")).unwrap().formula.is_some());
+        let upper = invoke(&out, json!({"action":"transform_text","mode":"upper","range":"B1:B3"})).unwrap();
+        assert_eq!(workbook(&upper).unwrap().sheet(0).unwrap().cell(at("B1")).unwrap().value, Value::text("АБВ ГД\u{a0}Е"));
+        assert!(invoke(&out, json!({"action":"transform_text","mode":"upper","range":"A1:A2"})).is_err());
+        assert!(invoke(&out, json!({"action":"transform_text","mode":"invalid","range":"B1:B2"})).is_err());
     }
     #[test]
     fn number_series_uses_pending_input_and_keeps_style_after_reopen() {
