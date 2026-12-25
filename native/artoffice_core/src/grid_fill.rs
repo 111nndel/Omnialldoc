@@ -1,5 +1,5 @@
 //! Bounded range edits using GridCraft's fill and duplicate removal commands.
-use gridcraft_core::{CellRef, RangeRef};
+use gridcraft_core::{CellRef, RangeRef, Value};
 use gridcraft_model::Workbook;
 use serde_json::{Value as Json, json};
 use super::grid::{checked_edit_range, command_session, put, write};
@@ -27,15 +27,39 @@ pub(super) fn edit(mut wb: Workbook, sheet: usize, address: &str, request: &Json
         }
         put(&mut wb, sheet, address, value.as_str().ok_or("Cell input must be text")?)?;
     }
-    if request["action"] == "transform_text" || request["action"] == "number_series" {
-        if request["action"] == "transform_text" {
+    let direct = match request["action"].as_str() {
+        Some("transform_text") => {
             let edit = super::text_edit::TextEdit::parse(request["mode"].as_str())?;
-            if !transform_cells(&mut wb, sheet, range, edit)? && pending.is_none() {
-                return Err("No visible text changed".into());
-            }
-        } else {
-            fill_series(&mut wb, sheet, range)?;
+            let changed = transform_cells(&mut wb, sheet, range, |text| {
+                let mut output = String::with_capacity(text.len());
+                edit.start(text, 0..text.len()).append(text, 0, &mut output);
+                Ok(output)
+            })?;
+            if !changed && pending.is_none() { return Err("No visible text changed".into()); }
+            true
         }
+        Some("replace_text") => {
+            let mut plan = super::text_edit::Replacement::parse(request)?;
+            let changed = transform_cells(&mut wb, sheet, range, |text| {
+                let count = plan.spans(text)?.len();
+                if plan.result_len(text.len(), count) > 65535 { return Err("Cell text too long".into()); }
+                Ok(text.replace(plan.find, plan.with))
+            })?;
+            if !changed { return Err("No editable matches".into()); }
+            true
+        }
+        Some("split_columns") => {
+            split_columns(&mut wb, sheet, range, request["mode"].as_str())?;
+            true
+        }
+        Some("fill_blanks") => {
+            fill_blanks(&mut wb, sheet, range, request["direction"].as_str())?;
+            true
+        }
+        Some("number_series") => { fill_series(&mut wb, sheet, range)?; true }
+        _ => false,
+    };
+    if direct {
         gridcraft_calc::Calc::new().recalc_all(&mut wb);
         return write(&wb);
     }
@@ -47,9 +71,7 @@ pub(super) fn edit(mut wb: Workbook, sheet: usize, address: &str, request: &Json
             (area.start.col..=area.end.col).any(|i| sh.is_col_hidden(i)) {
             return Err("Totals require visible cells".into());
         }
-        if dest.iter().any(|at| sh.cell_pictures.contains_key(&at) ||
-            sh.cell(at).is_some_and(|c| c.formula.is_some() || c.py.is_some() ||
-                c.value != gridcraft_core::Value::Empty)) {
+        if dest.iter().any(|at| occupied(sh, at)) {
             return Err("Totals destination is occupied".into());
         }
         let sh = wb.sheet_mut(sheet).unwrap();
@@ -105,21 +127,87 @@ pub(super) fn edit(mut wb: Workbook, sheet: usize, address: &str, request: &Json
     write(&doc.wb)
 }
 
+fn occupied(sh: &gridcraft_model::Sheet, at: CellRef) -> bool {
+    sh.cell_pictures.contains_key(&at) || sh.cell(at).is_some_and(|c|
+        c.formula.is_some() || c.py.is_some() || c.value != Value::Empty)
+}
+
+fn literal(sh: &gridcraft_model::Sheet, at: CellRef) -> Option<&Value> {
+    if sh.is_row_hidden(at.row) || sh.is_col_hidden(at.col) || sh.cell_pictures.contains_key(&at) {
+        return None;
+    }
+    let Some(cell) = sh.cell(at) else { return Some(&Value::Empty) };
+    (cell.formula.is_none() && cell.py.is_none()).then_some(&cell.value)
+}
+
+// Only take a seed inside the selection. Hidden cells, images and formulas
+// break the chain. A preceding blank filled in this pass is a valid seed.
+fn fill_blanks(wb: &mut Workbook, sheet: usize, range: RangeRef, direction: Option<&str>) -> Result<(), String> {
+    let (dr, dc) = match direction {
+        Some("down") => (-1, 0),
+        Some("right") => (0, -1),
+        _ => return Err("Invalid fill direction".into()),
+    };
+    let sh = wb.sheet_mut(sheet).unwrap();
+    let mut changed = false;
+    let mut bytes = 0;
+    for at in range.iter() {
+        if literal(sh, at) != Some(&Value::Empty) { continue; }
+        let Some(prev) = at.offset(dr, dc).filter(|&p| range.contains_range(&RangeRef::cell(p))) else { continue };
+        let Some(seed) = literal(sh, prev) else { continue };
+        if *seed == Value::Empty { continue; }
+        if let Value::Text(text) = seed {
+            bytes += text.len();
+            if bytes > super::MAX_TEXT_BYTES { return Err("Cell text too long".into()); }
+        }
+        sh.set_value(at, seed.clone());
+        changed = true;
+    }
+    if !changed { return Err("No gaps to fill".into()); }
+    Ok(())
+}
+
+// Literal delimiters only. Never infer dates, numbers or formulas from a field.
+fn split_columns(wb: &mut Workbook, sheet: usize, range: RangeRef, mode: Option<&str>) -> Result<(), String> {
+    if range.width() != 1 { return Err("Select one column".into()); }
+    let separator = match mode {
+        Some("tab") => '\t', Some("space") => ' ', Some("comma") => ',',
+        Some("semicolon") => ';', Some("pipe") => '|', Some("line") => '\n',
+        _ => return Err("Invalid column separator".into()),
+    };
+    let sh = wb.sheet(sheet).unwrap();
+    let mut writes = Vec::new();
+    let mut area = range;
+    for at in range.iter() {
+        let Some(Value::Text(text)) = literal(sh, at) else { continue };
+        if !text.contains(separator) { continue; }
+        for (i, field) in text.split(separator).enumerate() {
+            if (i + 1) * range.height() as usize > 4096 { return Err("Split exceeds range".into()); }
+            let target = at.offset(0, i as i64).ok_or("Split exceeds range")?;
+            if i > 0 && (sh.is_col_hidden(target.col) || occupied(sh, target)) {
+                return Err("Split destination blocked".into());
+            }
+            area = area.union(&RangeRef::cell(target));
+            let value = if field.is_empty() { Value::Empty } else { Value::text(field.to_owned()) };
+            writes.push((target, value));
+        }
+    }
+    if writes.is_empty() { return Err("No separator found".into()); }
+    check_area(wb, sheet, area)?;
+    let sh = wb.sheet_mut(sheet).unwrap();
+    for (at, value) in writes { sh.set_value(at, value); }
+    Ok(())
+}
+
 fn transform_cells(
-    wb: &mut Workbook, sheet: usize, range: RangeRef, edit: super::text_edit::TextEdit,
+    wb: &mut Workbook, sheet: usize, range: RangeRef,
+    mut transform: impl FnMut(&str) -> Result<String, String>,
 ) -> Result<bool, String> {
-    use gridcraft_core::Value;
     let sh = wb.sheet_mut(sheet).unwrap();
     let mut changed = false;
     for at in range.iter() {
-        if sh.is_row_hidden(at.row) || sh.is_col_hidden(at.col) || sh.cell_pictures.contains_key(&at) {
-            continue;
-        }
-        let Some(cell) = sh.cell(at) else { continue };
-        if cell.formula.is_some() || cell.py.is_some() { continue; }
-        let Value::Text(text) = &cell.value else { continue };
-        let mut output = String::with_capacity(text.len());
-        edit.start(text, 0..text.len()).append(text, 0, &mut output);
+        let Some(Value::Text(text)) = literal(sh, at) else { continue };
+        let output = transform(text)?;
         if output == text.as_ref() { continue; }
         if output.len() > 65535 || output.encode_utf16().count() > 32767 {
             return Err("Cell text too long".into());
@@ -133,7 +221,6 @@ fn transform_cells(
 
 // A single seed means +1. A second seed supplies the step, including negatives.
 fn fill_series(wb: &mut Workbook, sheet: usize, range: RangeRef) -> Result<(), String> {
-    use gridcraft_core::Value;
     let sh = wb.sheet_mut(sheet).unwrap();
     if (range.width() != 1 && range.height() != 1) || range.start == range.end
         || range.iter().any(|at| sh.is_row_hidden(at.row) || sh.is_col_hidden(at.col)
@@ -186,7 +273,6 @@ fn check_area(wb: &Workbook, sheet: usize, range: RangeRef) -> Result<(), String
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gridcraft_core::Value;
     use gridcraft_model::{Cell, Formula};
     use gridcraft_model::style::Style;
     use crate::grid::{ac_xlsx_set_cell, workbook};
@@ -213,6 +299,62 @@ mod tests {
         sh.set_cell(at("B1"), Cell::styled(Value::text("original"), id));
         wb
     }
+    #[test]
+    fn split_columns_keeps_literal_fields_and_fails_before_overwriting() {
+        let raw = write(&source()).unwrap();
+        let mut req = json!({"action":"split_columns","range":"B1:B2","value":"001;=3+2;;ёж","mode":"semicolon"});
+        let book = workbook(&invoke(&raw, req.clone()).unwrap()).unwrap();
+        let sh = book.sheet(0).unwrap();
+        assert_eq!(sh.value(at("B1")), Value::text("001"));
+        assert!(book.styles.get(sh.style_id(at("B1"))).font.bold);
+        assert_eq!(sh.value(at("C1")), Value::text("=3+2"));
+        assert!(sh.cell(at("C1")).unwrap().formula.is_none());
+        assert_eq!(sh.value(at("D1")), Value::Empty);
+        assert_eq!(sh.value(at("E1")), Value::text("ёж"));
+        let mut wb = source();
+        wb.sheet_mut(0).unwrap().set_value(at("B2"), Value::text("a;b"));
+        assert!(invoke(&write(&wb).unwrap(), req.clone()).unwrap_err().contains("blocked"));
+        req["range"] = json!("B1:B4096");
+        assert!(invoke(&raw, req.clone()).is_err());
+        req["range"] = json!("B1:C1");
+        assert!(invoke(&raw, req).is_err());
+    }
+
+    #[test]
+    fn filling_gaps_keeps_existing_cells_and_stops_at_formulas() {
+        let mut wb = source();
+        let sh = wb.sheet_mut(0).unwrap();
+        sh.set_cell(at("B4"), Cell::formula(Formula::new("=A1")));
+        sh.set_value(at("B6"), Value::number(0.0));
+        let raw = write(&wb).unwrap();
+        let out = invoke(&raw, json!({"action":"fill_blanks","range":"B1:B7","direction":"down"})).unwrap();
+        let book = workbook(&out).unwrap();
+        let sh = book.sheet(0).unwrap();
+        assert_eq!(sh.value(at("B3")), Value::text("original"));
+        assert!(sh.cell(at("B4")).unwrap().formula.is_some());
+        assert_eq!(sh.value(at("B5")), Value::Empty);
+        assert_eq!(sh.value(at("B7")), Value::number(0.0));
+        let row = invoke(&out, json!({"action":"fill_blanks","range":"A1:D1","direction":"right"})).unwrap();
+        assert_eq!(workbook(&row).unwrap().sheet(0).unwrap().value(at("D1")), Value::text("original"));
+    }
+
+    #[test]
+    fn replace_in_range_does_not_parse_formulas_or_touch_numbers() {
+        let mut wb = source();
+        wb.sheet_mut(0).unwrap().set_cell(at("B2"), Cell::formula(Formula::new("=A1+10")));
+        let raw = write(&wb).unwrap();
+        let mut req = json!({"action":"replace_text","range":"A1:B2","value":"10яб10","find":"10","replacement":"="});
+        let out = invoke(&raw, req.clone()).unwrap();
+        let book = workbook(&out).unwrap();
+        let sh = book.sheet(0).unwrap();
+        assert_eq!(sh.value(at("A1")), Value::number(10.0));
+        assert_eq!(sh.value(at("B1")), Value::text("=яб="));
+        assert!(sh.cell(at("B1")).unwrap().formula.is_none());
+        assert!(sh.cell(at("B2")).unwrap().formula.is_some());
+        req["find"] = json!("missing");
+        assert!(invoke(&raw, req).is_err());
+    }
+
     #[test]
     fn text_edits_preserve_literal_values_styles_and_formulas() {
         let mut wb = source();

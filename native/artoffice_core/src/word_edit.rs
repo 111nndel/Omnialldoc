@@ -158,30 +158,41 @@ fn list_reference(doc: &mut Document, at: usize, kind: &J) -> Result<NumRef, Str
         .try_add_list(kind).map_err(|error| error.to_string())?;
     Ok(NumRef { num, level: 0 })
 }
+fn page_break(doc: &Document, p: &Paragraph) -> bool {
+    p.props.page_break_before.unwrap_or_else(|| {
+        let style = p.props.style.as_deref().unwrap_or("Normal");
+        doc.styles.para_style_props(style).0.page_break_before.unwrap_or(false)
+    })
+}
+
+// A second paragraph should not inherit a forced page break from the first.
+fn clear_break(doc: &Document, p: &mut Paragraph) {
+    p.props.page_break_before = None;
+    if page_break(doc, p) {
+        p.props.page_break_before = Some(false);
+    }
+}
+
 fn replace_matches(doc:&mut wordcraft_doc::Document,j:&J,all:bool)->Result<(),String> {
-    let find=j.get("find").and_then(J::as_str).filter(|s|!s.is_empty() && s.len()<=1024).ok_or("Find text must contain 1..1024 bytes")?;
-    let replacement=j.get("replacement").and_then(J::as_str).filter(|s|s.len()<=65536 && !s.contains('\0') && !s.contains(wordcraft_doc::para::OBJ)).ok_or("Invalid replacement text")?;
+    let mut plan = super::text_edit::Replacement::parse(j)?;
+    let (find, replacement) = (plan.find, plan.with);
     let index=if all {None} else {Some(j.get("block").and_then(J::as_u64).and_then(|n|usize::try_from(n).ok()).ok_or("Invalid paragraph index")?)};
     if index.is_some_and(|n|n>=doc.body.len()) {return Err("Paragraph not found".into())}
-    let mut count=0usize;
     for (i,block) in doc.body.iter_mut().enumerate() {
         if index.is_some_and(|n|n!=i) {continue}
         let Block::Para(p)=Arc::make_mut(block) else {
             if !all {return Err("Selected block is not a paragraph".into())} else {continue}
         };
-        let ranges=if all {p.text.match_indices(find).take(10001).map(|(a,_)|(a,a+find.len())).collect::<Vec<_>>()} else {
+        let ranges=if all {plan.spans(&p.text)?} else {
             let a=offset(&p.text,units(j,"start",u64::MAX)?)?;
             let b=offset(&p.text,units(j,"end",u64::MAX)?)?;
             if p.text.get(a..b)!=Some(find) {return Err("The selected match has changed; find it again".into())}
+            plan.count = 1;
             vec![(a,b)]
         };
         if ranges.is_empty() {continue}
         if !editable(p) {return Err("A matching paragraph contains protected revisions or inline objects".into())}
-        count+=ranges.len();
-        if count>10000 {return Err("Too many matches; narrow the search".into())}
-        let removed=ranges.len().checked_mul(find.len()).ok_or("Replacement too large")?;
-        let added=ranges.len().checked_mul(replacement.len()).ok_or("Replacement too large")?;
-        if p.text.len()-removed+added>65536 {return Err("Replacement paragraph exceeds 64 KiB".into())}
+        if plan.result_len(p.text.len(), ranges.len()) > 65536 {return Err("Replacement paragraph exceeds 64 KiB".into())}
         for (a,b) in ranges.into_iter().rev() {
             let props=p.props_of_char(a).clone();
             p.delete(a,b).map_err(|e|e.to_string())?;
@@ -189,7 +200,7 @@ fn replace_matches(doc:&mut wordcraft_doc::Document,j:&J,all:bool)->Result<(),St
         }
         p.touch();
     }
-    if count==0 {return Err("No matching text in editable paragraphs".into())}
+    if plan.count==0 {return Err("No matching text in editable paragraphs".into())}
     Ok(())
 }
 #[unsafe(no_mangle)]
@@ -217,7 +228,8 @@ pub extern "C" fn ac_docx_edit(data:*const u8,len:usize,req:*const u8,req_len:us
         }
         if action != "paragraph" {
             let allowed = |key: &str| matches!(key, "action" | "block")
-                || (action == "insert_paragraph" && key == "before");
+                || (action == "insert_paragraph" && key == "before")
+                || (action == "split_paragraph" && key == "start");
             if j.as_object().unwrap().keys().any(|key| !allowed(key)) {
                 return Err("Unexpected paragraph operation parameters".into());
             }
@@ -226,10 +238,30 @@ pub extern "C" fn ac_docx_edit(data:*const u8,len:usize,req:*const u8,req_len:us
                     let before = j["before"].as_bool().ok_or("Missing insertion side")?;
                     let mut blank = Paragraph::with_text("", p.mark.unlinked());
                     blank.props = p.props.formatting();
-                    let style = blank.props.style.as_deref().unwrap_or("Normal");
-                    let inherits_break = doc.styles.para_style_props(style).0.page_break_before == Some(true);
-                    blank.props.page_break_before = inherits_break.then_some(false);
+                    clear_break(&doc, &mut blank);
                     doc.body.insert(index + usize::from(!before), Arc::new(Block::Para(blank)));
+                }
+                "split_paragraph" => {
+                    let cut = offset(&p.text, units(&j, "start", u64::MAX)?)?;
+                    if cut == 0 || cut == p.text.len() || p.text.len() > 65536 {
+                        return Err("Place the cursor inside a paragraph".into());
+                    }
+                    let Block::Para(first) = Arc::make_mut(&mut doc.body[index]) else { unreachable!() };
+                    let mut second = first.split_off(cut).map_err(|e| e.to_string())?;
+                    clear_break(&doc, &mut second);
+                    doc.body.insert(index + 1, Arc::new(Block::Para(second)));
+                }
+                "join_next" if p.section.is_none() => {
+                    let next = doc.body.get(index + 1).and_then(|b| b.as_para())
+                        .filter(|q| editable(q) && !page_break(&doc, q))
+                        .ok_or("Cannot join across a table, page break or protected paragraph")?;
+                    if p.text.len() + next.text.len() > 65536 {
+                        return Err("Joined paragraph exceeds 64 KiB".into());
+                    }
+                    let next = next.clone();
+                    let Block::Para(first) = Arc::make_mut(&mut doc.body[index]) else { unreachable!() };
+                    first.append(next);
+                    doc.body.remove(index + 1);
                 }
                 "duplicate_paragraph" if p.section.is_none() && p.text.len() <= 65536 => {
                     let mut copy = p.clone();
@@ -408,6 +440,34 @@ mod tests{
      assert_eq!(view[1]["pageBreakBefore"], true);
      assert!(view[2].get("pageBreakBefore").is_none());
      assert!(edit(&added, json!({"action":"paragraph","block":1,"pageBreakBefore":"false"})).is_err());
+ }
+ #[test]
+ fn split_and_join_preserve_unicode_runs_and_explicit_breaks() {
+     let mut doc = Document::new();
+     let mut p = Paragraph::with_text("До😀", CharProps::default());
+     p.props.page_break_before = Some(true);
+     p.insert_text(p.text.len(), "после", &CharProps { bold: Some(true), ..Default::default() }).unwrap();
+     doc.body = vec![Arc::new(Block::Para(p))];
+     let data = wordcraft_docx::write(&doc).unwrap();
+     for cut in [0, 3, 9, 99] {
+         assert!(edit(&data, json!({"block":0,"action":"split_paragraph","start":cut})).is_err());
+     }
+     let cut = edit(&data, json!({"block":0,"action":"split_paragraph","start":4})).unwrap();
+     let view = preview(&wordcraft_docx::read(&cut).unwrap());
+     assert_eq!(view[0]["text"], "До😀");
+     assert_eq!(view[1]["text"], "после");
+     assert_eq!(view[0]["pageBreakBefore"], true);
+     assert!(view[1].get("pageBreakBefore").is_none());
+     let join = json!({"action":"join_next","block":0});
+     let protected = edit(&cut, json!({"action":"paragraph","block":1,"pageBreakBefore":true})).unwrap();
+     assert!(edit(&protected, join.clone()).is_err());
+     let restored = edit(&cut, join.clone()).unwrap();
+     let doc = wordcraft_docx::read(&restored).unwrap();
+     assert_eq!(doc.body.len(), 1);
+     let paragraph = doc.body[0].as_para().unwrap();
+     assert_eq!(paragraph.text, "До😀после");
+     assert_eq!(paragraph.props_of_char("До😀".len()).bold, Some(true));
+     assert!(edit(&restored, join).is_err());
  }
  #[test]
  fn paragraph_spacing_inherits_and_survives_docx_export() {

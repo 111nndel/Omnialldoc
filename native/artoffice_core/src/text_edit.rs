@@ -1,6 +1,41 @@
 //! Streaming transformations shared by styled paragraph runs and literal cells.
 use std::ops::Range;
 
+/// Literal, non-overlapping byte spans. Charge the entire edit before allocating
+/// expanded strings, including repeated matches across cells or slides.
+pub(super) struct Replacement<'a> {
+    pub find: &'a str,
+    pub with: &'a str,
+    pub count: usize,
+}
+
+impl<'a> Replacement<'a> {
+    pub fn parse(j: &'a serde_json::Value) -> Result<Self, String> {
+        let find = j["find"].as_str().filter(|s| !s.is_empty() && s.len() <= 1024)
+            .ok_or("Find text must contain 1..1024 bytes")?;
+        let with = j["replacement"].as_str()
+            .filter(|s| s.len() <= 65536 && !s.contains(['\0', '\u{fffc}']))
+            .ok_or("Invalid replacement text")?;
+        Ok(Self { find, with, count: 0 })
+    }
+
+    pub fn spans(&mut self, text: &str) -> Result<Vec<(usize, usize)>, String> {
+        let mut spans = Vec::new();
+        for (start, _) in text.match_indices(self.find) {
+            self.count += 1;
+            if self.count > 10000 || self.count * self.with.len() > super::MAX_TEXT_BYTES {
+                return Err("Too many matches; narrow the search".into());
+            }
+            spans.push((start, start + self.find.len()));
+        }
+        Ok(spans)
+    }
+
+    pub fn result_len(&self, bytes: usize, matches: usize) -> usize {
+        bytes - matches * self.find.len() + matches * self.with.len()
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(super) enum TextEdit {
     Upper, Lower, Title, Toggle, Sentence, Spaces,

@@ -435,6 +435,29 @@ pub extern "C" fn ac_pdf_merge(
     })
 }
 
+fn page_selection(j: &J, index: usize, count: usize) -> Result<Vec<usize>, String> {
+    let indices = if let Some(selection) = j.get("pages") {
+        let list = selection.as_array().filter(|a| !a.is_empty() && a.len() <= count)
+            .ok_or("Invalid PDF page list")?;
+        if j.get("through").is_some() || j.get("subset").is_some() {
+            return Err("Conflicting PDF page selections".into());
+        }
+        let mut seen = vec![false; count];
+        let mut order = Vec::with_capacity(list.len());
+        for page in list {
+            let at = page.as_u64().and_then(|n| usize::try_from(n).ok())
+                .filter(|&n| n < count).ok_or("Invalid PDF page list")?;
+            if seen[at] { return Err("Duplicate PDF page".into()); }
+            seen[at] = true;
+            order.push(at);
+        }
+        order
+    } else {
+        super::item_range(&j, index, count)?.collect::<Vec<_>>()
+    };
+    Ok(indices)
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn ac_pdf_edit(data:*const u8,n:usize,req:*const u8,req_len:usize)->AcResult{
     protect(||{
@@ -524,25 +547,7 @@ pub extern "C" fn ac_pdf_edit(data:*const u8,n:usize,req:*const u8,req_len:usize
                 if doc.permissions().is_some_and(|p| !p.extract_pages()) {
                     return Err("This PDF restricts page extraction".into());
                 }
-                let mut range = if let Some(selection) = j.get("pages") {
-                    let list = selection.as_array().filter(|a| !a.is_empty() && a.len() <= all.len())
-                        .ok_or("Invalid PDF page list")?;
-                    if j.get("through").is_some() || j.get("subset").is_some() {
-                        return Err("Conflicting PDF page selections".into());
-                    }
-                    let mut seen = vec![false; all.len()];
-                    let mut order = Vec::with_capacity(list.len());
-                    for page in list {
-                        let at = page.as_u64().and_then(|n| usize::try_from(n).ok())
-                            .filter(|&n| n < all.len()).ok_or("Invalid PDF page list")?;
-                        if seen[at] { return Err("Duplicate PDF page".into()); }
-                        seen[at] = true;
-                        order.push(at);
-                    }
-                    order
-                } else {
-                    super::item_range(&j, index, all.len())?.collect::<Vec<_>>()
-                };
+                let mut range = page_selection(&j, index, all.len())?;
                 match j.get("subset") {
                     None => (),
                     Some(J::String(s)) if s == "odd" => range.retain(|i| i % 2 == 0),
@@ -556,9 +561,10 @@ pub extern "C" fn ac_pdf_edit(data:*const u8,n:usize,req:*const u8,req_len:usize
                 return save(&output);
             },
             "rotate_cw" | "rotate_ccw" | "rotate_180" => {
-                let range = super::item_range(&j, index, all.len())?;
+                let selected = page_selection(&j, index, all.len())?;
                 let offset = match action { "rotate_cw" => 90, "rotate_ccw" => -90, _ => 180 };
-                for page in &all[range] {
+                for at in selected {
+                    let page = &all[at];
                     let rotation = (page.rotation(&doc).rem_euclid(360) + offset).rem_euclid(360);
                     doc.update_dict(page.obj, |dict| {
                         dict.set(b"Rotate".to_vec(), Object::Int(rotation))
@@ -595,7 +601,8 @@ pub extern "C" fn ac_pdf_edit(data:*const u8,n:usize,req:*const u8,req_len:usize
                 set_order(&mut doc, &all)?;
             },
             "delete"=>{
-                let indices: Vec<_> = super::item_range(&j, index, all.len())?.collect();
+                let mut indices = page_selection(&j, index, all.len())?;
+                indices.sort_unstable();
                 if indices.len() == all.len() {
                     return Err("Cannot delete all PDF pages".into());
                 }
@@ -653,6 +660,23 @@ mod tests{
     }
     fn edit(input:&[u8],action:&str,page:usize)->Vec<u8>{
         apply(input, json!({"action":action,"page":page})).unwrap()
+    }
+    #[test]
+    fn page_lists_rotate_and_delete_only_selected_pages() {
+        let mut raw = result(ac_pdf_create(std::ptr::null(), 0)).unwrap();
+        for i in 0..4 { raw = edit(&raw, "insert_blank", i); }
+        let turned = apply(&raw, json!({"action":"rotate_ccw","page":4,"pages":[4,0,2]})).unwrap();
+        let doc = parse(&turned).unwrap();
+        assert_eq!(pages(&doc).iter().map(|p| p.rotation(&doc)).collect::<Vec<_>>(), [270,0,270,0,270]);
+        let cut = apply(&turned, json!({"action":"delete","page":3,"pages":[3,0]})).unwrap();
+        let doc = parse(&cut).unwrap();
+        assert_eq!(pages(&doc).iter().map(|p| p.rotation(&doc)).collect::<Vec<_>>(), [0,270,270]);
+        for action in ["rotate_cw", "delete"] {
+            for list in [json!([]), json!([0,0]), json!([2,5]), json!([-1])] {
+                assert!(apply(&raw, json!({"action":action,"page":0,"pages":list})).is_err());
+            }
+        }
+        assert!(apply(&cut, json!({"action":"delete","page":0,"pages":[2,0,1]})).is_err());
     }
     #[test]
     fn deleting_a_range_keeps_the_other_pages_and_their_annotations() {

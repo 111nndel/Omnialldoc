@@ -55,6 +55,43 @@ pub extern "C" fn ac_pptx_create(_: *const u8, _:usize)->AcResult {
     protect(||save(&Presentation::default()))
 }
 
+fn replace_body(body: &mut TextBody, plan: &mut super::text_edit::Replacement<'_>) -> Result<(), String> {
+    use deckcraft_model::{edit, text::RunKind};
+    let mut bytes = body.text().len();
+    let width = plan.find.chars().count();
+    for pi in 0..body.paragraphs.len() {
+        let paragraph = &body.paragraphs[pi];
+        // Dynamic fields and equations must not become literal display values.
+        if paragraph.runs.iter().any(|r| matches!(r.kind, RunKind::Field { .. } | RunKind::Math { .. })) {
+            continue;
+        }
+        let text = paragraph.text();
+        let spans = plan.spans(&text)?;
+        if spans.is_empty() { continue; }
+        bytes = plan.result_len(bytes, spans.len());
+        if bytes > MAX_SLIDE_TEXT_BYTES || spans.len() > 1024 {
+            return Err("Too many matches; narrow the search".into());
+        }
+        // DeckCraft offsets are characters. Walk the UTF-8 text once and
+        // replace backwards so later edits never invalidate earlier positions.
+        let (mut byte, mut ch) = (0, 0);
+        let positions = spans.into_iter().map(|(start, _)| {
+            ch += text[byte..start].chars().count();
+            byte = start;
+            ch
+        }).collect::<Vec<_>>();
+        for start in positions.into_iter().rev() {
+            let pos = (pi, start);
+            let props = edit::props_at(body, (pi, start + 1));
+            edit::delete(body, pos, (pi, start + width));
+            if !plan.with.is_empty() {
+                edit::insert(body, pos, plan.with, Some(props));
+            }
+        }
+    }
+    Ok(())
+}
+
 fn solid_rgb(fill: &Fill) -> Option<String> {
     use deckcraft_model::style::ColorBase;
     let Fill::Solid { color } = fill else { return None; };
@@ -209,6 +246,26 @@ pub extern "C" fn ac_pptx_edit(data:*const u8,n:usize, request:*const u8, req_le
                     ..Default::default()
                 };
                 Arc::make_mut(&mut p.slides[index]).shapes.push(shape);
+            },
+            "replace_text" => {
+                let mut plan = super::text_edit::Replacement::parse(&value)?;
+                if plan.find.chars().chain(plan.with.chars()).any(char::is_control) {
+                    return Err("Expected single-line text".into());
+                }
+                let notes = value["notes"].as_bool().ok_or("Missing notes choice")?;
+                let start = value["slide"].as_u64().and_then(|n| usize::try_from(n).ok())
+                    .ok_or("Missing slide index")?;
+                let range = super::item_range(&value, start, p.slides.len())?;
+                for slide in &mut p.slides[range] {
+                    let slide = Arc::make_mut(slide);
+                    for shape in slide.shapes.iter_mut().filter(|s| !s.locked) {
+                        if let Some(body) = &mut shape.text {
+                            replace_body(body, &mut plan)?;
+                        }
+                    }
+                    if notes { replace_body(&mut slide.notes, &mut plan)?; }
+                }
+                if plan.count == 0 { return Err("No editable matches".into()); }
             },
             "edit_text"=>{
                 let text=value.get("text").and_then(J::as_str).ok_or("Missing shape text")?;
@@ -471,6 +528,34 @@ mod tests {
         assert!(reordered.slides[0].shapes.iter().any(|shape| {
             shape.text.as_ref().is_some_and(|text| text.text() == "Text")
         }));
+    }
+
+    #[test]
+    fn replace_slide_text_preserves_other_runs_and_limits_scope() {
+        use deckcraft_model::text::{Run, RunProps};
+        let mut deck = Presentation::default();
+        let id = ShapeId(add_text(&mut deck, 0, "X", false).unwrap());
+        let slide = Arc::make_mut(&mut deck.slides[0]);
+        slide.notes = TextBody::from_text("До");
+        slide.has_notes_slide = true;
+        slide.shape_mut(id).unwrap().text.as_mut().unwrap().paragraphs[0].runs = vec![
+            Run::new("😀 Д"),
+            Run::new("о"),
+            Run::with(" после ", RunProps { bold: Some(true), ..Default::default() }),
+            Run::new("До"),
+        ];
+        let raw = edit(&save(&deck).unwrap(), json!({"action":"duplicate_slide","slide":0}));
+        let mut request = json!({"action":"replace_text","slide":0,"find":"До","replacement":"Январь","notes":false});
+        let changed = load(&edit(&raw, request.clone())).unwrap();
+        let body = changed.slides[0].shape(id).unwrap().text.as_ref().unwrap();
+        assert_eq!(body.text(), "😀 Январь после Январь");
+        assert!(body.paragraphs[0].runs.iter().any(|r| r.props.bold == Some(true) && r.text.contains("после")));
+        assert_eq!(changed.slides[0].notes_text(), "До");
+        assert_eq!(changed.slides[1].shape(id).unwrap().text.as_ref().unwrap().text(), "😀 До после До");
+        request["notes"] = json!(true);
+        request["through"] = json!(1);
+        let both = load(&edit(&raw, request)).unwrap();
+        assert!(both.slides.iter().all(|s| s.notes_text() == "Январь"));
     }
 
     #[test]
