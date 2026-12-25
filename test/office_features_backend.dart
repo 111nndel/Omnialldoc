@@ -38,10 +38,22 @@ class FeaturesBackend implements DocumentBackend {
     if (failEdit) throw StateError('Edit failed');
     final data = decode(bytes);
     switch (request['action']) {
+      case 'split_paragraph':
+      case 'join_next':
       case 'paragraph_down':
         final blocks = data['blocks'] as List;
         final at = request['block'] as int;
-        blocks.insert(at + 1, blocks.removeAt(at));
+        final original = blocks[at]['text'] as String;
+        if (request['action'] == 'split_paragraph') {
+          final cut = request['start'] as int;
+          blocks[at]['text'] = original.substring(0, cut);
+          blocks.insert(at + 1, {'text': original.substring(cut), 'editable': true});
+        } else if (request['action'] == 'join_next') {
+          blocks[at]['text'] = original + (blocks.removeAt(at + 1)['text'] as String);
+        } else {
+          blocks.insert(at + 1, blocks.removeAt(at));
+        }
+        data['paragraphs'] = blocks.map((b) => b['text']).toList();
         for (var i = 0; i < blocks.length; i++) {
           blocks[i]['block'] = i;
         }
@@ -144,8 +156,10 @@ class FeaturesBackend implements DocumentBackend {
         shapes.firstWhere((s) => s['id'] == request['shape'])['fillRgb'] =
             request['color'];
       case 'rotate_180':
-        final page = data['pages'][request['page']] as Map;
-        page['rotation'] = ((page['rotation'] as int) + 180) % 360;
+        for (final index in request['pages'] as List? ?? [request['page']]) {
+          final page = data['pages'][index] as Map;
+          page['rotation'] = ((page['rotation'] as int) + 180) % 360;
+        }
       case 'rotate_cw':
         final page = data['pages'][request['page']] as Map;
         page['rotation'] = ((page['rotation'] as int) + 90) % 360;
@@ -176,7 +190,15 @@ class FeaturesBackend implements DocumentBackend {
         final pages = data['pages'] as List;
         final first = request['page'] as int;
         final last = request['through'] as int? ?? first;
-        pages.removeRange(first, last + 1);
+        final order = request['pages'] as List?;
+        if (order == null) {
+          pages.removeRange(first, last + 1);
+        } else {
+          final sorted = List<int>.from(order)..sort();
+          for (final index in sorted.reversed) {
+            pages.removeAt(index);
+          }
+        }
       default:
         if (request['value'] != null) {
           data['sheets'][request['sheet']]['cells'][request['address']] = {

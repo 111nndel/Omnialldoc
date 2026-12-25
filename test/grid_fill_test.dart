@@ -6,6 +6,33 @@ import 'grid_merge_test.dart' show MergeBackend, open, select, formula;
 import 'office_features_test.dart' show tool, press;
 
 void main() {
+  testWidgets('Column splitting, filling gaps and replacement send bounded edits', (tester) async {
+    final backend = MergeBackend();
+    await open(tester, backend);
+    await select(tester, 'A1:A4');
+    await tester.enterText(formula, 'А;001');
+    await tool(tester, 'Данные', 'Текст по столбцам');
+    await press(tester, 'Точка с запятой');
+    expect(backend.requests.single['action'], 'split_columns');
+    expect(backend.requests.single['value'], 'А;001');
+    expect(backend.requests.single['mode'], 'semicolon');
+    await tool(tester, 'Главная', 'Заполнить диапазон');
+    await press(tester, 'Заполнить пропуски сверху');
+    expect(backend.requests.last['action'], 'fill_blanks');
+    expect(backend.requests.last['direction'], 'down');
+    await tool(tester, 'Данные', 'Найти и заменить');
+    await tester.enterText(find.byKey(const Key('batch-find')), 'А');
+    await tester.enterText(find.byKey(const Key('batch-replace')), 'Б');
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pumpAndSettle();
+    await press(tester, 'Заменить в диапазоне');
+    expect(backend.requests.last['action'], 'replace_text');
+    expect(backend.requests.last['find'], 'А');
+    expect(backend.requests.last['replacement'], 'Б');
+    expect(backend.requests.map((r) => r['range']), ['A1:A4', 'A1:A4', 'A1:A4']);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('Range text edits include pending input in a single request', (tester) async {
     final backend = MergeBackend();
     await open(tester, backend);

@@ -40,8 +40,10 @@ The Android 16 job covers editor scenarios, screenshots and an in-place upgrade
 of the ordinary app. After signing private copies of the test APKs, the runner
 builds installer fixtures while the same emulator checks recent files and touch
 input. The installer runs only after both steps pass and checks that the draft
-survives. The full ARM64 upgrade separately checks the previous published APK
-against its fixed SHA-256 before re-signing both inputs with the same temporary key. See [Android CI coverage](android-ci.md). Physical-device
+survives. While the installer runs, the same worker prepares the two ARM64
+APKs, verifying their hashes and signing private copies with one temporary key.
+Only after the installer checks pass does the emulator install the previous
+public build and upgrade it in place. The upload candidate stays untouched. See [Android CI coverage](android-ci.md). Physical-device
 checks and visual inspection of representative documents are separate QA work.
 Hosted runner images, Java security patches and downloaded engine artifacts can
 change, so this is a version-pinned pipeline, not a claim of bit-for-bit rebuilds.

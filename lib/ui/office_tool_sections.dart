@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../l10n/app_strings.dart';
 import 'editor_tools.dart';
 
 const textCaseOptions = [
@@ -68,6 +69,8 @@ const officeToolLabels = <String, Map<String, List<String>>>{
       'Выделить диапазон',
       'Удалить дубликаты',
       'Текст в ячейках',
+      'Найти и заменить',
+      'Текст по столбцам',
       'Проверка данных',
       'Условный формат',
     ],
@@ -87,6 +90,7 @@ const officeToolLabels = <String, Map<String, List<String>>>{
       'Текст',
       'Дублировать объект',
       'Удалить объект',
+      'Найти и заменить',
     ],
     'Вставка': ['Текстовый блок', 'Фигура', 'Изображение', 'Таблицы и медиа'],
     'Дизайн': ['Тема', 'Формат объекта', 'Фон слайда', 'Образцы и размер'],
@@ -113,7 +117,7 @@ const officeToolLabels = <String, Map<String, List<String>>>{
       'Удалить диапазон страниц',
       'Порядок страниц',
       'Сохранить диапазон страниц',
-      'Сохранить страницы по списку',
+      'Страницы по списку',
       'Объединить PDF',
     ],
     'Изменить': ['Текст PDF', 'Изображения PDF', 'Скан и OCR', 'Конвертация'],
@@ -125,6 +129,80 @@ const officeToolLabels = <String, Map<String, List<String>>>{
     ],
   },
 };
+
+/// Shared literal replacement form for a selected range or a presentation.
+class BatchReplacePanel extends StatefulWidget {
+  const BatchReplacePanel({super.key, this.range, required this.onApply});
+
+  final String? range;
+  final ValueChanged<Map<String, dynamic>>? onApply;
+
+  @override
+  State<BatchReplacePanel> createState() => _BatchReplacePanelState();
+}
+
+class _BatchReplacePanelState extends State<BatchReplacePanel> {
+  String find = '', replacement = '';
+  bool notes = false, allSlides = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = widget.onApply != null;
+    final deck = widget.range == null;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (!deck) ...[
+          Text(widget.range!),
+          const UiText('Изменится только видимый текст. Формулы и числа сохранятся.'),
+        ],
+        const UiText('Учитывается регистр. Пустая замена удалит совпадения.'),
+        TextField(
+          key: const Key('batch-find'),
+          enabled: enabled,
+          autocorrect: false,
+          maxLength: 256,
+          decoration: InputDecoration(labelText: tr(context, 'Найти'), counterText: ''),
+          onChanged: (value) => setState(() => find = value),
+        ),
+        TextField(
+          key: const Key('batch-replace'),
+          enabled: enabled,
+          autocorrect: false,
+          maxLength: 4096,
+          decoration: InputDecoration(labelText: tr(context, 'Заменить на'), counterText: ''),
+          onChanged: (value) => setState(() => replacement = value),
+        ),
+        if (deck) ...[
+          CheckboxListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const UiText('На всех слайдах'),
+            value: allSlides,
+            onChanged: enabled ? (value) => setState(() => allSlides = value!) : null,
+          ),
+          CheckboxListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const UiText('Включить заметки докладчика'),
+            value: notes,
+            onChanged: enabled ? (value) => setState(() => notes = value!) : null,
+          ),
+        ],
+        FilledButton.icon(
+          onPressed: !enabled || find.isEmpty || find == replacement ? null : () {
+            FocusManager.instance.primaryFocus?.unfocus();
+            widget.onApply!({
+              'find': find, 'replacement': replacement,
+              if (deck) ...{'notes': notes, 'allSlides': allSlides},
+            });
+          },
+          icon: const Icon(Icons.find_replace),
+          label: UiText(!deck ? 'Заменить в диапазоне' :
+              allSlides ? 'Заменить в презентации' : 'Заменить на этом слайде'),
+        ),
+      ],
+    );
+  }
+}
 
 List<EditorSection> officeSections(
   String kind, {

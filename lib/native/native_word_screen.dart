@@ -579,13 +579,17 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
     toolPanel.currentState?.setExpanded(false);
   });
 
-  Future<void> changeParagraph(int anchor, String action, int offset) => guarded(() async {
+  Future<void> changeParagraph(int anchor, String action, int offset, {int? split}) => guarded(() async {
     if (document == null) return;
     final previous = document!;
+    final joinAt = action == 'join_next'
+        ? (blocks[textIndex.positionOf(anchor)!]['text'] as String).length
+        : null;
     final result = await engine!.editAndInspect(previous, {
       'action': action,
       'block': anchor,
       if (action == 'insert_paragraph') 'before': offset == 0,
+      'start': ?split,
     });
     final id = anchor + offset;
     await updatePreview(result.bytes, preview: result.preview);
@@ -593,7 +597,11 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
     history.push(previous);
     setState(() => changed = true);
     revealBlock(id);
-    startInline(blocks[textIndex.positionOf(id)!]);
+    final caret = split != null ? 0 : joinAt;
+    startInline(
+      blocks[textIndex.positionOf(id)!],
+      selection: caret == null ? null : TextSelection.collapsed(offset: caret),
+    );
     toolPanel.currentState?.setExpanded(false);
   });
 
@@ -760,6 +768,13 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
       return neighbor != null && blocks[neighbor]['editable'] == true &&
           blocks[neighbor]['sectionEnd'] != true;
     }
+    final cursor = inline.selection;
+    final canSplit = editing && canEditAnchor && cursor.isCollapsed &&
+        cursor.start > 0 && cursor.start < inline.text.length;
+    final following = textIndex.positionOf((anchor ?? -2) + 1);
+    final canJoin = canEditAnchor && blocks[at]['sectionEnd'] != true &&
+        following != null && blocks[following]['editable'] == true &&
+        blocks[following]['pageBreakBefore'] != true;
     final hasPageBreak = at != null && blocks[at]['pageBreakBefore'] == true;
     EditorTool alignment(String name, String value, IconData icon) =>
         EditorTool(
@@ -1001,6 +1016,18 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
               alignment('По центру', 'center', Icons.format_align_center),
               alignment('Справа', 'right', Icons.format_align_right),
               alignment('По ширине', 'justify', Icons.format_align_justify),
+              EditorTool(
+                'Разделить абзац по курсору',
+                Icons.call_split,
+                onPressed: canSplit
+                    ? () => changeParagraph(anchor!, 'split_paragraph', 1, split: cursor.start)
+                    : null,
+              ),
+              EditorTool(
+                'Соединить со следующим абзацем',
+                Icons.call_merge,
+                onPressed: canJoin ? () => changeParagraph(anchor!, 'join_next', 0) : null,
+              ),
               for (final (label, icon, action, offset) in const [
                 ('Дублировать абзац', Icons.copy, 'duplicate_paragraph', 1),
                 ('Переместить абзац выше', Icons.arrow_upward, 'paragraph_up', -1),
