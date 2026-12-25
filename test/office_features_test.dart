@@ -288,7 +288,9 @@ void main() {
       backend: backend, launch: EditorLaunch(bytes: await backend.create()),
     ));
     Future<void> chooseFirst() async {
-      await tester.tap(find.byKey(const ValueKey(('word-paragraph', 0))));
+      final first = find.byKey(const ValueKey(('word-paragraph', 0)));
+      expect(first.hitTestable(), findsOneWidget);
+      await tester.tap(first);
       await tester.pumpAndSettle();
     }
     TextEditingController input() => tester.widget<TextField>(

@@ -596,8 +596,10 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
     if (!mounted) return;
     history.push(previous);
     setState(() => changed = true);
-    revealBlock(id);
+    // A split already happens at the visible caret. Recentring the viewport
+    // on the second half would hide the line the user just edited.
     final caret = split != null ? 0 : joinAt;
+    if (caret == null) revealBlock(id);
     startInline(
       blocks[textIndex.positionOf(id)!],
       selection: caret == null ? null : TextSelection.collapsed(offset: caret),
@@ -771,7 +773,7 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
     final cursor = inline.selection;
     final canSplit = editing && canEditAnchor && cursor.isCollapsed &&
         cursor.start > 0 && cursor.start < inline.text.length;
-    final following = textIndex.positionOf((anchor ?? -2) + 1);
+    final following = anchor == null ? null : textIndex.positionOf(anchor + 1);
     final canJoin = canEditAnchor && blocks[at]['sectionEnd'] != true &&
         following != null && blocks[following]['editable'] == true &&
         blocks[following]['pageBreakBefore'] != true;

@@ -12,7 +12,7 @@ class UpdaterTests(unittest.TestCase):
 
         port = {'sha': '2' * 40,
                 'tree': [{'path': 'reference', 'type': 'commit', 'sha': ocr.RDOCS_REFERENCE_COMMIT}]}
-        lock = {'models_version': 'v17', 'files': []}
+        lock = {'models_version': 'v22', 'files': []}
         catalogs = {}
         assets = []
         for item in offline_models.load_lock().values():
@@ -66,6 +66,27 @@ class UpdaterTests(unittest.TestCase):
                 req = get.call_args.args[0]
                 self.assertEqual(req.get_header('Authorization'), auth)
                 self.assertNotIn('Authorization', req.headers)
+
+    def test_retry_only_transient_metadata_failures(self):
+        import io
+        url = 'https://example.org/models'
+        def error(code):
+            return m.HTTPError(url, code, 'test', {}, io.BytesIO())
+        with patch.object(m.time, 'sleep') as delay, patch.object(
+            m.urllib.request, 'urlopen', side_effect=[
+                error(503), io.BytesIO(b'{"ok":true}'), error(404),
+                error(502), error(503), TimeoutError(),
+            ]
+        ) as get:
+            self.assertEqual(m._metadata(url), {'ok': True})
+            self.assertEqual(get.call_count, 2)
+            with self.assertRaises(m.HTTPError):
+                m._metadata(url)
+            self.assertEqual(get.call_count, 3)
+            with self.assertRaises(TimeoutError):
+                m._metadata(url)
+            self.assertEqual(get.call_count, 6)
+            self.assertEqual(delay.call_count, 3)
 
     def test_versions(self):
         self.assertLess(m.version('v0.14.0'), m.version('v0.15.0'))

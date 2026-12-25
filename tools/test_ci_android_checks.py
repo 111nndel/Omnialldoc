@@ -85,6 +85,21 @@ class AndroidChecksTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 qa.screenshot_names(directory)
 
+    def test_arm64_upgrade_requires_both_versions_in_order(self):
+        adb = ['adb', '-s', 'emulator-5554']
+        states = ['x86_64,arm64-v8a', '', 'versionCode=10 installed primaryCpuAbi=arm64-v8a',
+                  'versionCode=11 installed primaryCpuAbi=arm64-v8a']
+        with tempfile.TemporaryDirectory() as tmp, patch.object(qa, 'run') as run, \
+                patch.object(qa, 'capture', side_effect=states):
+            root = Path(tmp)
+            packages = [(root / f'{code}.apk', code) for code in (10, 11)]
+            for path, _ in packages:
+                path.touch()
+            self.assertEqual(qa.arm64_upgrade(adb, root, packages), [10, 11])
+            self.assertEqual([c.args[0] for c in run.call_args_list],
+                             [[*adb, 'install', '-r', path] for path, _ in packages])
+            self.assertFalse(any(root.iterdir()))
+
     def test_physical_devices_are_rejected_before_any_process_is_started(self):
         with patch.object(qa, 'capture') as capture:
             with self.assertRaises(ValueError):

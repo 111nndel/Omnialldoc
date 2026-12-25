@@ -36,6 +36,8 @@ jobs:
           rustup toolchain install 1.99.1 --profile minimal
           rustup override set 1.99.1
       - name: Report upstream engine and model changes without modifying pins
+        id: upstream
+        # Keep building adapter tests when a metadata service is down.
         continue-on-error: ${{ github.event_name != 'schedule' }}
         env:
           GH_TOKEN: ${{ github.token }}
@@ -70,3 +72,8 @@ jobs:
             upstream/reports/latest-check.json
           if-no-files-found: error
           retention-days: 8
+      - name: Require a complete upstream report
+        if: steps.upstream.outcome == 'failure'
+        run: |
+          echo '::error::The engine or offline model check failed. See the upstream report.'
+          exit 1

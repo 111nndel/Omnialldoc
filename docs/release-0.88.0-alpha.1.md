@@ -9,6 +9,7 @@ Split and join paragraphs, split spreadsheet columns, fill gaps, replace text in
 - Excel — Home > Fill range can fill just the blanks from above or from the left. Existing values, hidden cells, formulas and pictures are never overwritten.
 - Excel and PowerPoint — Find and replace works on the selected range or the current slide. For an entire presentation, select On all slides. Including speaker notes is optional. Each batch is one edit.
 - PDF — Pages > Page list accepts individual pages and intervals such as 5, 2-3, 8-6. Rotate, delete with confirmation or export the selection. Export keeps the specified order and leaves your document open.
+- Scanning — updated the Android and desktop RussianDocsOCR engines together. The visa checker now recognizes a name repaired from 0/1 to O/I when the check digits support the repair. Model weights remain at v22.
 - Android checks — preparation of the two full ARM64 packages now overlaps the installer scenarios. All device operations still run in order on one emulator.
 
 ## Upgrading

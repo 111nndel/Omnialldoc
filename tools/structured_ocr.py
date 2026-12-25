@@ -26,9 +26,9 @@ ORT_ARCHIVE = {
     'sha256': '01518867f78241138b6aa25925802e843a4fa9085af8d303d49e35bbb52aff4d',
 }
 RDOCS_PORT = 'https://github.com/protei300/RussianDocsOCR-ports.git'
-RDOCS_PORT_COMMIT = '4da1bd85107320176c4bf61814ae42ba07c2cefc'
+RDOCS_PORT_COMMIT = '8d4dfd5b804f94eea6633bc97ad4ba29a8006c41'
 RDOCS_REFERENCE = 'https://github.com/protei300/RussianDocsOCR.git'
-RDOCS_REFERENCE_COMMIT = 'aaf5eb9169f8be116f16cc5576f099b45a196e6e'
+RDOCS_REFERENCE_COMMIT = '0accda93c78afe7e09a31948f987fddf9ebff6f1'
 DESUGAR_SOURCE = 'https://raw.githubusercontent.com/google/desugar_jdk_libs/73170c345e6a762fc6a1f0301bb15218850023ef'
 LICENSES = {
     'Desugar-JDK-LICENSE.txt': {
