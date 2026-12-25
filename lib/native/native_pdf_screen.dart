@@ -660,23 +660,32 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
     if (saved != null) tip('Объединённый PDF сохранён');
   });
 
-  Future<void> deletePages({({int first, int last})? range}) async {
+  Future<void> deletePages({({int first, int last})? range, List<int>? order}) async {
     final document = contents;
     if (busy || document == null) return;
     final target = range ?? (first: selected, last: selected);
-    if (target.last - target.first + 1 >= pages.length) {
+    if ((order?.length ?? target.last - target.first + 1) >= pages.length) {
       tip('В PDF должна остаться хотя бы одна страница.');
       return;
     }
-    final label = target.first == target.last
+    final label = order != null
+        ? 'Удалить выбранные страницы (${order.length})?'
+        : target.first == target.last
         ? 'Удалить страницу ${target.first + 1}?'
         : 'Удалить страницы ${target.first + 1}–${target.last + 1}?';
     final yes = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
         title: UiText(label),
-        content: const UiText(
-          'Страницы удалятся из рабочей копии. Действие можно отменить.',
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (order != null) Text(order.map((i) => i + 1).join(', ')),
+              const UiText('Страницы удалятся из рабочей копии. Действие можно отменить.'),
+            ],
+          ),
         ),
         actions: [
           TextButton(
@@ -691,13 +700,14 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
       ),
     );
     if (!mounted || yes != true || !identical(document, contents)) return;
-    await edit('delete', range: target);
+    await edit('delete', range: order == null ? target : null, order: order);
   }
 
   Future<void> edit(
     String action, {
     int? to,
     bool? reverseBacks,
+    List<int>? order,
     ({int first, int last})? range,
     String? text,
     PdfTextBlock? block,
@@ -708,13 +718,14 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
     final previous = contents, previousPage = selected;
     if (previous == null) return;
     final operationPage =
-        note?.page ?? insertion?.page ?? range?.first ?? previousPage;
+        note?.page ?? insertion?.page ?? order?.first ?? range?.first ?? previousPage;
     final request = <String, dynamic>{
       'action': action,
       'page': operationPage,
       'to': ?to,
       'reverseBacks': ?reverseBacks,
       'through': ?range?.last,
+      'pages': ?order,
       'text': ?text,
       if (block != null) ...{'block': block.id, 'original': block.text},
       if (note != null) ...{'annotation': note.annotation, 'original': note.text},
@@ -743,6 +754,10 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
     }
     if (!mounted) return;
     var next = note == null ? operationPage : previousPage;
+    if (action == 'delete' && order != null) {
+      final before = order.where((page) => page < previousPage).length;
+      next = (previousPage - before).clamp(0, pages.length - order.length - 1);
+    }
     if (action == 'move_to') next = to!;
     if (action == 'reverse_pages' && range != null) {
       next = previousPage >= range.first && previousPage <= range.last
@@ -1433,14 +1448,27 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
           Icons.merge_type,
           onPressed: busy || engine is! PdfMergeDocuments ? null : mergePdf,
         ),
-        'Сохранить страницы по списку': EditorTool(
-          'Сохранить страницы по списку',
+        'Страницы по списку': EditorTool(
+          'Страницы по списку',
           Icons.format_list_numbered,
           builder: (_) => PdfPageListPanel(
             key: ObjectKey(contents),
             count: pages.length,
-            onExport: busy ? null : (order) =>
-                exportPages(order.first, order.last, order: order),
+            actions: [
+              (
+                label: 'Сохранить выбранные страницы',
+                icon: Icons.save_alt,
+                apply: busy ? null : (order) => exportPages(order.first, order.last, order: order),
+              ),
+              for (final (label, icon, command) in rotations)
+                (label: label, icon: icon, apply: busy ? null : (order) => edit(command, order: order)),
+              if (pages.length > 1)
+                (
+                  label: 'Удалить выбранные страницы',
+                  icon: Icons.delete_outline,
+                  apply: busy ? null : (order) => deletePages(order: order),
+                ),
+            ],
           ),
         ),
         'Сохранить диапазон страниц': EditorTool(

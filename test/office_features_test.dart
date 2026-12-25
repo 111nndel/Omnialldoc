@@ -78,7 +78,7 @@ void main() {
       backend: backend, files: files, renderer: MemoryPdfRenderer(),
       launch: EditorLaunch(bytes: await backend.create(), name: 'Book.pdf'),
     ));
-    await tool(tester, 'Страницы', 'Сохранить страницы по списку');
+    await tool(tester, 'Страницы', 'Страницы по списку');
     final field = find.byKey(const Key('pdf-export-list'));
     await tester.enterText(field, '2, 2-4');
     await tester.pumpAndSettle();
@@ -92,6 +92,62 @@ void main() {
     });
     expect(files.name, 'Book-selection.pdf');
     expect(tester.widget<EditorToolPanel>(find.byType(EditorToolPanel)).undo, isNull);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Page list rotation and confirmed deletion have separate undo steps', (tester) async {
+    final backend = FeaturesBackend({
+      'pages': [
+        for (var i = 0; i < 5; i++)
+          {'index': i, 'width': 595, 'height': 842, 'rotation': 0},
+      ],
+    });
+    await setup(tester, const Size(393, 873), 1, NativePdfScreen(
+      backend: backend, renderer: MemoryPdfRenderer(),
+      launch: EditorLaunch(bytes: await backend.create(), name: 'Book.pdf'),
+    ));
+    Future<void> pages(String command) async {
+      await tool(tester, 'Страницы', 'Страницы по списку');
+      await tester.enterText(find.byKey(const Key('pdf-export-list')), '5, 3-2');
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pumpAndSettle();
+      await press(tester, command);
+    }
+    await pages('Повернуть на 180°');
+    expect(backend.requests.single, {'action':'rotate_180','page':4,'pages':[4,2,1]});
+    final list = backend.viewed!['pages'] as List;
+    expect(list.map((item) => item['rotation']), [0,180,180,0,180]);
+    await pages('Удалить выбранные страницы');
+    expect(backend.requests, hasLength(1));
+    expect(find.text('Удалить выбранные страницы (3)?'), findsOneWidget);
+    await press(tester, 'Удалить');
+    expect((backend.viewed!['pages'] as List).map((item) => item['index']), [0,3]);
+    await historyAction(tester, true);
+    expect(backend.viewed!['pages'], hasLength(5));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Slide replacement defaults to one slide and includes notes only by choice', (tester) async {
+    final backend = FeaturesBackend({
+      'width': 960, 'height': 540,
+      'slides': [for (var i = 0; i < 3; i++) {'id': i, 'shapes': []}],
+    });
+    await setup(tester, const Size(393, 873), 1, NativeDeckScreen(
+      backend: backend, launch: EditorLaunch(bytes: await backend.create()),
+    ));
+    await tool(tester, 'Главная', 'Найти и заменить');
+    await tester.enterText(find.byKey(const Key('batch-find')), 'До');
+    await tester.enterText(find.byKey(const Key('batch-replace')), 'После');
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pumpAndSettle();
+    expect(find.text('Заменить на этом слайде'), findsOneWidget);
+    await press(tester, 'На всех слайдах');
+    await press(tester, 'Включить заметки докладчика');
+    await press(tester, 'Заменить в презентации');
+    expect(backend.requests.single, {
+      'action':'replace_text', 'slide':0, 'through':2, 'notes':true,
+      'find':'До', 'replacement':'После',
+    });
     expect(tester.takeException(), isNull);
   });
 
@@ -220,6 +276,41 @@ void main() {
       'rows':3,'columns':3});
     await historyAction(tester,true);
     expect(tester.takeException(),isNull);
+  });
+
+  testWidgets('Split at a UTF-16 caret, join and undo keep the caret and text', (tester) async {
+    const text = '😀ДоПосле';
+    final backend = FeaturesBackend({
+      'paragraphs': [text], 'tables': 0,
+      'blocks': [{'block': 0, 'text': text, 'editable': true}],
+    });
+    await setup(tester, const Size(393, 873), 1, NativeWordScreen(
+      backend: backend, launch: EditorLaunch(bytes: await backend.create()),
+    ));
+    Future<void> chooseFirst() async {
+      final first = find.byKey(const ValueKey(('word-paragraph', 0)));
+      expect(first.hitTestable(), findsOneWidget);
+      await tester.tap(first);
+      await tester.pumpAndSettle();
+    }
+    TextEditingController input() => tester.widget<TextField>(
+      find.byKey(const Key('word-inline-input')),
+    ).controller!;
+    await chooseFirst();
+    input().selection = const TextSelection.collapsed(offset: 4);
+    await tester.pumpAndSettle();
+    await tool(tester, 'Главная', 'Абзац');
+    await press(tester, 'Разделить абзац по курсору');
+    expect(backend.viewed!['paragraphs'], ['😀До', 'После']);
+    expect(input().selection.start, 0);
+    await chooseFirst();
+    await tool(tester, 'Главная', 'Абзац');
+    await press(tester, 'Соединить со следующим абзацем');
+    expect(backend.viewed!['paragraphs'], [text]);
+    expect(input().selection.start, 4);
+    await historyAction(tester, true);
+    expect(backend.viewed!['paragraphs'], ['😀До', 'После']);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('Word case targets a backward UTF-16 selection', (tester) async {

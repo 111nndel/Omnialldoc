@@ -37,8 +37,8 @@ The Android structured document recognizer is staged by
 
 | Component | Distribution terms and source |
 | --- | --- |
-| RussianDocsOCR models-v22 document classification, templates, and recognition weights | MIT grant and NOTICE in [the pinned project](https://github.com/protei300/RussianDocsOCR/tree/aaf5eb9169f8be116f16cc5576f099b45a196e6e). Weight hashes come from that revision's model lock. |
-| RussianDocsOCR Kotlin/JVM engine | MIT and NOTICE from [the pinned port](https://github.com/protei300/RussianDocsOCR-ports/tree/4da1bd85107320176c4bf61814ae42ba07c2cefc). |
+| RussianDocsOCR models-v22 document classification, templates, and recognition weights | MIT grant and NOTICE in [the pinned project](https://github.com/protei300/RussianDocsOCR/tree/0accda93c78afe7e09a31948f987fddf9ebff6f1). Weight hashes come from that revision's model lock. |
+| RussianDocsOCR Kotlin/JVM and .NET engines | MIT and NOTICE from [the pinned port](https://github.com/protei300/RussianDocsOCR-ports/tree/8d4dfd5b804f94eea6633bc97ad4ba29a8006c41). |
 | ONNX Runtime Java/JNI | Built from the same MIT revision that provides the runtime shipped with sherpa-onnx. |
 | OpenCV Android 4.13.0 and kotlinx.serialization 1.11.0 | Apache-2.0. The structured OCR assets contain each upstream LICENSE and OpenCV’s native dependency notices. The ARM64 and x86-64 libraries in the Maven AAR match the official Android SDK binaries. |
 | Android OpenJDK desugaring library 2.1.5 | GPL-2.0 with Classpath Exception. The APK carries the license and exception notices from [the corresponding upstream source](https://github.com/google/desugar_jdk_libs/tree/73170c345e6a762fc6a1f0301bb15218850023ef). |

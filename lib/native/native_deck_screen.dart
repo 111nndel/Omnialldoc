@@ -117,7 +117,11 @@ class _NativeDeckScreenState extends State<NativeDeckScreen> {
     try {
       await work();
     } catch (e) {
-      message('Ошибка DeckCraft: $e');
+      message(switch (e) {
+        FormatException(message: 'No editable matches') => 'Совпадений не найдено',
+        FormatException(message: 'Too many matches; narrow the search') => 'Слишком много совпадений — уточните запрос',
+        _ => 'Ошибка DeckCraft: $e',
+      });
     } finally {
       if (mounted) setState(() => busy = false);
       queueDraft();
@@ -669,12 +673,14 @@ class _NativeDeckScreenState extends State<NativeDeckScreen> {
     int? last,
     int? target,
     bool toEnd = false,
+    Map<String, dynamic>? replacement,
   }) => action(() async {
     if (data == null) return;
     await applyPendingText();
     if (!mounted) return;
     final previous = data!, previousIndex = index;
-    final start = first ?? index, end = last ?? start;
+    final all = replacement?['allSlides'] == true;
+    final start = all ? 0 : first ?? index, end = last ?? start;
     if (command == 'duplicate_slide' && slides.length + end - start + 1 > 256) {
       message('После копирования будет больше 256 слайдов.');
       return;
@@ -687,16 +693,23 @@ class _NativeDeckScreenState extends State<NativeDeckScreen> {
     final update = await engine!.editAndInspect(previous, {
       'action': command,
       'slide': start,
-      'through': ?last,
+      'through': ?(all ? slides.length - 1 : last),
+      if (replacement != null) ...{
+        'find': replacement['find'],
+        'replacement': replacement['replacement'],
+        'notes': replacement['notes'],
+      },
       'to': ?to,
     });
     final selected = switch (command) {
+      'replace_text' => previousIndex,
       'duplicate_slide' => end + 1,
       'reverse_slides' => index >= start && index <= end ? start + end - index : index,
       _ => to!,
     };
     await load(update.bytes, preview: update.preview, selected: selected, changed: true);
     if (mounted) history.push(previous, position: previousIndex);
+    if (replacement != null) message('Текст презентации обновлён');
   });
 
   Future<void> applyPendingText() async {
@@ -1148,6 +1161,14 @@ class _NativeDeckScreenState extends State<NativeDeckScreen> {
       },
       exclude: {'Текст'},
       overrides: {
+        'Найти и заменить': EditorTool(
+          'Найти и заменить',
+          Icons.find_replace,
+          builder: (_) => BatchReplacePanel(
+            onApply: busy || slides.isEmpty ? null :
+                (values) => changeSlides('replace_text', replacement: values),
+          ),
+        ),
         'Формат объекта': fillTool(),
         'Фон слайда': fillTool(background: true),
         'Удалить объект': EditorTool(

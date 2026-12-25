@@ -2,6 +2,7 @@
 """Check engine and model updates. Stage and pin approved Rust sources."""
 import argparse, datetime, json, os, re, shutil, subprocess, sys, tempfile, time, tomllib, urllib.request
 from pathlib import Path
+from urllib.error import HTTPError, URLError
 
 ROOT=Path(__file__).resolve().parents[1]
 LOCK=ROOT/'upstream'/'engines.lock.json'
@@ -55,15 +56,35 @@ def latest(name):
     if j.get('prerelease') or j.get('draft'):raise RuntimeError('Unstable release')
     return tag
 
-def _metadata(url):
+def _read_remote(url, read):
+    """Retry one transient metadata request, never the entire catalog scan."""
+    for attempt in range(3):
+        try:
+            with urllib.request.urlopen(_request(url), timeout=30) as response:
+                return read(response)
+        except (URLError, TimeoutError, ConnectionError) as error:
+            if isinstance(error, HTTPError):
+                error.close()
+                if error.code not in (408, 429, 500, 502, 503, 504):
+                    raise
+            if attempt == 2:
+                raise
+            print(f'Retrying {url} after {error}', file=sys.stderr)
+            time.sleep(2 ** (attempt + 1))
+
+
+def _request(url):
     request = urllib.request.Request(url, headers={'User-Agent': 'Omnialldoc-Update-Check'})
     if request.type == 'https' and request.host == 'api.github.com':
         request.add_header('Accept', 'application/vnd.github+json')
         token = os.environ.get('GH_TOKEN')
         if token:
             request.add_unredirected_header('Authorization', f'Bearer {token}')
-    with urllib.request.urlopen(request, timeout=30) as response:
-        return json.load(response)
+    return request
+
+
+def _metadata(url):
+    return _read_remote(url, json.load)
 
 
 def model_updates():
@@ -101,8 +122,9 @@ def model_updates():
             digest = entry.get('lfs', {}).get('sha256')
             if not digest and 0 < entry.get('size', 0) <= 1024 * 1024:
                 url = f"https://huggingface.co/{repo}/resolve/{catalog['sha']}/{name}"
-                with urllib.request.urlopen(url, timeout=30) as response:
-                    digest = item['sha256'] if offline_models.matches(response, item['size'], item['sha256']) else None
+                verified = _read_remote(url, lambda stream: offline_models.matches(
+                    stream, item['size'], item['sha256']))
+                digest = item['sha256'] if verified else None
         elif item['url'].startswith('https://github.com/protei300/RussianDocsOCR/releases/download/'):
             tag, name = item['url'].rsplit('/', 2)[-2:]
             digest = weights.get(name)

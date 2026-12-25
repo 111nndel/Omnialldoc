@@ -187,10 +187,10 @@ List<int>? parsePageList(String input, int count) {
 }
 
 class PdfPageListPanel extends StatefulWidget {
-  const PdfPageListPanel({super.key, required this.count, required this.onExport});
+  const PdfPageListPanel({super.key, required this.count, required this.actions});
 
   final int count;
-  final ValueChanged<List<int>>? onExport;
+  final List<({String label, IconData icon, ValueChanged<List<int>>? apply})> actions;
 
   @override
   State<PdfPageListPanel> createState() => _PdfPageListPanelState();
@@ -202,13 +202,13 @@ class _PdfPageListPanelState extends State<PdfPageListPanel> {
   @override
   Widget build(BuildContext context) {
     final selection = parsePageList(input, widget.count);
-    final export = widget.onExport;
+    final enabled = widget.actions.any((item) => item.apply != null);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         TextField(
           key: const Key('pdf-export-list'),
-          enabled: export != null,
+          enabled: enabled,
           autocorrect: false,
           maxLines: 3,
           minLines: 1,
@@ -225,14 +225,16 @@ class _PdfPageListPanelState extends State<PdfPageListPanel> {
           onChanged: (value) => setState(() => input = value),
         ),
         const SizedBox(height: 8),
-        FilledButton.icon(
-          onPressed: selection == null || export == null ? null : () {
-            FocusManager.instance.primaryFocus?.unfocus();
-            export(selection);
-          },
-          icon: const Icon(Icons.save_alt),
-          label: const UiText('Сохранить выбранные страницы'),
-        ),
+        if (selection != null) UiText('Выбрано страниц: ${selection.length}'),
+        for (final action in widget.actions)
+          FilledButton.tonalIcon(
+            onPressed: selection == null || action.apply == null ? null : () {
+              FocusManager.instance.primaryFocus?.unfocus();
+              action.apply!(selection);
+            },
+            icon: Icon(action.icon),
+            label: UiText(action.label),
+          ),
       ],
     );
   }
