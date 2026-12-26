@@ -20,7 +20,6 @@ import '../ui/editor_file_title.dart';
 import '../workspace/editor_launch.dart';
 
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -1763,7 +1762,9 @@ class _SlideShowState extends State<_SlideShow> {
                 key: const Key('deck-show'),
                 behavior: HitTestBehavior.opaque,
                 onTapUp: (d) {
-                  final x = d.localPosition.dx / context.size!.width;
+                  final screen = MediaQuery.sizeOf(context);
+                  final edges = MediaQuery.paddingOf(context);
+                  final x = d.localPosition.dx / (screen.width - edges.horizontal);
                   if (x < 0.3) {
                     go(position - 1);
                   } else if (x > 0.7) {
