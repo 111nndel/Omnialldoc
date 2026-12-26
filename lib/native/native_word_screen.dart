@@ -158,6 +158,50 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
     );
   });
 
+  Widget linkPanel() {
+    final id = activeBlock;
+    final selection = inline.selection;
+    const hint = UiText('Выделите текст или поставьте курсор на ссылку.');
+    if (id == null || !selection.isValid) return hint;
+    final source = inline.text;
+    var start = selection.start, end = selection.end;
+    String? existing;
+    if (!inlineDirty) {
+      final paragraph = blocks[textIndex.positionOf(id)!];
+      int offset = 0;
+      int linkStart = 0;
+      String? previous;
+      for (final run in paragraph['runs'] as List? ?? const []) {
+        final link = run['link'] as String?;
+        if (link != previous) linkStart = offset;
+        offset += (run['text'] as String? ?? '').length;
+        if (link != null && start >= linkStart && start < offset) {
+          if (selection.isCollapsed) {
+            start = linkStart;
+            end = offset;
+          }
+          if (end <= offset) existing = link;
+        }
+        previous = link;
+      }
+    }
+    if (start >= end || end > source.length) return hint;
+    return _WordLinkForm(
+      key: ValueKey((id, start, end, existing)),
+      initial: existing ?? '',
+      onChange: busy || operationPending ? null : (url) async {
+        if (activeBlock != id || inline.text != source) return;
+        final saved = await commitInline(patch: {
+          'start': start, 'end': end, 'char': {'link': url},
+        });
+        if (mounted && saved) {
+          toolPanel.currentState?.setExpanded(false);
+          inform(url == null ? 'Ссылка удалена' : 'Ссылка сохранена');
+        }
+      },
+    );
+  }
+
   Widget searchPanel() {
     final matches = findMatches;
     final enabled = !busy && !operationPending && matches.isNotEmpty;
@@ -856,6 +900,9 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
           ],
         },
         overrides: {
+          'Ссылка': EditorTool(
+            'Ссылка', Icons.link, builder: (_) => linkPanel(),
+          ),
           'Таблица': EditorTool(
             'Вставить таблицу', Icons.table_chart_outlined,
             builder: (_) => WordTableSize(
@@ -1402,6 +1449,58 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _WordLinkForm extends StatefulWidget {
+  const _WordLinkForm({super.key, required this.initial, required this.onChange});
+  final String initial;
+  final ValueChanged<String?>? onChange;
+
+  @override
+  State<_WordLinkForm> createState() => _WordLinkFormState();
+}
+
+class _WordLinkFormState extends State<_WordLinkForm> {
+  late String address = widget.initial;
+
+  @override
+  Widget build(BuildContext context) {
+    final url = address.trim();
+    final uri = Uri.tryParse(url);
+    final valid = uri != null && (url.startsWith('https://') || url.startsWith('http://')) &&
+        uri.host.isNotEmpty && uri.userInfo.isEmpty && utf8.encode(url).length <= 2048 &&
+        !url.contains(RegExp(r'[\s<>\\"]'));
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        TextFormField(
+          key: const Key('word-link'),
+          initialValue: widget.initial,
+          keyboardType: TextInputType.url,
+          enabled: widget.onChange != null,
+          autocorrect: false,
+          maxLength: 2048,
+          decoration: InputDecoration(
+            labelText: tr(context, 'Адрес ссылки'),
+            hintText: 'https://example.org',
+            errorText: url.isEmpty || valid ? null : tr(context, 'Укажите веб-адрес с https:// или http://'),
+            counterText: '',
+          ),
+          onChanged: (value) => setState(() => address = value),
+        ),
+        FilledButton.icon(
+          onPressed: valid && widget.onChange != null ? () => widget.onChange!(url) : null,
+          icon: const Icon(Icons.link),
+          label: const UiText('Сохранить ссылку'),
+        ),
+        OutlinedButton.icon(
+          onPressed: widget.onChange == null ? null : () => widget.onChange!(null),
+          icon: const Icon(Icons.link_off),
+          label: const UiText('Удалить ссылку'),
+        ),
+      ],
     );
   }
 }

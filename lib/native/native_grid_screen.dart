@@ -419,6 +419,12 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
       tip(switch (e) {
         FormatException(message: 'No editable matches') => 'Совпадений не найдено',
         FormatException(message: 'Too many matches; narrow the search') => 'Слишком много совпадений — уточните запрос',
+        FormatException(message: 'No visible numbers changed') => 'В видимых ячейках нет чисел для изменения.',
+        FormatException(message: 'Numeric result out of bounds') => 'Результат слишком велик. Изменения отменены.',
+        FormatException(message: 'Join requires text or blank cells') => 'Выберите только текст и пустые ячейки.',
+        FormatException(message: 'Join requires visible columns') => 'В диапазоне или справа есть скрытый столбец.',
+        FormatException(message: 'Join destination blocked') => 'Столбец справа занят. Данные не изменены.',
+        FormatException(message: 'No column for results') => 'На листе нет места для итогов.',
         FormatException(message: 'No gaps to fill') => 'Нет пустых ячеек с подходящим значением рядом.',
         FormatException(message: 'No separator found') => 'В видимом тексте нет такого разделителя.',
         FormatException(message: 'Split exceeds range') => 'Результат выходит за пределы листа или превышает 4096 ячеек.',
@@ -1024,8 +1030,8 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
           ? 'Выберите диапазон без объединённых ячеек и таблиц Excel'
           : null);
 
-  Future<void> applyTextOrFill(String command, {
-    String? direction, String? mode, Map<String, dynamic>? replacement,
+  Future<void> applyRangeEdit(String command, {
+    String? direction, String? mode, Map<String, dynamic>? replacement, double? operand,
   }) => run(() async {
     if (book == null) return;
     final range = selectedRange, blocked = rangeBlockReason(selectedRange);
@@ -1036,6 +1042,7 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
     if (!await applyUndoableEdit({
       'action': command,
       'mode': ?mode,
+      'operand': ?operand,
       ...?replacement,
       'range': range.address,
       'direction': ?direction,
@@ -1044,8 +1051,13 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
       return;
     }
     inputFocus.unfocus();
-    tip(command == 'split_columns' ? 'Текст разделён по столбцам' :
-        mode == null && replacement == null ? 'Диапазон заполнен' : 'Текст в ячейках обновлён');
+    tip(switch (command) {
+      'split_columns' => 'Текст разделён по столбцам',
+      'join_columns' => 'Текст собран в соседнем столбце',
+      'range_math' => 'Числа в диапазоне изменены',
+      'replace_text' || 'transform_text' => 'Текст в ячейках обновлён',
+      _ => 'Диапазон заполнен',
+    });
   });
 
   ({int first, int count, String label}) lineSpan(bool rows) {
@@ -2135,6 +2147,38 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
               ),
           ],
         );
+    EditorTool columnsTool(bool join) => EditorTool(
+      join ? 'Собрать текст по строкам' : 'Текст по столбцам',
+      join ? Icons.join_full : Icons.view_column_outlined,
+      builder: (_) {
+        final range = selectedRange, blocked = rangeBlockReason(range);
+        if (blocked != null) return UiText(blocked);
+        if (join == (range.column == range.endColumn)) {
+          return UiText(join ? 'Выберите хотя бы два столбца.' : 'Выберите ячейки одного столбца.');
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(range.address),
+            UiText(join
+                ? 'Текст каждой строки попадёт в пустой столбец справа. Исходные ячейки сохранятся. Пустые ячейки пропускаются.'
+                : 'Выберите разделитель. Первая часть останется в ячейке, остальные займут пустые ячейки справа.'),
+            for (final (label, mode) in [
+              if (join) ('Без разделителя', 'none'),
+              ('Пробел', 'space'),
+              ('Точка с запятой', 'semicolon'), ('Запятая', 'comma'),
+              ('Перенос строки', 'line'),
+              if (!join) ...[('Табуляция', 'tab'), ('Вертикальная черта |', 'pipe')],
+            ])
+              FilledButton.tonal(
+                onPressed: busy || book == null ? null :
+                    () => applyRangeEdit(join ? 'join_columns' : 'split_columns', mode: mode),
+                child: UiText(label),
+              ),
+          ],
+        );
+      },
+    );
     final canEditAppearance = canEditSheets && undoableEditBlocked == null;
     final zoomTool = EditorTool(
       'Масштаб',
@@ -2288,38 +2332,12 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
               return BatchReplacePanel(
                 range: range.address,
                 onApply: busy || book == null ? null :
-                    (values) => applyTextOrFill('replace_text', replacement: values),
+                    (values) => applyRangeEdit('replace_text', replacement: values),
               );
             },
           ),
-          'Текст по столбцам': EditorTool(
-            'Текст по столбцам',
-            Icons.view_column_outlined,
-            builder: (_) {
-              final range = selectedRange, blocked = rangeBlockReason(range);
-              if (blocked != null) return UiText(blocked);
-              if (range.column != range.endColumn) {
-                return const UiText('Выберите ячейки одного столбца.');
-              }
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(range.address),
-                  const UiText('Выберите разделитель. Первая часть останется в ячейке, остальные займут пустые ячейки справа.'),
-                  for (final (label, mode) in const [
-                    ('Точка с запятой', 'semicolon'), ('Запятая', 'comma'),
-                    ('Пробел', 'space'), ('Табуляция', 'tab'),
-                    ('Перенос строки', 'line'), ('Вертикальная черта |', 'pipe'),
-                  ])
-                    FilledButton.tonal(
-                      onPressed: busy || book == null ? null :
-                          () => applyTextOrFill('split_columns', mode: mode),
-                      child: UiText(label),
-                    ),
-                ],
-              );
-            },
-          ),
+          'Текст по столбцам': columnsTool(false),
+          'Собрать текст по строкам': columnsTool(true),
           'Текст в ячейках': EditorTool(
             'Текст в ячейках',
             Icons.text_fields,
@@ -2340,7 +2358,7 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
                       padding: const EdgeInsets.only(top: 8),
                       child: FilledButton.tonal(
                         onPressed: busy || book == null
-                            ? null : () => applyTextOrFill('transform_text', mode: mode),
+                            ? null : () => applyRangeEdit('transform_text', mode: mode),
                         child: UiText(label),
                       ),
                     ),
@@ -2452,7 +2470,7 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
                       onPressed: busy || book == null || blocked != null ||
                               (vertical ? range.row == range.endRow : range.column == range.endColumn)
                           ? null
-                          : () => applyTextOrFill('fill_range', direction: direction),
+                          : () => applyRangeEdit('fill_range', direction: direction),
                       icon: Icon(icon),
                       label: UiText(label),
                     ),
@@ -2466,14 +2484,14 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
                       if (available)
                         FilledButton.tonalIcon(
                           onPressed: busy || book == null || blocked != null ? null :
-                              () => applyTextOrFill('fill_blanks', direction: direction),
+                              () => applyRangeEdit('fill_blanks', direction: direction),
                           icon: Icon(icon),
                           label: UiText(label),
                         ),
                   if (range.cellCount > 1 &&
                       (range.row == range.endRow || range.column == range.endColumn)) ...[
                     FilledButton.tonalIcon(
-                      onPressed: busy || book == null || blocked != null ? null : () => applyTextOrFill('number_series'),
+                      onPressed: busy || book == null || blocked != null ? null : () => applyRangeEdit('number_series'),
                       icon: const Icon(Icons.numbers),
                       label: const UiText('Продолжить числовой ряд'),
                     ),
@@ -2564,6 +2582,19 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
             ),
           ),
 
+          'Операции с числами': EditorTool(
+            'Операции с числами', Icons.calculate,
+            builder: (_) {
+              final range = selectedRange, blocked = rangeBlockReason(range);
+              if (blocked != null) return UiText(blocked);
+              return _RangeMath(
+                key: ValueKey((sheetIndex, range.address)),
+                range: range.address,
+                onApply: busy || book == null ? null : (mode, value) =>
+                    applyRangeEdit('range_math', mode: mode, operand: value),
+              );
+            },
+          ),
           'Итоги диапазона': EditorTool(
             'Итоги диапазона',
             Icons.calculate_outlined,
@@ -3048,6 +3079,55 @@ class _GridSortOptionsState extends State<_GridSortOptions> {
           icon: const Icon(Icons.sort),
           label: const UiText('Сортировать диапазон'),
         ),
+      ],
+    );
+  }
+}
+
+class _RangeMath extends StatefulWidget {
+  const _RangeMath({super.key, required this.range, required this.onApply});
+
+  final String range;
+  final void Function(String mode, double value)? onApply;
+
+  @override
+  State<_RangeMath> createState() => _RangeMathState();
+}
+
+class _RangeMathState extends State<_RangeMath> {
+  String input = '';
+
+  @override
+  Widget build(BuildContext context) {
+    final value = double.tryParse(input.trim().replaceAll(',', '.'));
+    final valid = value != null && value.isFinite;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(widget.range),
+        const UiText('Изменятся только видимые числа, включая даты в числовом формате. Формулы и текст сохранятся.'),
+        TextField(
+          key: const Key('grid-operand'),
+          enabled: widget.onApply != null,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true),
+          decoration: InputDecoration(
+            labelText: tr(context, 'Число для операции'),
+            errorText: input.isEmpty || valid ? null : tr(context, 'Введите число'),
+          ),
+          onChanged: (next) => setState(() => input = next),
+        ),
+        for (final (label, mode) in const [
+          ('Прибавить', 'add'), ('Вычесть', 'subtract'),
+          ('Умножить', 'multiply'), ('Разделить', 'divide'),
+        ])
+          FilledButton.tonal(
+            onPressed: !valid || widget.onApply == null || (mode == 'divide' && value == 0)
+                ? null : () {
+                    FocusManager.instance.primaryFocus?.unfocus();
+                    widget.onApply!(mode, value);
+                  },
+            child: UiText(label),
+          ),
       ],
     );
   }

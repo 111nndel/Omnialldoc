@@ -6,6 +6,42 @@ import 'grid_merge_test.dart' show MergeBackend, open, select, formula;
 import 'office_features_test.dart' show tool, press;
 
 void main() {
+  testWidgets('Range math accepts decimal commas and rejects division by zero', (tester) async {
+    final backend = MergeBackend();
+    await open(tester, backend);
+    await select(tester, 'A1:B3');
+    await tester.enterText(formula, '12');
+    await tool(tester, 'Формулы', 'Операции с числами');
+    final input = find.byKey(const Key('grid-operand'));
+    await tester.enterText(input, '0');
+    await tester.pumpAndSettle();
+    await press(tester, 'Разделить');
+    expect(backend.requests, isEmpty);
+    await tester.enterText(input, '2,5');
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pumpAndSettle();
+    await press(tester, 'Умножить');
+    final request = backend.requests.single;
+    expect(request['action'], 'range_math');
+    expect(request['mode'], 'multiply');
+    expect(request['operand'], 2.5);
+    expect(request['value'], '12');
+    expect(request['range'], 'A1:B3');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Join columns sends one request for the selection', (tester) async {
+    final backend = MergeBackend();
+    await open(tester, backend);
+    await select(tester, 'A1:B3');
+    await tool(tester, 'Данные', 'Собрать текст по строкам');
+    await press(tester, 'Пробел');
+    expect(backend.requests.single['action'], 'join_columns');
+    expect(backend.requests.single['mode'], 'space');
+    expect(backend.requests.single['range'], 'A1:B3');
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('Column splitting, filling gaps and replacement send bounded edits', (tester) async {
     final backend = MergeBackend();
     await open(tester, backend);

@@ -58,6 +58,118 @@ Future<void> historyAction(WidgetTester tester, bool undo) async {
 }
 
 void main() {
+  testWidgets('Slide show skips hidden slides, handles swipes and exits to the editor', (tester) async {
+    final backend = FeaturesBackend({
+      'width': 960, 'height': 540,
+      'slides': [
+        for (var i = 0; i < 3; i++)
+          {'id': i, 'shapes': [], 'hidden': i == 1},
+      ],
+    });
+    await setup(tester, const Size(393, 873), 1, NativeDeckScreen(
+      backend: backend, launch: EditorLaunch(bytes: await backend.create()),
+    ));
+    await tool(tester, 'Переходы', 'Переход слайда');
+    await press(tester, 'Плавное появление');
+    await press(tester, 'Все слайды');
+    expect(backend.requests.single, {
+      'action': 'slide_transition', 'slide': 0, 'through': 2, 'effect': 'fade',
+    });
+    Future<void> command(String name) async {
+      final panel = tester.widget<EditorToolPanel>(find.byType(EditorToolPanel));
+      panel.sections.firstWhere((s) => s.label == 'Показ')
+          .tools.firstWhere((t) => t.label == name).onPressed!();
+      await tester.pumpAndSettle();
+    }
+    await command('С начала');
+    final show = find.byKey(const Key('deck-show'));
+    Finder frame(int index) => find.byKey(ValueKey(('deck-show-slide', index)));
+    expect(frame(0), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pumpAndSettle();
+    expect(frame(2), findsOneWidget);
+    await tester.drag(show, const Offset(180, 0));
+    await tester.pumpAndSettle();
+    expect(frame(0), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(show, findsNothing);
+    expect(backend.requests, hasLength(1));
+    await command('Скрыть слайд');
+    expect(backend.requests.last, {'action': 'slide_visibility', 'slide': 0, 'hidden': true});
+    await command('С текущего');
+    expect(frame(2), findsOneWidget);
+    await tester.tap(find.byTooltip('Завершить показ'));
+    await tester.pumpAndSettle();
+    await historyAction(tester, true);
+    expect(backend.viewed!['slides'][0]['hidden'], isFalse);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Word web links respect backward selections after an emoji', (tester) async {
+    const text = '😀До После';
+    final backend = FeaturesBackend({
+      'paragraphs': [text], 'tables': 0,
+      'blocks': [{'block': 0, 'text': text, 'editable': true}],
+    });
+    await setup(tester, const Size(393, 873), 1, NativeWordScreen(
+      backend: backend, launch: EditorLaunch(bytes: await backend.create()),
+    ));
+    await tester.tap(find.byKey(const ValueKey(('word-paragraph', 0))));
+    await tester.pumpAndSettle();
+    final input = tester.widget<TextField>(find.byKey(const Key('word-inline-input')));
+    input.controller!.selection = const TextSelection(baseOffset: 4, extentOffset: 2);
+    await tester.pumpAndSettle();
+    await tool(tester, 'Вставка', 'Ссылка');
+    final field = find.byKey(const Key('word-link'));
+    await tester.enterText(field, 'file:///tmp/private');
+    await tester.pumpAndSettle();
+    expect(find.text('Укажите веб-адрес с https:// или http://'), findsOneWidget);
+    await tester.enterText(field, 'https://example.org/page');
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pumpAndSettle();
+    await press(tester, 'Сохранить ссылку');
+    expect(backend.requests.single, {
+      'action': 'paragraph', 'block': 0, 'start': 2, 'end': 4,
+      'char': {'link': 'https://example.org/page'},
+    });
+    expect(tester.takeException(), isNull);
+  });
+
+  for (final allowed in [true, false]) {
+    testWidgets('Current PDF page PNG uses the open session with copy permission $allowed', (tester) async {
+      final backend = FeaturesBackend({
+        'canCopy': allowed,
+        'pages': [{'index': 0, 'width': 595, 'height': 842, 'rotation': 0}],
+      });
+      final renderer = MemoryPdfRenderer();
+      final saved = <String>[];
+      await setup(tester, const Size(393, 873), 1, NativePdfScreen(
+        backend: backend, renderer: renderer,
+        saveData: ({required bytes, required name, required mimeType}) async {
+          expect(mimeType, 'image/png');
+          expect(bytes, renderer.image);
+          saved.add(name);
+          return name;
+        },
+        launch: EditorLaunch(bytes: await backend.create(), name: 'Book.pdf'),
+      ));
+      await tool(tester, 'Изменить', 'Конвертация');
+      const label = 'PNG шириной до 1600 пикселей';
+      if (allowed) {
+        await press(tester, label);
+        expect(saved, ['Book-1.png']);
+      } else {
+        expect(find.text(label), findsNothing);
+        expect(find.text('Для этого PDF недоступно копирование страниц.'), findsOneWidget);
+        expect(saved, isEmpty);
+      }
+      expect(renderer.opened, 1);
+      expect(backend.requests, isEmpty);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   test('PDF page lists allow descending intervals and reject ambiguous input', () {
     expect(parsePageList('5, 2–4; 8 - 6, 1', 8), [4, 1, 2, 3, 7, 6, 5, 0]);
     expect(parsePageList('10000-1', 10000), hasLength(10000));

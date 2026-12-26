@@ -309,6 +309,7 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
   late final PdfPageRenderer _pageRenderer =
       widget.renderer ?? createPdfPageRenderer(storage: widget.storage);
   int? _session;
+  bool canCopy = false;
   PdfPagePreviews? _previews;
 
   void selectPage(int page) {
@@ -464,6 +465,7 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
       _previews?.close();
       setState(() {
         _session = session;
+        canCopy = summary['canCopy'] == true;
         _previews = PdfPagePreviews(renderer, session);
         contents = data;
         _resetFind();
@@ -1037,6 +1039,19 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
     );
   }
 
+  Future<void> exportPageImage(int width) => execute(() async {
+    final session = _session;
+    if (session == null || !canCopy) return;
+    final page = selected;
+    final stem = filename.replaceFirst(RegExp(r'\.pdf$', caseSensitive: false), '');
+    final png = await _pageRenderer.render(session, page, width: width);
+    if (!mounted || session != _session) return;
+    final saved = await widget.saveData(
+      name: '$stem-${page + 1}.png', mimeType: 'image/png', bytes: png,
+    );
+    if (saved != null) tip('Страница сохранена в PNG');
+  });
+
   void _exportText() {
     final renderer = _pageRenderer;
     final session = _session;
@@ -1268,6 +1283,25 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
               : const UiText('Поиск по PDF недоступен'),
         ),
         'Режим чтения': readingModeTool(reading),
+        'Конвертация': EditorTool(
+          'Конвертация',
+          Icons.image_outlined,
+          builder: (_) => !canCopy
+              ? const UiText('Для этого PDF недоступно копирование страниц.')
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    UiText('Страница ${selected + 1} из ${pages.length}'),
+                    const UiText('Сохранить страницу как изображение'),
+                    for (final width in [1000, 1600])
+                      FilledButton.tonalIcon(
+                        onPressed: busy || _session == null ? null : () => exportPageImage(width),
+                        icon: const Icon(Icons.save_alt),
+                        label: UiText('PNG шириной до $width пикселей'),
+                      ),
+                  ],
+                ),
+        ),
         'Скан и OCR': EditorTool(
           'Скан и OCR',
           Icons.document_scanner_outlined,

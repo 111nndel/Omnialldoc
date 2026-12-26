@@ -23,6 +23,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'imported_filename.dart';
 import 'unsaved_changes_guard.dart';
@@ -673,6 +674,8 @@ class _NativeDeckScreenState extends State<NativeDeckScreen> {
     int? last,
     int? target,
     bool toEnd = false,
+    bool? hidden,
+    String? effect,
     Map<String, dynamic>? replacement,
   }) => action(() async {
     if (data == null) return;
@@ -693,6 +696,8 @@ class _NativeDeckScreenState extends State<NativeDeckScreen> {
     final update = await engine!.editAndInspect(previous, {
       'action': command,
       'slide': start,
+      'hidden': ?hidden,
+      'effect': ?effect,
       'through': ?(all ? slides.length - 1 : last),
       if (replacement != null) ...{
         'find': replacement['find'],
@@ -702,7 +707,7 @@ class _NativeDeckScreenState extends State<NativeDeckScreen> {
       'to': ?to,
     });
     final selected = switch (command) {
-      'replace_text' => previousIndex,
+      'replace_text' || 'slide_visibility' || 'slide_transition' => previousIndex,
       'duplicate_slide' => end + 1,
       'reverse_slides' => index >= start && index <= end ? start + end - index : index,
       _ => to!,
@@ -711,6 +716,32 @@ class _NativeDeckScreenState extends State<NativeDeckScreen> {
     if (mounted) history.push(previous, position: previousIndex);
     if (replacement != null) message('Текст презентации обновлён');
   });
+
+  Future<void> present({bool fromStart = false, bool preview = false}) =>
+      action(() async {
+        await applyPendingText();
+        if (!mounted || slides.isEmpty) return;
+        final order = [
+          for (int i = 0; i < slides.length; i++)
+            if (preview ? i == index : slides[i]['hidden'] != true) i,
+        ];
+        final first = fromStart ? 0 : order.indexWhere((i) => i >= index);
+        if (order.isEmpty || first < 0) {
+          message('Нет видимых слайдов для показа.');
+          return;
+        }
+        FocusManager.instance.primaryFocus?.unfocus();
+        toolPanel.currentState?.setExpanded(false);
+        await Navigator.of(context).push<void>(MaterialPageRoute<void>(
+          fullscreenDialog: true,
+          builder: (_) => _SlideShow(
+            slides: slides,
+            order: order,
+            first: first,
+            buildSlide: (i) => slideCanvas(slideIndex: i, presenting: true),
+          ),
+        ));
+      });
 
   Future<void> applyPendingText() async {
     if (textEdit != null) {
@@ -755,8 +786,12 @@ class _NativeDeckScreenState extends State<NativeDeckScreen> {
     }
     setState(() => textEdit = null);
   });
-  Widget slideCanvas({int? slideIndex, bool allowEdit = false}) {
-    final colors = DocumentColors.of(context);
+  Widget slideCanvas({
+    int? slideIndex,
+    bool allowEdit = false,
+    bool presenting = false,
+  }) {
+    final colors = presenting ? DocumentColors.light : DocumentColors.of(context);
     final slideNumber = slideIndex ?? index;
     final current = slides[slideNumber];
     final raw = current['shapes'];
@@ -786,6 +821,7 @@ class _NativeDeckScreenState extends State<NativeDeckScreen> {
                       colors,
                       slide: slideNumber,
                       interactive: interactive,
+                      thumbnail: !interactive && !presenting,
                       editing: editing,
                       preview: editing && shape['id'] == selectedObject
                           ? preview
@@ -872,6 +908,7 @@ class _NativeDeckScreenState extends State<NativeDeckScreen> {
     DocumentColors colors, {
     required int slide,
     required bool interactive,
+    required bool thumbnail,
     required bool editing,
     Rect? preview,
   }) {
@@ -891,7 +928,7 @@ class _NativeDeckScreenState extends State<NativeDeckScreen> {
     final fill = DocumentColors.explicitRgb(shape['fillRgb']);
     final stroke = DocumentColors.explicitRgb(shape['strokeRgb']);
     final text = (shape['text'] ?? '').toString();
-    final editable = shape['editableText'] == true;
+    final editable = interactive && shape['editableText'] == true;
     final id = shape['id'];
     final canDrag = editing && !busy && shape['movable'] == true && id is int;
     final picked = editing && id == selectedObject;
@@ -958,7 +995,7 @@ class _NativeDeckScreenState extends State<NativeDeckScreen> {
               if (shape['imageId'] case final int id)
                 _DeckPicture(
                   source: (slides, slide, id),
-                  thumbnail: !interactive,
+                  thumbnail: thumbnail,
                   load: () => _picture(slide, id),
                 ),
               if (text.isNotEmpty)
@@ -1161,6 +1198,55 @@ class _NativeDeckScreenState extends State<NativeDeckScreen> {
       },
       exclude: {'Текст'},
       overrides: {
+        'С начала': EditorTool(
+          'С начала', Icons.slideshow,
+          onPressed: busy || slides.isEmpty ? null : () => present(fromStart: true),
+        ),
+        'С текущего': EditorTool(
+          'С текущего', Icons.play_arrow,
+          onPressed: busy || slides.isEmpty ? null : () => present(),
+        ),
+        'Просмотр': EditorTool(
+          'Просмотр', Icons.preview_outlined,
+          onPressed: busy || slides.isEmpty ? null : () => present(preview: true),
+        ),
+        'Скрыть слайд': EditorTool(
+          slides.isNotEmpty && slides[index]['hidden'] == true
+              ? 'Показать слайд' : 'Скрыть слайд',
+          slides.isNotEmpty && slides[index]['hidden'] == true
+              ? Icons.visibility : Icons.visibility_off_outlined,
+          onPressed: busy || slides.isEmpty ? null :
+              () => changeSlides('slide_visibility', hidden: slides[index]['hidden'] != true),
+        ),
+        'Переход слайда': EditorTool(
+          'Переход слайда', Icons.animation,
+          children: [
+            for (final (effect, label, icon) in const [
+              ('none', 'Без перехода', Icons.block),
+              ('fade', 'Плавное появление', Icons.gradient),
+              ('push', 'Сдвиг', Icons.arrow_back),
+              ('wipe', 'Стирание', Icons.view_sidebar_outlined),
+            ])
+              EditorTool(
+                label,
+                slides.isNotEmpty && (slides[index]['transition'] ?? 'none') == effect
+                    ? Icons.check : icon,
+                children: [
+                  EditorTool(
+                    'Только этот слайд', Icons.crop_landscape,
+                    onPressed: busy || slides.isEmpty ? null :
+                        () => changeSlides('slide_transition', effect: effect),
+                  ),
+                  EditorTool(
+                    'Все слайды', Icons.copy_all,
+                    onPressed: busy || slides.isEmpty ? null :
+                        () => changeSlides('slide_transition', effect: effect,
+                            first: 0, last: slides.length - 1),
+                  ),
+                ],
+              ),
+          ],
+        ),
         'Найти и заменить': EditorTool(
           'Найти и заменить',
           Icons.find_replace,
@@ -1477,9 +1563,15 @@ class _NativeDeckScreenState extends State<NativeDeckScreen> {
                                         ),
                                       ),
                                     ),
-                                    UiText(
-                                      (i + 1).toString(),
-                                      style: const TextStyle(fontSize: 14),
+                                    Row(
+                                      mainAxisAlignment: MainAxisAlignment.center,
+                                      children: [
+                                        if (slides[i]['hidden'] == true)
+                                          Icon(Icons.visibility_off_outlined, size: 14,
+                                              semanticLabel: tr(c, 'Скрытый слайд')),
+                                        Text((i + 1).toString(),
+                                            style: const TextStyle(fontSize: 14)),
+                                      ],
                                     ),
                                   ],
                                 ),
@@ -1566,6 +1658,177 @@ class _NativeDeckScreenState extends State<NativeDeckScreen> {
   }
 }
 
+
+class _SlideShow extends StatefulWidget {
+  const _SlideShow({
+    required this.slides,
+    required this.order,
+    required this.first,
+    required this.buildSlide,
+  });
+  final List<Map<String, dynamic>> slides;
+  final List<int> order;
+  final int first;
+  final Widget Function(int) buildSlide;
+
+  @override
+  State<_SlideShow> createState() => _SlideShowState();
+}
+
+class _SlideShowState extends State<_SlideShow> {
+  late int position = widget.first;
+  int? previous;
+  double drag = 0;
+  bool controls = true;
+
+  void go(int next) {
+    if (next < 0 || next >= widget.order.length || next == position) return;
+    setState(() {
+      previous = widget.order[position];
+      position = next;
+    });
+  }
+
+  KeyEventResult keyEvent(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    switch (event.logicalKey) {
+      case LogicalKeyboardKey.arrowRight:
+      case LogicalKeyboardKey.pageDown:
+      case LogicalKeyboardKey.space:
+        go(position + 1);
+      case LogicalKeyboardKey.arrowLeft:
+      case LogicalKeyboardKey.pageUp:
+        go(position - 1);
+      case LogicalKeyboardKey.home:
+        go(0);
+      case LogicalKeyboardKey.end:
+        go(widget.order.length - 1);
+      case LogicalKeyboardKey.escape:
+        Navigator.of(context).pop();
+      default:
+        return KeyEventResult.ignored;
+    }
+    return KeyEventResult.handled;
+  }
+
+  Widget frame(int slide) {
+    final info = widget.slides[slide], effect = info['transition'];
+    final current = Center(
+      key: ValueKey(('deck-show-slide', slide)),
+      child: widget.buildSlide(slide),
+    );
+    if (MediaQuery.disableAnimationsOf(context) ||
+        !const {'fade', 'push', 'wipe'}.contains(effect)) {
+      return current;
+    }
+    final ms = (info['durationMs'] as int? ?? 0).clamp(0, 2500);
+    final old = previous == null ? null : Center(child: widget.buildSlide(previous!));
+    return ClipRect(
+      child: TweenAnimationBuilder<double>(
+        key: ValueKey(slide),
+        tween: Tween(begin: 0.0, end: 1.0),
+        duration: Duration(milliseconds: ms),
+        child: current,
+        builder: (_, t, child) => Stack(
+          fit: StackFit.expand,
+          children: [
+            if (t < 1 && old != null)
+              FractionalTranslation(
+                translation: Offset(effect == 'push' ? -t : 0, 0), child: old,
+              ),
+            switch (effect) {
+              'wipe' => ClipRect(clipper: _Reveal(t), child: child),
+              'push' => FractionalTranslation(translation: Offset(1 - t, 0), child: child),
+              _ => Opacity(opacity: t, child: child),
+            },
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final slide = widget.order[position];
+    return Scaffold(
+      backgroundColor: Colors.black,
+      body: SafeArea(
+        child: Focus(
+          autofocus: true,
+          onKeyEvent: keyEvent,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              GestureDetector(
+                key: const Key('deck-show'),
+                behavior: HitTestBehavior.opaque,
+                onTapUp: (d) {
+                  final x = d.localPosition.dx / context.size!.width;
+                  if (x < 0.3) {
+                    go(position - 1);
+                  } else if (x > 0.7) {
+                    go(position + 1);
+                  } else {
+                    setState(() => controls = !controls);
+                  }
+                },
+                onHorizontalDragStart: (_) => drag = 0,
+                onHorizontalDragUpdate: (d) => drag += d.delta.dx,
+                onHorizontalDragEnd: (d) {
+                  final dx = drag.abs() >= 24 ? drag : (d.primaryVelocity ?? 0) / 12;
+                  if (dx.abs() >= 24) go(position + (dx < 0 ? 1 : -1));
+                },
+                child: IgnorePointer(child: frame(slide)),
+              ),
+              if (controls)
+                Align(
+                  alignment: Alignment.bottomCenter,
+                  child: Material(
+                    borderRadius: BorderRadius.circular(24),
+                    color: Colors.black54,
+                    textStyle: const TextStyle(color: Colors.white),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        IconButton(
+                          color: Colors.white, disabledColor: Colors.white38,
+                          tooltip: tr(context, 'Предыдущий слайд'),
+                          onPressed: position > 0 ? () => go(position - 1) : null,
+                          icon: const Icon(Icons.chevron_left),
+                        ),
+                        Flexible(child: UiText('Слайд ${slide + 1} из ${widget.slides.length}')),
+                        IconButton(
+                          color: Colors.white, disabledColor: Colors.white38,
+                          tooltip: tr(context, 'Следующий слайд'),
+                          onPressed: position + 1 < widget.order.length ? () => go(position + 1) : null,
+                          icon: const Icon(Icons.chevron_right),
+                        ),
+                        IconButton(
+                          color: Colors.white,
+                          tooltip: tr(context, 'Завершить показ'),
+                          onPressed: () => Navigator.of(context).pop(),
+                          icon: const Icon(Icons.close),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Reveal extends CustomClipper<Rect> {
+  const _Reveal(this.progress);
+  final double progress;
+  @override
+  Rect getClip(Size size) => Rect.fromLTWH(0, 0, progress * size.width, size.height);
+  @override
+  bool shouldReclip(_Reveal oldClipper) => oldClipper.progress != progress;
+}
 
 // Keep mounted images stable even as thumbnails evict older cache entries.
 class _DeckPicture extends StatefulWidget {

@@ -166,6 +166,19 @@ class FeaturesBackend implements DocumentBackend {
         final w = page['width'];
         page['width'] = page['height'];
         page['height'] = w;
+      case 'slide_visibility':
+      case 'slide_transition':
+        final first = request['slide'] as int;
+        final last = request['through'] as int? ?? first;
+        for (int i = first; i <= last; i++) {
+          final slide = data['slides'][i] as Map;
+          if (request['action'] == 'slide_visibility') {
+            slide['hidden'] = request['hidden'];
+          } else {
+            slide['transition'] = request['effect'];
+            slide['durationMs'] = 300;
+          }
+        }
       case 'duplicate_slide':
       case 'reverse_slides':
         final slides = data['slides'] as List;
