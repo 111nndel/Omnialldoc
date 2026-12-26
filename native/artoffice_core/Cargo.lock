@@ -327,6 +327,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "craft-audio"
+version = "0.1.0"
+source = "git+https://github.com/storytold/craft-libs?rev=c7f3ca30aba60683533097983e3a3a18eace6348#c7f3ca30aba60683533097983e3a3a18eace6348"
+dependencies = [
+ "craft-media",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "craft-cfb"
 version = "0.1.0"
 source = "git+https://github.com/storytold/craft-libs?rev=8fa4db64a9bb943520259ea95331a303ba788f21#8fa4db64a9bb943520259ea95331a303ba788f21"
@@ -335,6 +344,11 @@ source = "git+https://github.com/storytold/craft-libs?rev=8fa4db64a9bb943520259e
 name = "craft-cfb"
 version = "0.1.0"
 source = "git+https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994ba803972cbf7ae7f0c911035a6f43ce4"
+
+[[package]]
+name = "craft-cfb"
+version = "0.1.0"
+source = "git+https://github.com/storytold/craft-libs?rev=c7f3ca30aba60683533097983e3a3a18eace6348#c7f3ca30aba60683533097983e3a3a18eace6348"
 
 [[package]]
 name = "craft-codepage"
@@ -394,6 +408,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "craft-drawingml"
+version = "0.1.0"
+source = "git+https://github.com/storytold/craft-libs?rev=c7f3ca30aba60683533097983e3a3a18eace6348#c7f3ca30aba60683533097983e3a3a18eace6348"
+dependencies = [
+ "chrono",
+ "craft-xml 0.1.0 (git+https://github.com/storytold/craft-libs?rev=c7f3ca30aba60683533097983e3a3a18eace6348)",
+ "kurbo",
+ "log",
+ "serde",
+]
+
+[[package]]
 name = "craft-fonts-build"
 version = "0.1.0"
 source = "git+https://github.com/storytold/craft-libs?rev=9888a585552d872ec94734daf064f96a0a25c41e#9888a585552d872ec94734daf064f96a0a25c41e"
@@ -427,6 +453,11 @@ dependencies = [
  "roxmltree",
  "serde",
 ]
+
+[[package]]
+name = "craft-media"
+version = "0.1.0"
+source = "git+https://github.com/storytold/craft-libs?rev=c7f3ca30aba60683533097983e3a3a18eace6348#c7f3ca30aba60683533097983e3a3a18eace6348"
 
 [[package]]
 name = "craft-odf"
@@ -514,6 +545,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "craft-opc"
+version = "0.1.0"
+source = "git+https://github.com/storytold/craft-libs?rev=c7f3ca30aba60683533097983e3a3a18eace6348#c7f3ca30aba60683533097983e3a3a18eace6348"
+dependencies = [
+ "craft-xml 0.1.0 (git+https://github.com/storytold/craft-libs?rev=c7f3ca30aba60683533097983e3a3a18eace6348)",
+ "craft-zip 0.1.0 (git+https://github.com/storytold/craft-libs?rev=c7f3ca30aba60683533097983e3a3a18eace6348)",
+ "log",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "craft-pdf"
 version = "0.1.0"
 source = "git+https://github.com/storytold/craft-libs?rev=8fa4db64a9bb943520259ea95331a303ba788f21#8fa4db64a9bb943520259ea95331a303ba788f21"
@@ -547,11 +589,11 @@ dependencies = [
 [[package]]
 name = "craft-pptx"
 version = "0.1.0"
-source = "git+https://github.com/storytold/craft-libs?rev=8fa4db64a9bb943520259ea95331a303ba788f21#8fa4db64a9bb943520259ea95331a303ba788f21"
+source = "git+https://github.com/storytold/craft-libs?rev=c7f3ca30aba60683533097983e3a3a18eace6348#c7f3ca30aba60683533097983e3a3a18eace6348"
 dependencies = [
- "craft-drawingml 0.1.0 (git+https://github.com/storytold/craft-libs?rev=8fa4db64a9bb943520259ea95331a303ba788f21)",
- "craft-opc 0.1.0 (git+https://github.com/storytold/craft-libs?rev=8fa4db64a9bb943520259ea95331a303ba788f21)",
- "craft-xml 0.1.0 (git+https://github.com/storytold/craft-libs?rev=8fa4db64a9bb943520259ea95331a303ba788f21)",
+ "craft-drawingml 0.1.0 (git+https://github.com/storytold/craft-libs?rev=c7f3ca30aba60683533097983e3a3a18eace6348)",
+ "craft-opc 0.1.0 (git+https://github.com/storytold/craft-libs?rev=c7f3ca30aba60683533097983e3a3a18eace6348)",
+ "craft-xml 0.1.0 (git+https://github.com/storytold/craft-libs?rev=c7f3ca30aba60683533097983e3a3a18eace6348)",
  "kurbo",
  "log",
  "serde",
@@ -646,6 +688,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "craft-xml"
+version = "0.1.0"
+source = "git+https://github.com/storytold/craft-libs?rev=c7f3ca30aba60683533097983e3a3a18eace6348#c7f3ca30aba60683533097983e3a3a18eace6348"
+dependencies = [
+ "quick-xml",
+ "serde",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "craft-zip"
 version = "0.1.0"
 source = "git+https://github.com/storytold/craft-libs?rev=8fa4db64a9bb943520259ea95331a303ba788f21#8fa4db64a9bb943520259ea95331a303ba788f21"
@@ -659,6 +711,16 @@ dependencies = [
 name = "craft-zip"
 version = "0.1.0"
 source = "git+https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994ba803972cbf7ae7f0c911035a6f43ce4"
+dependencies = [
+ "flate2",
+ "thiserror 2.0.21",
+ "zip",
+]
+
+[[package]]
+name = "craft-zip"
+version = "0.1.0"
+source = "git+https://github.com/storytold/craft-libs?rev=c7f3ca30aba60683533097983e3a3a18eace6348#c7f3ca30aba60683533097983e3a3a18eace6348"
 dependencies = [
  "flate2",
  "thiserror 2.0.21",
@@ -729,25 +791,25 @@ dependencies = [
 
 [[package]]
 name = "deckcraft-color"
-version = "0.20.0"
+version = "0.21.0"
 dependencies = [
- "craft-drawingml 0.1.0 (git+https://github.com/storytold/craft-libs?rev=8fa4db64a9bb943520259ea95331a303ba788f21)",
+ "craft-drawingml 0.1.0 (git+https://github.com/storytold/craft-libs?rev=c7f3ca30aba60683533097983e3a3a18eace6348)",
 ]
 
 [[package]]
 name = "deckcraft-geom"
-version = "0.20.0"
+version = "0.21.0"
 dependencies = [
- "craft-drawingml 0.1.0 (git+https://github.com/storytold/craft-libs?rev=8fa4db64a9bb943520259ea95331a303ba788f21)",
+ "craft-drawingml 0.1.0 (git+https://github.com/storytold/craft-libs?rev=c7f3ca30aba60683533097983e3a3a18eace6348)",
  "kurbo",
  "serde",
 ]
 
 [[package]]
 name = "deckcraft-model"
-version = "0.20.0"
+version = "0.21.0"
 dependencies = [
- "craft-drawingml 0.1.0 (git+https://github.com/storytold/craft-libs?rev=8fa4db64a9bb943520259ea95331a303ba788f21)",
+ "craft-drawingml 0.1.0 (git+https://github.com/storytold/craft-libs?rev=c7f3ca30aba60683533097983e3a3a18eace6348)",
  "deckcraft-color",
  "deckcraft-geom",
  "serde",
@@ -758,13 +820,14 @@ dependencies = [
 
 [[package]]
 name = "deckcraft-pptx"
-version = "0.20.0"
+version = "0.21.0"
 dependencies = [
- "craft-cfb 0.1.0 (git+https://github.com/storytold/craft-libs?rev=8fa4db64a9bb943520259ea95331a303ba788f21)",
- "craft-drawingml 0.1.0 (git+https://github.com/storytold/craft-libs?rev=8fa4db64a9bb943520259ea95331a303ba788f21)",
- "craft-opc 0.1.0 (git+https://github.com/storytold/craft-libs?rev=8fa4db64a9bb943520259ea95331a303ba788f21)",
+ "craft-audio",
+ "craft-cfb 0.1.0 (git+https://github.com/storytold/craft-libs?rev=c7f3ca30aba60683533097983e3a3a18eace6348)",
+ "craft-drawingml 0.1.0 (git+https://github.com/storytold/craft-libs?rev=c7f3ca30aba60683533097983e3a3a18eace6348)",
+ "craft-opc 0.1.0 (git+https://github.com/storytold/craft-libs?rev=c7f3ca30aba60683533097983e3a3a18eace6348)",
  "craft-pptx",
- "craft-xml 0.1.0 (git+https://github.com/storytold/craft-libs?rev=8fa4db64a9bb943520259ea95331a303ba788f21)",
+ "craft-xml 0.1.0 (git+https://github.com/storytold/craft-libs?rev=c7f3ca30aba60683533097983e3a3a18eace6348)",
  "deckcraft-color",
  "deckcraft-geom",
  "deckcraft-model",

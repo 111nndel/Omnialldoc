@@ -11,12 +11,13 @@ class WordInlineController extends TextEditingController {
   static Color? textColor(Object? value) => DocumentColors.explicitRgb(value);
 
   static TextStyle runStyle(Map run) => TextStyle(
-    color: textColor(run['color']),
+    color: textColor(run['color']) ??
+        (run['link'] == null ? null : const Color(0xff2468bf)),
     backgroundColor: textColor(run['highlight']),
     fontWeight: run['bold'] == true ? FontWeight.bold : FontWeight.normal,
     fontStyle: run['italic'] == true ? FontStyle.italic : FontStyle.normal,
     decoration: TextDecoration.combine([
-      if (run['underline'] == true) TextDecoration.underline,
+      if (run['underline'] == true || run['link'] != null) TextDecoration.underline,
       if (run['strike'] == true) TextDecoration.lineThrough,
     ]),
     fontSize: ((run['size'] as num?)?.toDouble() ?? 12) * 1.33,

@@ -14,8 +14,8 @@
     },
     "deckcraft": {
       "repo": "https://github.com/storytold/deckcraft.git",
-      "tag": "v0.20.0",
-      "commit": "99f845c691382f9d6e38d224cd19b617ac49096d"
+      "tag": "v0.21.0",
+      "commit": "fc21937dcc043c6bff4f3e393521539db1ef3edc"
     },
     "pdfcraft": {
       "repo": "https://github.com/storytold/pdfcraft.git",

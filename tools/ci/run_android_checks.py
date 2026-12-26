@@ -335,17 +335,17 @@ def prepare_arm64(private, key, build_tools, output, token):
          '--name', 'apk-candidate', '--dir', stage], output / 'arm64-download.log',
         env={**os.environ, 'GH_TOKEN': token}, timeout=360)
     info = json.loads((stage / 'build-info.json').read_text())
-    previous_code = 2097
+    previous_version, previous_code = '0.88.0', 2098
     if info['sourceCommit'] != os.environ['GITHUB_SHA'] or info['versionCode'] <= previous_code:
         raise ValueError('Unexpected ARM64 candidate')
     baseline = stage / 'previous.apk'
     url = ('https://github.com/111nndel/Omnialldoc/releases/download/'
-           'v0.87.0-alpha.1/Omnialldoc-0.87.0-arm64-preview.apk')
+           f'v{previous_version}-alpha.1/Omnialldoc-{previous_version}-arm64-preview.apk')
     run(['curl', '--fail', '--location', '--retry', '3', '--output', baseline, url],
         output / 'arm64-baseline.log', timeout=300)
     packages = []
     for source, digest, code in [
-        (baseline, 'a0b31f741fa0ede2ecfefc3600f25254feeaa5a16e7f33ea596e00af7fec3f34', previous_code),
+        (baseline, '3aaac1d5e9e2a7f2031c06a0a564b5b4cab2ca86869be14e00be604fff3c8cf0', previous_code),
         (stage / 'app-arm64-v8a-release.apk', info['sha256BeforeSigning'], info['versionCode']),
     ]:
         with source.open('rb') as stream:

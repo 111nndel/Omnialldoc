@@ -77,7 +77,7 @@ fn patch(p:&mut Paragraph,j:&J)->Result<(),String>{
     if j.get("case").is_some() { transform_text(p, j)?; }
     if let Some(c)=j.get("char") {
         let object=c.as_object().ok_or("Invalid character properties")?;
-        for key in object.keys() {if !["bold","italic","underline","strike","highlight","size","color","clear"].contains(&key.as_str()){return Err("Unsupported character property".into())}}
+        for key in object.keys() {if !["bold","italic","underline","strike","highlight","size","color","clear","link"].contains(&key.as_str()){return Err("Unsupported character property".into())}}
         let clear = bool_field(c, "clear")?.unwrap_or(false);
         let bold=bool_field(c,"bold")?;let italic=bool_field(c,"italic")?;let underline=bool_field(c,"underline")?;
         let strike = bool_field(c, "strike")?;
@@ -89,7 +89,28 @@ fn patch(p:&mut Paragraph,j:&J)->Result<(),String>{
         let color=c.get("color").map(|v|if v.is_null() {Ok(TextColor::Auto)} else {v.as_str().and_then(TextColor::parse).ok_or("Invalid color")}).transpose()?;
         let range = selection(p, j)?;
         let (a, b) = (range.start, range.end);
+        let link = match c.get("link") {
+            None => None,
+            Some(_) if range.is_empty() || !j["start"].is_u64() || !j["end"].is_u64() =>
+                return Err("Select text for the link".into()),
+            Some(J::Null) => Some(None),
+            Some(J::String(target)) => {
+                let host = target.strip_prefix("https://").or_else(|| target.strip_prefix("http://"))
+                    .and_then(|rest| rest.split(['/', '?', '#']).next()).unwrap_or("");
+                if host.is_empty() || host.contains('@') || target.len() > 2048 ||
+                    target.contains(['\\', '<', '>', '"']) ||
+                    target.chars().any(|ch| ch.is_whitespace() || ch.is_control()) {
+                    return Err("Invalid web address".into());
+                }
+                Some(Some(target.clone()))
+            }
+            _ => return Err("Invalid web address".into()),
+        };
         let change=|r:&mut CharProps|{
+            if let Some(target) = &link {
+                if target.is_none() { *r = r.unlinked(); }
+                else { r.link.clone_from(target); }
+            }
             if clear { *r = r.cleared(); }
             if let Some(v)=bold {r.bold=Some(v)}; if let Some(v)=italic {r.italic=Some(v)};
             if let Some(v)=underline {r.underline=Some(if v {Underline::Single}else{Underline::None})};
@@ -316,6 +337,9 @@ fn char_preview(props: &CharProps) -> J {
         "underline": props.underline.is_some_and(|v| v != Underline::None),
         "color": match props.color { Some(TextColor::Rgb(rgb)) => Some(format!("#{}", rgb.hex())), _ => None },
     });
+    if let Some(url) = &props.link {
+        style["link"] = json!(url);
+    }
     if props.strike == Some(true) || props.double_strike == Some(true) {
         style["strike"] = J::Bool(true);
     }
@@ -440,6 +464,34 @@ mod tests{
      assert_eq!(view[1]["pageBreakBefore"], true);
      assert!(view[2].get("pageBreakBefore").is_none());
      assert!(edit(&added, json!({"action":"paragraph","block":1,"pageBreakBefore":"false"})).is_err());
+ }
+ #[test]
+ fn web_links_roundtrip_at_utf16_boundaries_without_losing_style() {
+     let mut doc = Document::new();
+     let p = Paragraph::with_text("😀 Тест!", CharProps { bold: Some(true), ..Default::default() });
+     doc.body = vec![Arc::new(Block::Para(p))];
+     let original = wordcraft_docx::write(&doc).unwrap();
+     let set = |url: J| json!({"action":"paragraph","block":0,"start":3,"end":7,"char":{"link":url}});
+     let url = "https://example.org/info?a=1&b=2";
+     let linked = edit(&original, set(json!(url))).unwrap();
+     let reopened = wordcraft_docx::read(&linked).unwrap();
+     let p = reopened.body[0].as_para().unwrap();
+     let at = "😀 ".len();
+     assert_eq!(p.props_of_char(at).link.as_deref(), Some(url));
+     assert!(p.props_of_char(0).link.is_none());
+     assert!(p.props_of_char(p.text.len()-1).link.is_none());
+     assert!(preview(&reopened)[0]["runs"].as_array().unwrap().iter().any(|r| r["link"] == url));
+     let removed = wordcraft_docx::read(&edit(&linked, set(J::Null)).unwrap()).unwrap();
+     let p = removed.body[0].as_para().unwrap();
+     assert_eq!(p.text, "😀 Тест!");
+     assert_eq!(p.props_of_char(at).bold, Some(true));
+     assert!(p.props_of_char(at).link.is_none());
+     for bad in ["", "file:///tmp/secret", "https://", "https://bad address", "javascript:x"] {
+         assert!(edit(&original, set(json!(bad))).is_err());
+     }
+     let mut empty = set(json!(url));
+     empty["end"] = json!(3);
+     assert!(edit(&original, empty).is_err());
  }
  #[test]
  fn split_and_join_preserve_unicode_runs_and_explicit_breaks() {

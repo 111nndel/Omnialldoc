@@ -242,7 +242,7 @@ pub extern "C" fn ac_xlsx_set_cell(data:*const u8,n:usize, request:*const u8,req
         let mut wb=workbook(bytes)?;
         let action=req.get("action").and_then(Json::as_str).unwrap_or("value");
         if matches!(action, "fill_range" | "number_series" | "transform_text" | "replace_text" | "split_columns" |
-            "fill_blanks" | "remove_duplicates" | "range_totals") {
+            "fill_blanks" | "range_math" | "join_columns" | "remove_duplicates" | "range_totals") {
             return super::grid_fill::edit(wb, idx, address, &req);
         }
         if action == "merge_range" {

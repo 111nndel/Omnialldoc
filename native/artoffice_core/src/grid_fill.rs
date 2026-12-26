@@ -52,6 +52,14 @@ pub(super) fn edit(mut wb: Workbook, sheet: usize, address: &str, request: &Json
             split_columns(&mut wb, sheet, range, request["mode"].as_str())?;
             true
         }
+        Some("range_math") => {
+            range_math(&mut wb, sheet, range, request)?;
+            true
+        }
+        Some("join_columns") => {
+            join_columns(&mut wb, sheet, range, request["mode"].as_str())?;
+            true
+        }
         Some("fill_blanks") => {
             fill_blanks(&mut wb, sheet, range, request["direction"].as_str())?;
             true
@@ -138,6 +146,78 @@ fn literal(sh: &gridcraft_model::Sheet, at: CellRef) -> Option<&Value> {
     }
     let Some(cell) = sh.cell(at) else { return Some(&Value::Empty) };
     (cell.formula.is_none() && cell.py.is_none()).then_some(&cell.value)
+}
+
+fn range_math(wb: &mut Workbook, sheet: usize, range: RangeRef, j: &Json) -> Result<(), String> {
+    let operand = j["operand"].as_f64().filter(|v| v.is_finite()).ok_or("Invalid numeric operand")?;
+    let op: fn(f64, f64) -> f64 = match j["mode"].as_str() {
+        Some("add") => |x, y| x + y,
+        Some("subtract") => |x, y| x - y,
+        Some("multiply") => |x, y| x * y,
+        Some("divide") if operand != 0.0 => |x, y| x / y,
+        _ => return Err("Invalid numeric operation".into()),
+    };
+    let sh = wb.sheet_mut(sheet).unwrap();
+    let mut changed = false;
+    for at in range.iter() {
+        let Some(Value::Number(n)) = literal(sh, at) else { continue };
+        let result = op(*n, operand);
+        if !result.is_finite() { return Err("Numeric result out of bounds".into()); }
+        if result != *n {
+            sh.set_value(at, Value::number(result));
+            changed = true;
+        }
+    }
+    if !changed { return Err("No visible numbers changed".into()); }
+    Ok(())
+}
+
+// Keep the original cells intact. Each result goes into the first column
+// immediately after the selection. Empty fields do not add extra separators.
+fn join_columns(wb: &mut Workbook, sheet: usize, range: RangeRef, mode: Option<&str>) -> Result<(), String> {
+    if range.width() < 2 { return Err("Select two or more columns".into()); }
+    let separator = match mode {
+        Some("space") => " ", Some("comma") => ", ", Some("semicolon") => "; ",
+        Some("line") => "\n", Some("none") => "",
+        _ => return Err("Invalid column separator".into()),
+    };
+    let last = range.end.offset(0, 1).ok_or("No column for results")?;
+    let output = RangeRef::new(CellRef::new(range.start.row, last.col), last);
+    check_area(wb, sheet, output)?;
+    let sh = wb.sheet(sheet).unwrap();
+    if (range.start.col..=last.col).any(|i| sh.is_col_hidden(i)) {
+        return Err("Join requires visible columns".into());
+    }
+    let mut writes = Vec::new();
+    let mut bytes = 0;
+    for dest in output.iter() {
+        if sh.is_row_hidden(dest.row) { continue; }
+        let mut joined = String::new();
+        for col in range.start.col..=range.end.col {
+            let value = literal(sh, CellRef::new(dest.row, col));
+            match value {
+                Some(Value::Empty) => continue,
+                Some(Value::Text(text)) if text.is_empty() => continue,
+                Some(Value::Text(text)) => {
+                    if !joined.is_empty() { joined.push_str(separator); }
+                    joined.push_str(text);
+                }
+                _ => return Err("Join requires text or blank cells".into()),
+            }
+            if joined.len() > 65535 { return Err("Cell text too long".into()); }
+        }
+        if joined.is_empty() { continue; }
+        if occupied(sh, dest) { return Err("Join destination blocked".into()); }
+        bytes += joined.len();
+        if bytes > super::MAX_TEXT_BYTES || joined.encode_utf16().count() > 32767 {
+            return Err("Cell text too long".into());
+        }
+        writes.push((dest, joined));
+    }
+    if writes.is_empty() { return Err("No visible text changed".into()); }
+    let sh = wb.sheet_mut(sheet).unwrap();
+    for (dest, text) in writes { sh.set_value(dest, Value::text(text)); }
+    Ok(())
 }
 
 // Only take a seed inside the selection. Hidden cells, images and formulas
@@ -299,6 +379,51 @@ mod tests {
         sh.set_cell(at("B1"), Cell::styled(Value::text("original"), id));
         wb
     }
+    #[test]
+    fn math_keeps_styles_formulas_and_text_and_recalculates_dependents() {
+        let mut wb = source();
+        let sh = wb.sheet_mut(0).unwrap();
+        sh.set_cell(at("B2"), Cell::formula(Formula::new("=A1+1")));
+        sh.set_value(at("C1"), Value::text("001"));
+        let raw = write(&wb).unwrap();
+        for (mode, n) in [("add",12.5), ("subtract",7.5), ("multiply",25.), ("divide",4.)] {
+            let out = invoke(&raw, json!({"action":"range_math","range":"A1:C2",
+                "mode":mode,"operand":2.5,"value":"10"})).unwrap();
+            let book = workbook(&out).unwrap();
+            let sh = book.sheet(0).unwrap();
+            assert_eq!(sh.value(at("A1")), Value::number(n));
+            assert_eq!(sh.value(at("B1")), Value::number(n));
+            assert!(book.styles.get(sh.style_id(at("B1"))).font.bold);
+            assert_eq!(sh.value(at("C1")), Value::text("001"));
+            assert!(sh.cell(at("B2")).unwrap().formula.is_some());
+            assert_eq!(sh.value(at("B2")), Value::number(n + 1.));
+            assert_eq!(sh.value(at("A3")), Value::number(30.));
+        }
+        for (mode, n) in [("multiply",1e308), ("divide",0.0), ("bad",3.0)] {
+            assert!(invoke(&raw, json!({"action":"range_math","range":"A1:C2","mode":mode,"operand":n})).is_err());
+        }
+    }
+
+    #[test]
+    fn join_writes_literals_next_to_sources_only_if_the_destination_is_free() {
+        let mut wb = Workbook::new();
+        let sh = wb.sheet_mut(0).unwrap();
+        sh.set_value(at("A1"), Value::text("Иванов"));
+        sh.set_value(at("C1"), Value::text("Иван"));
+        sh.set_value(at("A2"), Value::text("=1+2"));
+        let req = json!({"action":"join_columns","range":"A1:C2","mode":"space"});
+        let out = invoke(&write(&wb).unwrap(), req.clone()).unwrap();
+        let book = workbook(&out).unwrap();
+        let sh = book.sheet(0).unwrap();
+        assert_eq!(sh.value(at("A1")), Value::text("Иванов"));
+        assert_eq!(sh.value(at("D1")), Value::text("Иванов Иван"));
+        assert_eq!(sh.value(at("D2")), Value::text("=1+2"));
+        assert!(sh.cell(at("D2")).unwrap().formula.is_none());
+        wb.sheet_mut(0).unwrap().set_cell(at("D2"), Cell::formula(Formula::new("=1")));
+        assert!(invoke(&write(&wb).unwrap(), req.clone()).unwrap_err().contains("blocked"));
+        assert!(invoke(&write(&source()).unwrap(), req).is_err());
+    }
+
     #[test]
     fn split_columns_keeps_literal_fields_and_fails_before_overwriting() {
         let raw = write(&source()).unwrap();
