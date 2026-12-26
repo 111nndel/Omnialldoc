@@ -178,7 +178,9 @@ fn preview(presentation: &Presentation, media: &media::MediaIndex<'_>) -> J {
         }
         slides.push(json!({
             "index":i, "id":slide.id.0, "title":slide.title(),
-            "name":slide.name, "shapes":shapes,
+            "name":slide.name, "shapes":shapes, "hidden":slide.hidden,
+            "transition":slide.transition.as_ref().map(|t| t.kind.as_str()),
+            "durationMs":slide.transition.as_ref().map(|t| t.duration_ms),
             "notes":notes_editable.then_some(notes),
             "backgroundRgb":background, "customBackground":slide.background.is_some(),
             "shapeCount":slide.shapes.len(),
@@ -377,6 +379,35 @@ pub extern "C" fn ac_pptx_edit(data:*const u8,n:usize, request:*const u8, req_le
                 deckcraft_model::edit::replace_text(&mut slide.notes, text);
                 slide.has_notes_slide |= !slide.notes.is_empty();
             },
+            "slide_visibility" | "slide_transition" => {
+                let start = value["slide"].as_u64().and_then(|n| usize::try_from(n).ok())
+                    .ok_or("Missing slide index")?;
+                let range = super::item_range(&value, start, p.slides.len())?;
+                if action == "slide_visibility" {
+                    let hidden = value["hidden"].as_bool().ok_or("Missing slide visibility")?;
+                    for slide in &mut p.slides[range] {
+                        Arc::make_mut(slide).hidden = hidden;
+                    }
+                } else {
+                    let (kind, option, duration) = match value["effect"].as_str() {
+                        Some("none") => ("none", "", 0),
+                        Some("fade") => ("fade", "smoothly", 700),
+                        Some("push") => ("push", "l", 1000),
+                        Some("wipe") => ("wipe", "r", 1000),
+                        _ => return Err("Unsupported slide transition".into()),
+                    };
+                    for slide in &mut p.slides[range] {
+                        let slot = &mut Arc::make_mut(slide).transition;
+                        if slot.is_none() && kind == "none" { continue; }
+                        // Keep independent timing and embedded audio on imported slides.
+                        let effect = slot.get_or_insert_with(Default::default);
+                        effect.kind = kind.into();
+                        effect.option = option.into();
+                        effect.duration_ms = duration;
+                        effect.raw = None;
+                    }
+                }
+            },
             "move_slide" | "reverse_slides" => {
                 let source = value["slide"].as_u64().and_then(|n| usize::try_from(n).ok())
                     .ok_or("Missing slide index")?;
@@ -528,6 +559,28 @@ mod tests {
         assert!(reordered.slides[0].shapes.iter().any(|shape| {
             shape.text.as_ref().is_some_and(|text| text.text() == "Text")
         }));
+    }
+
+    #[test]
+    fn hidden_slides_and_transitions_survive_pptx_reopen() {
+        let initial = save(&Presentation::default()).unwrap();
+        let deck = edit(&initial, json!({"action":"add_slide","text":"Second"}));
+        let deck = edit(&deck, json!({"action":"slide_visibility","slide":1,"hidden":true}));
+        for effect in ["fade","push","wipe"] {
+            let out = edit(&deck, json!({"action":"slide_transition","slide":0,"through":1,"effect":effect}));
+            let p = load(&out).unwrap();
+            assert!(!p.slides[0].hidden);
+            assert!(p.slides[1].hidden);
+            for slide in &p.slides {
+                assert_eq!(slide.transition.as_ref().unwrap().kind, effect);
+            }
+            let out = edit(&out, json!({"action":"slide_transition","slide":1,"effect":"none"}));
+            let out = edit(&out, json!({"action":"slide_visibility","slide":1,"hidden":false}));
+            let p = load(&out).unwrap();
+            assert!(!p.slides[1].hidden);
+            assert_eq!(p.slides[0].transition.as_ref().unwrap().kind, effect);
+            assert!(p.slides[1].transition.as_ref().is_none_or(|t| t.kind == "none"));
+        }
     }
 
     #[test]

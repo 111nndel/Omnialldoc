@@ -379,6 +379,7 @@ pub(super) fn summary(doc: &Document, all: &[Page]) -> J {
     })).collect();
     json!({
         "type": "pdf", "engine": "pdfcraft-cos-model", "pageCount": meta.len(),
+        "canCopy": doc.permissions().is_none_or(|permissions| permissions.copy()),
         "pages": meta,
         "bookmarks": bookmarks,
         "notes": text_notes(doc, all),
