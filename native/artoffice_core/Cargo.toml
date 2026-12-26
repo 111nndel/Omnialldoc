@@ -21,8 +21,8 @@ pdfcraft-annot = { path = "../../upstream/staged/pdfcraft/v0.23.2-1955e5635f37/c
 pdfcraft-edit = { path = "../../upstream/staged/pdfcraft/v0.23.2-1955e5635f37/crates/edit" }
 pdfcraft-fonts = { path = "../../upstream/staged/pdfcraft/v0.23.2-1955e5635f37/crates/fonts" }
 pdfcraft-organize = { path = "../../upstream/staged/pdfcraft/v0.23.2-1955e5635f37/crates/organize" }
-deckcraft-model = { path = "../../upstream/staged/deckcraft/v0.20.0-99f845c69138/crates/model" }
-deckcraft-pptx = { path = "../../upstream/staged/deckcraft/v0.20.0-99f845c69138/crates/pptx" }
+deckcraft-model = { path = "../../upstream/staged/deckcraft/v0.21.0-fc21937dcc04/crates/model" }
+deckcraft-pptx = { path = "../../upstream/staged/deckcraft/v0.21.0-fc21937dcc04/crates/pptx" }
 gridcraft-core = { path = "../../upstream/staged/gridcraft/v0.20.0-fc9fd456b700/crates/core" }
 gridcraft-model = { path = "../../upstream/staged/gridcraft/v0.20.0-fc9fd456b700/crates/model" }
 gridcraft-xlsx = { path = "../../upstream/staged/gridcraft/v0.20.0-fc9fd456b700/crates/xlsx" }
