@@ -173,7 +173,7 @@ class _HomeScreenState extends State<HomeScreen> {
           );
         },
         (_) => message(
-          'Не удалось открыть переданный файл. Поддерживаются DOCX, XLSX, PPTX и PDF до 64 МБ.',
+          'Не удалось открыть файл. Проверьте формат и размер (до 64 МБ).',
         ),
       );
     });
@@ -300,6 +300,15 @@ class _HomeScreenState extends State<HomeScreen> {
           draft: session,
           files: widget.files,
         ),
+        EditorKind.djvu => NativePdfScreen(
+          djvu: true,
+          storage: widget.storage,
+          launch: launch,
+          onRemember: remember,
+          onDocumentChanged: documentChanged,
+          files: widget.files,
+          saveData: widget.saveData,
+        ),
         EditorKind.pdf => NativePdfScreen(
           storage: widget.storage,
           renderer: widget.pdfRenderer,
@@ -422,7 +431,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       minTileHeight: 68,
                       leading: FormatIcon(kind: k),
                       title: UiText(k.label),
-                      subtitle: UiText(k.format),
+                      subtitle: UiText(k.openFormats),
                       trailing: const Icon(Icons.chevron_right),
                       onTap: () => Navigator.pop(context, k),
                     ),
@@ -446,7 +455,7 @@ class _HomeScreenState extends State<HomeScreen> {
         await open(
           kind,
           launch: EditorLaunch.file(
-            name: importedFilename(path, kind.extension),
+            name: pickedFilename(path, kind),
             read: file.readAsBytes,
           ),
         );
@@ -872,7 +881,7 @@ class _HomeScreenState extends State<HomeScreen> {
             spacing: 12,
             runSpacing: 12,
             children: [
-              for (final kind in EditorKind.values)
+              for (final kind in editableKinds)
                 SizedBox(
                   width: width,
                   child: _EditorCard(

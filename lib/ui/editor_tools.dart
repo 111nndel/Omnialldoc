@@ -57,12 +57,14 @@ class EditorToolPanel extends StatefulWidget {
     required this.sections,
     required this.color,
     this.onExpandedChanged,
+    this.readOnly = false,
     this.undo,
     this.redo,
   });
   final List<EditorSection> sections;
   final Color color;
   final ValueChanged<bool>? onExpandedChanged;
+  final bool readOnly;
   final VoidCallback? undo, redo;
   @override
   State<EditorToolPanel> createState() => EditorToolPanelState();
@@ -359,7 +361,7 @@ class EditorToolPanelState extends State<EditorToolPanel> {
                             ),
                           ),
                         ),
-                        if (_path.isEmpty || !expanded) ...[
+                        if (!widget.readOnly && (_path.isEmpty || !expanded)) ...[
                           _button('Отменить', Icons.undo, widget.undo),
                           _button('Повторить', Icons.redo, widget.redo),
                         ],

@@ -4,18 +4,25 @@ import 'dart:typed_data';
 
 import 'document_worker.dart';
 import 'pdf_page_renderer.dart';
-import 'pdfcraft_bridge.dart';
+import 'native_core_library.dart';
 
-void _pdfRasterWorker((SendPort, Map<String, Object?>) args) {
-  PdfCraftBridge? bridge;
+void _pageRasterWorker((SendPort, Map<String, Object?>) args) {
+  NativeDocumentCall? raster;
   serveDocumentWorker(args.$1, (operation, payload) {
-    bridge ??= PdfCraftBridge.tryOpen();
-    final engine = bridge;
-    if (engine == null) throw StateError('Native PDF renderer is unavailable');
+    final engine = raster ??= NativeDocumentCall(
+      openNativeCore(libraryPath: args.$2['library'] as String?),
+      args.$2['djvu'] == true ? 'ac_djvu_render' : 'ac_pdf_render',
+    );
     final request = (payload as Map).cast<String, dynamic>();
     final transfer = request.remove('bytes') as TransferableTypedData?;
     final input = transfer?.materialize().asUint8List() ?? Uint8List(0);
-    return TransferableTypedData.fromList([engine.raster(input, request)]);
+    return TransferableTypedData.fromList([
+      engine(
+        input,
+        request,
+        maxBytes: (request['op'] == 'open' ? 128 : 24) * 1024 * 1024,
+      ),
+    ]);
   });
 }
 
@@ -34,8 +41,12 @@ final class NativePdfPageRenderer
         PdfReadingPageRenderer {
   NativePdfPageRenderer({
     this.recognizeImage,
-    this.workerEntry = _pdfRasterWorker,
+    this.djvu = false,
+    this.libraryPath,
+    this.workerEntry = _pageRasterWorker,
   });
+  final bool djvu;
+  final String? libraryPath;
   final PdfImageOcr? recognizeImage;
   final DocumentWorkerEntry workerEntry;
   final _sessions = <int, _Session>{};
@@ -69,12 +80,20 @@ final class NativePdfPageRenderer
     Uint8List pdf, {
     required bool inspect,
   }) async {
-    if (pdf.length < 5 ||
+    final header = djvu ? 'AT&TFORM' : '%PDF-';
+    if (pdf.length < header.length ||
         pdf.length > maxPdfDocumentBytes ||
-        ascii.decode(pdf.sublist(0, 5), allowInvalid: true) != '%PDF-') {
-      throw const FormatException('Invalid PDF bytes');
+        ascii.decode(pdf.sublist(0, header.length), allowInvalid: true) !=
+            header) {
+      throw FormatException(djvu ? 'Invalid DjVu bytes' : 'Invalid PDF bytes');
     }
-    final worker = _worker ??= DocumentWorker(workerEntry);
+    final worker = _worker ??= DocumentWorker(
+      workerEntry,
+      configuration: {
+        if (djvu) 'djvu': true,
+        if (libraryPath != null) 'library': libraryPath,
+      },
+    );
     _opening++;
     try {
       final bytes = await worker.request('raster', {

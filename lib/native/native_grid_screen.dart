@@ -29,6 +29,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 
 import 'imported_filename.dart';
+import 'office_import.dart';
 import 'unsaved_changes_guard.dart';
 
 class NativeGridScreen extends StatefulWidget {
@@ -539,11 +540,16 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
     if (await file.length() > 64 * 1024 * 1024) {
       throw const FormatException('Размер файла более 64 МБ');
     }
-    final name = importedFilename(path, 'xlsx');
-    await setBook(await file.readAsBytes(), name: name);
+    const kind = EditorKind.excel;
+    final copy = await prepareOfficeCopy(
+      kind, await file.readAsBytes(), pickedFilename(path, kind),
+    );
+    if (!mounted) return;
+    await setBook(copy.bytes, name: copy.name);
+    if (!mounted) return;
     widget.onDocumentChanged?.call();
     await rememberCurrent();
-    tip('XLSX прочитан GridCraft');
+    if (copy.converted) tip(importNotice);
   });
   Future<void> save() => run(() async {
     if (restoringDraft) {
@@ -2058,11 +2064,14 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
         if (!mounted) return;
         if (request.hasDocument) {
           run(() async {
-            final bytes = await request.readDocument();
+            final copy = await prepareOfficeCopy(
+              EditorKind.excel, await request.readDocument(), request.name ?? filename,
+            );
             if (!mounted) return;
-            await setBook(bytes, name: request.name);
+            await setBook(copy.bytes, name: copy.name);
             if (!mounted) return;
             await restoreDraft(request.recovery);
+            if (copy.converted) tip(importNotice);
             if (request.recovery == null) await rememberCurrent();
           });
         } else if (request.create) {
@@ -2812,7 +2821,7 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
                   EditorFileMenu(
                     commands: [
                       EditorCommand(
-                        'Открыть XLSX',
+                        EditorKind.excel.openLabel,
                         Icons.folder_open_outlined,
                         online && !busy ? open : null,
                       ),
@@ -2842,7 +2851,7 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
               ? EditorWelcome(
                   icon: Icons.grid_on_outlined,
                   title: 'Таблицы',
-                  openLabel: 'Открыть XLSX',
+                  openLabel: EditorKind.excel.openLabel,
                   createLabel: 'Создать XLSX',
                   onOpen: open,
                   onCreate: create,

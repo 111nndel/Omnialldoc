@@ -62,14 +62,20 @@ async function openPicker(kind){
   await waitFor(/^Files(?:\n|$)/);
   const directory='/sdcard/Download/AOC-QA-018';command(['shell','mkdir','-p',directory]);
   command(['push',path.resolve('test/fixtures/formatted-grid.xlsx'),directory+'/Formatted.xlsx']);
-  fs.writeFileSync(path.join(proof,'unrelated.txt'),'QA distraction, not an office document');
-  command(['push',path.join(proof,'unrelated.txt'),directory+'/unrelated.txt']);
-  const types={Document:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',Spreadsheet:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',Presentation:'application/vnd.openxmlformats-officedocument.presentationml.presentation',PDF:'application/pdf'};
+  fs.writeFileSync(path.join(proof,'unrelated.mp3'),'QA distraction, not an office document');
+  command(['push',path.join(proof,'unrelated.mp3'),directory+'/unrelated.mp3']);
+  const types={Document:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',Spreadsheet:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',Presentation:'application/vnd.openxmlformats-officedocument.presentationml.presentation',PDF:'application/pdf',DjVu:'image/vnd.djvu'};
   const verified=[];
   for(const [kind,mime] of Object.entries(types)){
     await openPicker(kind);
     const state=command(['shell','dumpsys','activity','activities']);fs.writeFileSync(path.join(proof,'intent-'+kind+'.txt'),state);
-    if(!state.includes('typ='+mime))throw Error(`Missing runtime MIME filter ${kind}`);
+    // ACTION_OPEN_DOCUMENT uses a single type only for PDF. The plugin
+    // passes multiple accepted types in EXTRA_MIME_TYPES (not printed by dumpsys).
+    // The widget tests check every extension and the full MIME list.
+    const expected=kind==='PDF'?mime:'*/*';
+    const intent=state.split('\n').find(line=>line.includes('android.intent.action.OPEN_DOCUMENT') &&
+        line.includes('typ='+expected) && (kind==='PDF'||line.includes('has extras')));
+    if(!intent)throw Error(`Missing runtime document filter for ${kind}`);
     verified.push({kind,mime});shot('picker-'+kind);
     // Back first closes a provider drawer, if it was restored open.
     for(let back=0;back<4;back++) {

@@ -423,7 +423,7 @@ void main() {
   testWidgets(
     'Actual Android: raw editor journals survive fresh stores and editor instances',
     (tester) async {
-      for (final kind in EditorKind.values) {
+      for (final kind in editableKinds) {
         final root = await Directory.systemTemp.createTemp(
           'aoc-native-recovery-',
         );
@@ -431,6 +431,7 @@ void main() {
           EditorKind.word => NativeDocumentKind.word,
           EditorKind.excel => NativeDocumentKind.grid,
           EditorKind.slides => NativeDocumentKind.deck,
+          EditorKind.djvu => throw StateError('Read only'),
           EditorKind.pdf => NativeDocumentKind.pdf,
         };
         final backend = NativeDocumentBackend.tryOpen(nativeKind)!;
@@ -457,6 +458,7 @@ void main() {
                 launch: launch,
                 draft: draft,
               ),
+              EditorKind.djvu => throw StateError('Read only'),
               EditorKind.pdf => NativePdfScreen(
                 backend: backend,
                 launch: launch,

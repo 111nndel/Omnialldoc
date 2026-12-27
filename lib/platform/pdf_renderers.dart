@@ -7,8 +7,10 @@ import 'application_storage.dart';
 import 'desktop_bundle.dart';
 
 PdfPageRenderer createPdfPageRenderer({
+  bool djvu = false,
   ApplicationStorage storage = const AndroidApplicationStorage(),
 }) => NativePdfPageRenderer(
+  djvu: djvu,
   recognizeImage: Platform.isAndroid || isDesktopBundle
       ? bundledPdfImageOcr(storage).recognize
       : null,

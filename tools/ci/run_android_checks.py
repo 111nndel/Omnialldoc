@@ -335,7 +335,7 @@ def prepare_arm64(private, key, build_tools, output, token):
          '--name', 'apk-candidate', '--dir', stage], output / 'arm64-download.log',
         env={**os.environ, 'GH_TOKEN': token}, timeout=360)
     info = json.loads((stage / 'build-info.json').read_text())
-    previous_version, previous_code = '0.88.0', 2098
+    previous_version, previous_code = '0.89.0', 2099
     if info['sourceCommit'] != os.environ['GITHUB_SHA'] or info['versionCode'] <= previous_code:
         raise ValueError('Unexpected ARM64 candidate')
     baseline = stage / 'previous.apk'
@@ -345,7 +345,7 @@ def prepare_arm64(private, key, build_tools, output, token):
         output / 'arm64-baseline.log', timeout=300)
     packages = []
     for source, digest, code in [
-        (baseline, '3aaac1d5e9e2a7f2031c06a0a564b5b4cab2ca86869be14e00be604fff3c8cf0', previous_code),
+        (baseline, '412499e2f18c25318d56e67397e0b731a8700bd9a361059b78ba40c7d537ba51', previous_code),
         (stage / 'app-arm64-v8a-release.apk', info['sha256BeforeSigning'], info['versionCode']),
     ]:
         with source.open('rb') as stream:

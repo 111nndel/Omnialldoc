@@ -42,19 +42,24 @@ class AndroidIncomingDocuments implements IncomingDocuments {
         ? name.split('.').last.toLowerCase()
         : '';
     final byName = EditorKind.values
-        .where((k) => k.extension == extension)
+        .where((k) => k.extensions.contains(extension))
         .firstOrNull;
     final type = mime?.split(';').first.trim().toLowerCase();
     final byType = EditorKind.values
-        .where((k) => k.mimeType == type)
+        .where((k) => k.extensionForMime(type) != null)
         .firstOrNull;
-    if (byName != null && byType != null && byName != byType) {
+    if (byName != null &&
+        byType != null &&
+        byName != byType &&
+        !byType.extensions.contains(extension) &&
+        !(type == 'text/plain' &&
+            const {'csv', 'tab', 'tsv', 'slk', 'scjson'}.contains(extension))) {
       throw const FormatException('Conflicting document type');
     }
     final kind = byName ?? byType;
     if (kind == null) throw const FormatException('Unsupported document type');
     if (name.isEmpty) name = 'Document';
-    if (byName == null) name = '$name.${kind.extension}';
+    if (byName == null) name = '$name.${kind.extensionForMime(type)!}';
     return (kind, name);
   }
 

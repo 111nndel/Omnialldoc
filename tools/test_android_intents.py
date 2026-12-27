@@ -1,5 +1,6 @@
 from pathlib import Path
 import unittest
+import re
 import xml.etree.ElementTree as ET
 
 
@@ -12,10 +13,16 @@ class AndroidIntentTests(unittest.TestCase):
         route_flag = next(m for m in activity.findall('meta-data')
                           if m.get(key + 'name') == 'flutter_deeplinking_enabled')
         self.assertEqual(route_flag.get(key + 'value'), 'false')
-        expected = {'application/pdf',
-                    'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-                    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-                    'application/vnd.openxmlformats-officedocument.presentationml.presentation'}
+        # Derive the exact list from the same catalog as the device picker.
+        # E-mail containers are picker-only, generic binary handlers never register.
+        catalog = (Path(__file__).resolve().parents[1] / 'lib/workspace/editor_kind.dart').read_text(encoding='utf-8')
+        expected = set(re.findall(r"'((?:application|image|text)/[a-z0-9.+-]+)'", catalog))
+        self.assertTrue({'application/pdf', 'application/msword', 'application/vnd.ms-powerpoint',
+                         'application/vnd.ms-excel', 'image/vnd.djvu', 'text/csv',
+                         'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+                         'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                         'application/vnd.openxmlformats-officedocument.presentationml.presentation'} <= expected)
+        self.assertNotIn('application/octet-stream', expected)
         for action in ('VIEW', 'SEND'):
             filters = [f for f in activity.findall('intent-filter')
                        if any(a.get(key + 'name') == 'android.intent.action.' + action for a in f.findall('action'))]

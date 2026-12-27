@@ -108,7 +108,7 @@ String? nativeCoreLibraryPath(String operatingSystem, String executable) {
       : location.resolve(relative).toFilePath(windows: windows);
 }
 
-/// All four document bridges and build information use the same ABI check.
+/// All document bridges and build information use the same ABI check.
 /// iOS must statically link and export the core symbols into the app process.
 ffi.DynamicLibrary openNativeCore({String? libraryPath}) {
   final ffi.DynamicLibrary library;
@@ -131,4 +131,37 @@ ffi.DynamicLibrary openNativeCore({String? libraryPath}) {
   );
   if (abi() != 1) throw StateError('Несовместимая версия интерфейса Rust');
   return library;
+}
+
+/// Shared by import and the read-only raster worker. Each isolate owns its FFI
+/// bindings. Input bytes are borrowed only for the duration of a call.
+class NativeDocumentCall {
+  NativeDocumentCall(ffi.DynamicLibrary library, String symbol)
+    : _memory = NativeCoreMemory(library),
+      _invoke = library.lookupFunction<NativeCoreTwo, DartCoreTwo>(symbol);
+
+  final NativeCoreMemory _memory;
+  final DartCoreTwo _invoke;
+
+  Uint8List call(
+    Uint8List bytes,
+    Map<String, dynamic> options, {
+    required int maxBytes,
+  }) {
+    final request = utf8.encode(jsonEncode(options));
+    final data = _memory.allocate(bytes);
+    try {
+      final args = _memory.allocate(request);
+      try {
+        return _memory.take(
+          _invoke(data, bytes.length, args, request.length),
+          maxBytes: maxBytes,
+        );
+      } finally {
+        _memory.release(args);
+      }
+    } finally {
+      _memory.release(data);
+    }
+  }
 }

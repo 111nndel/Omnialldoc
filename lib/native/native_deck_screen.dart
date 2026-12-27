@@ -25,6 +25,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'imported_filename.dart';
+import 'office_import.dart';
 import 'unsaved_changes_guard.dart';
 
 class NativeDeckScreen extends StatefulWidget {
@@ -215,12 +216,18 @@ class _NativeDeckScreenState extends State<NativeDeckScreen> {
     if (path == null) return;
     final file = File(path);
     if (await file.length() > 64 * 1024 * 1024) {
-      throw const FormatException('Файл больше 64 МБ');
+      throw const FormatException('Размер файла более 64 МБ');
     }
-    await load(await file.readAsBytes(), name: importedFilename(path, 'pptx'));
+    const kind = EditorKind.slides;
+    final copy = await prepareOfficeCopy(
+      kind, await file.readAsBytes(), pickedFilename(path, kind),
+    );
+    if (!mounted) return;
+    await load(copy.bytes, name: copy.name);
+    if (!mounted) return;
     widget.onDocumentChanged?.call();
     await rememberCurrent();
-    message('PPTX открыт через DeckCraft');
+    if (copy.converted) message(importNotice);
   });
   Future<void> save() => action(() async {
     if (restoringDraft) {
@@ -1034,11 +1041,14 @@ class _NativeDeckScreenState extends State<NativeDeckScreen> {
         if (!mounted) return;
         if (request.hasDocument) {
           action(() async {
-            final bytes = await request.readDocument();
+            final copy = await prepareOfficeCopy(
+              EditorKind.slides, await request.readDocument(), request.name ?? filename,
+            );
             if (!mounted) return;
-            await load(bytes, name: request.name);
+            await load(copy.bytes, name: copy.name);
             if (!mounted) return;
             restoreDraft(request.recovery);
+            if (copy.converted) message(importNotice);
             if (request.recovery == null) await rememberCurrent();
           });
         } else if (request.create) {
@@ -1438,7 +1448,7 @@ class _NativeDeckScreenState extends State<NativeDeckScreen> {
                   EditorFileMenu(
                     commands: [
                       EditorCommand(
-                        'Открыть PPTX',
+                        EditorKind.slides.openLabel,
                         Icons.folder_open_outlined,
                         enabled && !busy ? open : null,
                       ),
@@ -1466,7 +1476,7 @@ class _NativeDeckScreenState extends State<NativeDeckScreen> {
               ? EditorWelcome(
                   icon: Icons.slideshow_outlined,
                   title: 'Презентации',
-                  openLabel: 'Открыть PPTX',
+                  openLabel: EditorKind.slides.openLabel,
                   createLabel: 'Создать PPTX',
                   onOpen: open,
                   onCreate: create,

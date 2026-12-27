@@ -7,7 +7,7 @@ import 'pdf_page_renderer.dart';
 
 String pdfTextFilename(String pdfName, {int? page}) {
   final stem = pdfName.replaceFirst(
-    RegExp(r'\.pdf$', caseSensitive: false),
+    RegExp(r'\.(pdf|djvu?)$', caseSensitive: false),
     '',
   );
   return page == null ? '$stem.txt' : '$stem-page-${page + 1}.txt';
@@ -22,8 +22,10 @@ class PdfTextExportDialog extends StatefulWidget {
     required this.readPage,
     required this.saveData,
     this.recognizePage,
+    this.djvu = false,
   });
 
+  final bool djvu;
   final int page, pageCount;
   final String filename;
   final Future<PdfReadingText> Function(int) readPage;
@@ -125,7 +127,7 @@ class _PdfTextExportDialogState extends State<PdfTextExportDialog> {
     final result = _result;
     return AlertDialog(
       scrollable: true,
-      title: const UiText('Извлечь текст из PDF'),
+      title: UiText(widget.djvu ? 'Извлечь текст из DjVu' : 'Извлечь текст из PDF'),
       content: SizedBox(
         width: 480,
         child: Column(
@@ -137,7 +139,7 @@ class _PdfTextExportDialogState extends State<PdfTextExportDialog> {
                 children: [
                   for (final (whole, label) in [
                     (false, 'Текущая страница'),
-                    (true, 'Весь PDF'),
+                    (true, widget.djvu ? 'Весь документ' : 'Весь PDF'),
                   ])
                     ChoiceChip(
                       label: UiText(label),

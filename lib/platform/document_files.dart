@@ -31,8 +31,12 @@ final class MobileDocumentFiles implements DocumentFiles {
   @override
   Future<String?> open(EditorKind kind) => FlutterFileDialog.pickFile(
     params: OpenFileDialogParams(
-      fileExtensionsFilter: [kind.extension],
-      mimeTypesFilter: [kind.mimeType],
+      fileExtensionsFilter: kind.extensions,
+      mimeTypesFilter: [
+        ...kind.openMimeTypes,
+        // SAF assigns this to uncommon extensions. The extension filter still applies.
+        if (kind != EditorKind.pdf) 'application/octet-stream',
+      ],
       allowedUtiTypes: [kind.utiType],
     ),
   );
@@ -64,7 +68,7 @@ final class DesktopDocumentFiles implements DocumentFiles {
   Future<String?> open(EditorKind kind) async {
     final file = await FileSelectorPlatform.instance.openFile(
       acceptedTypeGroups: [
-        XTypeGroup(extensions: [kind.extension]),
+        XTypeGroup(extensions: kind.extensions),
       ],
     );
     return file?.path;

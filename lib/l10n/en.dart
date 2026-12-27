@@ -1,5 +1,17 @@
 // English UI catalog. Placeholders preserve user data verbatim.
 const english = <String, String>{
+  "Открыта редактируемая копия. Оформление может измениться, макросы не переносятся.": "Opened an editable copy. Formatting may change and macros will not carry over.",
+  "Не удалось открыть файл. Проверьте формат и размер (до 64 МБ).": "Could not open the incoming file. Check its format and size (up to 64 MB).",
+  "Сканированные книги": "Scanned books",
+  "В книге нет закладок": "No bookmarks in this book",
+  "DjVu · только чтение": "DjVu \u00b7 read only",
+  "Найти страницы в DjVu": "Find pages in DjVu",
+  "Не удалось выполнить поиск DjVu": "Could not search DjVu",
+  "Не удалось прочитать DjVu. Выберите книгу, все страницы которой находятся в одном файле.": "Cannot read DjVu. Choose a book with all pages in a single file.",
+  "Извлечь текст из DjVu": "Extract text from DjVu",
+  "Открыть DjVu": "Open DjVu",
+  "Экспорт": "Export",
+  "Весь документ": "Entire document",
   "Нет видимых слайдов для показа.": "There are no visible slides to show.",
   "Скрыть слайд": "Hide slide",
   "Показать слайд": "Unhide slide",
@@ -230,7 +242,6 @@ const english = <String, String>{
   "Перед текущим абзацем": "Before current paragraph",
   "После текущего абзаца": "After current paragraph",
   "В конце документа": "At document end",
-  "Не удалось открыть переданный файл. Поддерживаются DOCX, XLSX, PPTX и PDF до 64 МБ.": "Could not open the incoming file. Supported: DOCX, XLSX, PPTX and PDF up to 64 MB.",
   "Объединение и разъединение недоступны внутри таблицы Excel":
       "Merge and unmerge are unavailable inside an Excel table",
   "Выделите минимум две ячейки для объединения.":
@@ -392,9 +403,9 @@ const english = <String, String>{
   "Нативное ядро {0} · ABI {1}": "Native core {0} · ABI {1}",
   "Лицензии и авторские права": "Licenses and copyright",
   "Меню файла": "File menu",
-  "Открыть DOCX": "Open DOCX",
-  "Открыть XLSX": "Open XLSX",
-  "Открыть PPTX": "Open PPTX",
+  "Открыть документ": "Open document",
+  "Открыть таблицу": "Open spreadsheet",
+  "Открыть презентацию": "Open presentation",
   "Открыть PDF": "Open PDF",
   "Сохранить копию": "Save a copy",
   "Сохранить копию PPTX": "Save a PPTX copy",
@@ -655,8 +666,8 @@ const english = <String, String>{
   "Дизайн": "Design",
   "Тема": "Theme",
   "Тёмные документы": "Dark documents",
-  "Меняет цвета при просмотре Word, Excel, PowerPoint и PDF.":
-      "Changes the display colors of Word, Excel, PowerPoint and PDF.",
+  "Меняет цвета при просмотре Word, Excel, PowerPoint, PDF и DjVu.":
+      "Changes the display colors of Word, Excel, PowerPoint, PDF and DjVu.",
   "Не удалось сохранить цвета документов. Повторите выбор.":
       "Could not save document colors. Select them again.",
   "Формат объекта": "Object format",

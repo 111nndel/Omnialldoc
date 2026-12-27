@@ -29,6 +29,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 
 import 'imported_filename.dart';
+import 'office_import.dart';
 import 'unsaved_changes_guard.dart';
 
 /// Real DOCX read/append/save path, not a full Word layout renderer.
@@ -586,25 +587,24 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
     final selected = await pickDocument(EditorKind.word, files: widget.files);
     if (selected == null) return;
     final file = File(selected);
-    final length = await file.length();
-    if (length > 64 * 1024 * 1024) {
-      throw const FormatException(
-        'Максимальный размер DOCX для этой сборки — 64 МБ',
-      );
+    if (await file.length() > 64 * 1024 * 1024) {
+      throw const FormatException('Размер файла более 64 МБ');
     }
-    final data = await file.readAsBytes();
-    await updatePreview(data, newDocument: true);
+    const kind = EditorKind.word;
+    final copy = await prepareOfficeCopy(
+      kind, await file.readAsBytes(), pickedFilename(selected, kind),
+    );
+    if (!mounted) return;
+    await updatePreview(copy.bytes, newDocument: true);
+    if (!mounted) return;
     setState(() {
-      filename = importedFilename(selected, 'docx');
-      if (!filename.toLowerCase().endsWith('.docx')) {
-        filename = tr(context, 'Импортированный.docx');
-      }
+      filename = copy.name;
       changed = false;
     });
+    history.clear();
     widget.onDocumentChanged?.call();
     await rememberCurrent();
-    history.clear();
-    inform('Файл открыт локальным движком WordCraft');
+    if (copy.converted) inform(importNotice);
   });
 
   Future<void> appendParagraph() => guarded(() async {
@@ -733,15 +733,18 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
         if (!mounted) return;
         if (request.hasDocument) {
           guarded(() async {
-            final bytes = await request.readDocument();
+            final copy = await prepareOfficeCopy(
+              EditorKind.word, await request.readDocument(), request.name ?? filename,
+            );
             if (!mounted) return;
-            await updatePreview(bytes, newDocument: true);
+            await updatePreview(copy.bytes, newDocument: true);
             if (!mounted) return;
             setState(() {
-              filename = request.name ?? filename;
+              filename = copy.name;
               changed = false;
             });
             restoreDraft(request.recovery);
+            if (copy.converted) inform(importNotice);
             if (request.recovery == null) await rememberCurrent();
           });
         } else if (request.create) {
@@ -1399,7 +1402,7 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
                   EditorFileMenu(
                     commands: [
                       EditorCommand(
-                        'Открыть DOCX',
+                        EditorKind.word.openLabel,
                         Icons.folder_open_outlined,
                         enabled && !busy ? openDocument : null,
                       ),
@@ -1434,7 +1437,7 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
                   child: EditorWelcome(
                     icon: Icons.description_outlined,
                     title: 'Документы',
-                    openLabel: 'Открыть DOCX',
+                    openLabel: EditorKind.word.openLabel,
                     createLabel: 'Новый DOCX',
                     onOpen: openDocument,
                     onCreate: createNew,
