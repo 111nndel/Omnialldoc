@@ -16,7 +16,14 @@ fn word(ext: &str, data: &[u8]) -> Result<Vec<u8>, String> {
         }
         "xml" => wordcraft_docx::read_xml(data).map_err(|e| e.to_string())?,
         "json" => {
-            let mut d: Document = serde_json::from_slice(data).map_err(|e| e.to_string())?;
+            // Document uses serde defaults, so an unrelated JSON object would
+            // otherwise silently turn into a blank editable document.
+            let value: serde_json::Value =
+                serde_json::from_slice(data).map_err(|e| e.to_string())?;
+            if !value["body"].is_array() || value["sheets"].is_array() {
+                return Err("Expected WordCraft document JSON".into());
+            }
+            let mut d: Document = serde_json::from_value(value).map_err(|e| e.to_string())?;
             d.normalize_runs();
             d
         }
@@ -115,7 +122,14 @@ fn convert(data: &[u8], target: &str, ext: &str) -> Result<Vec<u8>, String> {
     {
         return Err("Invalid import".into());
     }
-    if data.len() > MAX_TEXT_BYTES && !data.starts_with(OLE) && !data.starts_with(b"PK") {
+    let package = match ext {
+        "doc" | "dot" | "xls" | "xlt" | "ppt" | "pps" | "pot" if data.starts_with(OLE) => true,
+        "doc" | "dot" | "dotx" | "dotm" | "docm" | "odt" | "ott" | "ods" | "xlsb" | "xlsm"
+        | "xltx" | "xltm" | "ppt" | "pps" | "pot" | "pptm" | "ppsm" | "ppsx" | "potm" | "potx"
+        | "deckcraft" => data.starts_with(b"PK\x03\x04"),
+        _ => false,
+    };
+    if data.len() > MAX_TEXT_BYTES && !package {
         return Err("Text import exceeds 4 MiB".into());
     }
     let out = match target {
@@ -180,6 +194,22 @@ mod tests {
         let bytes = convert(b"# One\n- item\n# Two", "pptx", "md").unwrap();
         assert_eq!(deckcraft_pptx::import(&bytes).unwrap().slides.len(), 2);
     }
+    #[test]
+    fn native_json_formats_are_not_interchangeable() {
+        let doc = serde_json::to_vec(&Document::new()).unwrap();
+        assert!(convert(&doc, "docx", "json").is_ok());
+        let (book, _) = gridcraft_engine::io::open_bytes("test.csv", b"Grid,1").unwrap();
+        let data = gridcraft_engine::io::save_bytes(&book, "book.json").unwrap();
+        for ext in ["json", "scjson"] {
+            assert!(convert(&data, "xlsx", ext).is_ok());
+        }
+        assert!(convert(&data, "docx", "json").is_err());
+        assert!(convert(b"{}", "docx", "json").is_err());
+        let mut oversized = vec![b' '; MAX_TEXT_BYTES + 1];
+        oversized[..4].copy_from_slice(b"PK\x03\x04");
+        assert!(convert(&oversized, "docx", "txt").is_err());
+    }
+
     #[test]
     fn rejects_wrong_types_and_empty_or_damaged_documents() {
         for (ext, target) in [

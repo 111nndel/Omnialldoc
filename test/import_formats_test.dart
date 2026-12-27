@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:artofficecraft_mobile/native/imported_filename.dart';
@@ -89,6 +90,15 @@ void main() {
       expect(editableKinds, isNot(contains(EditorKind.djvu)));
     },
   );
+
+  test('Shared JSON uses the root document type and rejects unrelated objects', () async {
+    Future<EditorKind> route(String json) =>
+        AndroidIncomingDocuments.identifyJson(utf8.encode(json));
+    expect(await route('{"body":[]}'), EditorKind.word);
+    expect(await route('{"sheets":[]}'), EditorKind.excel);
+    await expectLater(route('{"note":"sheets"}'), throwsFormatException);
+    await expectLater(route('{"body":[], "sheets":[]}'), throwsFormatException);
+  });
 
   test('Existing packages keep the same bytes and name, unknown input fails closed', () async {
     final bytes = Uint8List.fromList([80, 75, 3, 4]);

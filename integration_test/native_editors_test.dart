@@ -22,6 +22,8 @@ import 'package:artofficecraft_mobile/native/native_grid_screen.dart';
 import 'package:artofficecraft_mobile/native/native_deck_screen.dart';
 import 'package:artofficecraft_mobile/native/native_pdf_screen.dart';
 import 'package:artofficecraft_mobile/native/native_build_info.dart';
+import 'package:artofficecraft_mobile/native/native_pdf_page_renderer.dart';
+import 'package:artofficecraft_mobile/native/office_import.dart';
 import 'package:artofficecraft_mobile/ui/office_theme.dart';
 import 'package:artofficecraft_mobile/ui/theme_settings.dart';
 import 'package:artofficecraft_mobile/workspace/editor_launch.dart';
@@ -419,6 +421,41 @@ void main() {
       }
     },
   );
+
+  testWidgets('Android native import workers and DjVu page sessions', (tester) async {
+    for (final (kind, name, text, engine) in [
+      (EditorKind.word, 'Report.doc', r'{\rtf1 Probe}', NativeDocumentKind.word),
+      (EditorKind.excel, 'Data.csv', 'Probe,2', NativeDocumentKind.grid),
+      (EditorKind.slides, 'Slides.md', '# Probe', NativeDocumentKind.deck),
+    ]) {
+      final copy = await prepareOfficeCopy(kind, utf8.encode(text), name);
+      expect(copy.name, endsWith('.${kind.extension}'));
+      final backend = NativeDocumentBackend.tryOpen(engine)!;
+      try {
+        expect(jsonEncode(await backend.inspect(copy.bytes)), contains('Probe'));
+      } finally {
+        await closeDocumentBackend(backend);
+      }
+    }
+    // Generated with djvu-rs, two 32x24 pages with a black bar at y=4 and y=12.
+    final book = base64Decode(
+        'QVQmVEZPUk0AAACSREpWTURJUk0AAAAmgQACAAAAPgAAAG7//8iJKoJGiR7qzgE8LbuAzkny'
+        '41yENwyy/OlGT1JNAAAAKERKVlVJTkZPAAAACgAgABgYACwBFgBTamJ6AAAACoPptUXlOfmZ'
+        'CLxGT1JNAAAAKERKVlVJTkZPAAAACgAgABgYACwBFgBTamJ6AAAACoPptUXlOfmZB+0=',
+    );
+    final reader = NativePdfPageRenderer(djvu: true);
+    final opened = await reader.openInspected(book);
+    try {
+      expect(opened.summary!['pages'], hasLength(2));
+      final first = await reader.render(opened.session, 0, width: 128);
+      final second = await reader.render(opened.session, 1, width: 128);
+      expect(first.take(4), [137, 80, 78, 71]);
+      expect(second.take(4), [137, 80, 78, 71]);
+      expect(second, isNot(orderedEquals(first)));
+    } finally {
+      await reader.close(opened.session);
+    }
+  });
 
   testWidgets(
     'Actual Android: raw editor journals survive fresh stores and editor instances',

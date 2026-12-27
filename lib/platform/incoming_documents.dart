@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:flutter/services.dart';
 
@@ -63,6 +65,24 @@ class AndroidIncomingDocuments implements IncomingDocuments {
     return (kind, name);
   }
 
+  // Both native formats use .json. The picker has an explicit editor, but
+  // a share from a file manager needs the root object to disambiguate them.
+  static Future<EditorKind> identifyJson(Uint8List bytes) async {
+    if (bytes.length > 4 * 1024 * 1024) {
+      throw const FormatException('Text import exceeds 4 MiB');
+    }
+    final data = TransferableTypedData.fromList([bytes]);
+    return Isolate.run(() {
+      final value = jsonDecode(utf8.decode(data.materialize().asUint8List()));
+      if (value is Map) {
+        final grid = value['sheets'] is List;
+        final word = value['body'] is List;
+        if (grid != word) return grid ? EditorKind.excel : EditorKind.word;
+      }
+      throw const FormatException('Unsupported JSON document');
+    });
+  }
+
   @override
   void start(
     Future<void> Function(IncomingDocument) receive,
@@ -110,7 +130,10 @@ class AndroidIncomingDocuments implements IncomingDocuments {
               if (bytes.isEmpty || bytes.length > 64 * 1024 * 1024) {
                 throw const FormatException('Document size is outside limits');
               }
-              if (!_closed) await _receive(IncomingDocument(kind, name, bytes));
+              final editor = name.toLowerCase().endsWith('.json')
+                  ? await identifyJson(bytes)
+                  : kind;
+              if (!_closed) await _receive(IncomingDocument(editor, name, bytes));
             } finally {
               await channel.invokeMethod<void>('release', {'path': path});
             }
