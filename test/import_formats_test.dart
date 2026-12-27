@@ -73,6 +73,10 @@ void main() {
         );
         expect(kind.openMimeTypes, contains(mime.toLowerCase()));
       }
+      expect(
+        AndroidIncomingDocuments.identify('book.scjson', 'application/json'),
+        (EditorKind.excel, 'book.scjson'),
+      );
       expect(AndroidIncomingDocuments.identify('a.DJV', 'image/vnd.djvu'), (
         EditorKind.djvu,
         'a.DJV',

@@ -16,24 +16,77 @@ struct Sessions {
 }
 static BOOKS: LazyLock<Mutex<Sessions>> = LazyLock::new(Default::default);
 
-fn outline(items: &[Bookmark], depth: usize, count: usize, out: &mut Vec<Value>) -> bool {
+// A numeric fragment can name a printed page after the front matter. DjVu
+// readers resolve component IDs before titles, and then physical page numbers.
+#[derive(Default)]
+struct PageLinks {
+    ids: BTreeMap<String, usize>,
+    titles: BTreeMap<String, usize>,
+    count: usize,
+}
+
+impl PageLinks {
+    fn new(doc: &Document) -> Self {
+        let mut links = Self {
+            count: doc.page_count(),
+            ..Self::default()
+        };
+        if !doc.inner().bookmarks().is_empty() {
+            let entries = doc.inner().component_directory().unwrap_or_default();
+            for (i, entry) in entries
+                .into_iter()
+                .filter(|e| e.kind == 'P')
+                .take(links.count)
+                .enumerate()
+            {
+                links.ids.entry(entry.id).or_insert(i);
+                links.titles.entry(entry.title).or_insert(i);
+            }
+        }
+        links
+    }
+
+    fn resolve(&self, url: &str) -> Option<usize> {
+        let name = url.strip_prefix('#')?.trim();
+        if name.is_empty() {
+            return None;
+        }
+        let lookup = |name: &str| {
+            self.ids
+                .get(name)
+                .or_else(|| self.titles.get(name))
+                .copied()
+                .or_else(|| {
+                    let digits = name
+                        .strip_prefix("page")
+                        .unwrap_or(name)
+                        .trim_start_matches(['=', '_']);
+                    digits
+                        .trim()
+                        .parse::<usize>()
+                        .ok()?
+                        .checked_sub(1)
+                        .filter(|&i| i < self.count)
+                })
+        };
+        lookup(name).or_else(|| {
+            if name.contains(' ') {
+                lookup(&name.replace(' ', ""))
+            } else {
+                None
+            }
+        })
+    }
+}
+
+fn outline(items: &[Bookmark], depth: usize, links: &PageLinks, out: &mut Vec<Value>) -> bool {
     for item in items {
         if out.len() >= 4096 || depth > 64 {
             return true;
         }
-        let page = item
-            .url
-            .strip_prefix('#')
-            .and_then(|s| {
-                let n = s
-                    .strip_prefix("page")
-                    .unwrap_or(s)
-                    .trim_start_matches(['=', '_']);
-                n.trim().parse::<usize>().ok()?.checked_sub(1)
-            })
-            .filter(|&n| n < count);
+        let page = links.resolve(&item.url);
         out.push(json!({"title":item.title.chars().take(512).collect::<String>(),"page":page,"depth":depth}));
-        if outline(&item.children, depth + 1, count, out) {
+        if outline(&item.children, depth + 1, links, out) {
             return true;
         }
     }
@@ -73,7 +126,12 @@ fn open(data: &[u8], sessions: &mut Sessions) -> Result<Vec<u8>, String> {
         pages.push(json!({"width":width,"height":height}));
     }
     let mut bookmarks = vec![];
-    let limited = outline(doc.inner().bookmarks(), 0, count, &mut bookmarks);
+    let limited = outline(
+        doc.inner().bookmarks(),
+        0,
+        &PageLinks::new(&doc),
+        &mut bookmarks,
+    );
     let id = sessions
         .next
         .checked_add(1)
@@ -186,6 +244,20 @@ pub extern "C" fn ac_djvu_render(
 mod tests {
     use super::*;
     #[test]
+    fn internal_links_prefer_named_pages_and_ignore_external_destinations() {
+        let links = PageLinks {
+            ids: BTreeMap::from([("scan.djvu".into(), 2)]),
+            titles: BTreeMap::from([("1".into(), 3), ("scan.djvu".into(), 0)]),
+            count: 6,
+        };
+        assert_eq!(links.resolve("#1"), Some(3));
+        assert_eq!(links.resolve("#scan .djvu"), Some(2));
+        assert_eq!(links.resolve("#page=6"), Some(5));
+        assert_eq!(links.resolve("#7"), None);
+        assert_eq!(links.resolve("https://example.org/#1"), None);
+    }
+
+    #[test]
     fn book_lifecycle_and_bounds() {
         let mut s = Sessions::default();
         let open = json!({"op":"open"});
@@ -203,6 +275,9 @@ mod tests {
         let info: Value = serde_json::from_slice(&command(&book, &open, &mut s).unwrap()).unwrap();
         assert!(info["pageCount"].as_u64().unwrap() > 1);
         assert!(info["summary"]["pages"][0]["width"].as_u64().unwrap() > 0);
+        let items = info["summary"]["bookmarks"].as_array().unwrap();
+        // This fixture mixes 29 numeric links with 69 component IDs and two headings.
+        assert_eq!(items.iter().filter(|b| b["page"].is_u64()).count(), 98);
         let token = &info["session"];
         let mut page = json!({"op":"page","session":token,"page":0,"width":200});
         let png = command(&[], &page, &mut s).unwrap();

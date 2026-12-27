@@ -51,7 +51,7 @@ class AndroidIncomingDocuments implements IncomingDocuments {
     if (byName != null &&
         byType != null &&
         byName != byType &&
-        !byType.extensions.contains(extension) &&
+        !(type == 'application/json' && extension == 'scjson') &&
         !(type == 'text/plain' &&
             const {'csv', 'tab', 'tsv', 'slk', 'scjson'}.contains(extension))) {
       throw const FormatException('Conflicting document type');

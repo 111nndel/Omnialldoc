@@ -90,7 +90,10 @@ void main() {
         await tester.pumpAndSettle();
         expect(requests, hasLength(2));
         for (final request in requests) {
-          expect(request['mimeTypesFilter'], containsAll(kind.openMimeTypes));
+          expect(request['mimeTypesFilter'], [
+            ...kind.openMimeTypes,
+            if (kind != EditorKind.pdf) 'application/octet-stream',
+          ]);
           expect(request['fileExtensionsFilter'], kind.extensions);
           expect(request['copyFileToCacheDir'], isTrue);
           expect(request['mimeTypesFilter'], isNot(contains('*/*')));
