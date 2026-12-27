@@ -2,7 +2,7 @@
 
 This script does not fetch or execute downloaded source code.
 It refuses dirty or mismatched upstream checkouts, including untracked compiler
-inputs. All four adapters use the exact approved commits.
+inputs. All five adapters use the exact approved commits.
 """
 from engine_updater import config, clean_source
 import json
@@ -67,9 +67,9 @@ def install_patch_block(cargo, block):
 
 def main():
     pins=config()['engines']
-    for name in ('wordcraft','gridcraft','deckcraft','pdfcraft'):
+    for name in pins:
         v=pins[name]
-        assert re.fullmatch(r'v\d+\.\d+\.\d+',v['tag'])
+        assert name == 'djvu-rs' or re.fullmatch(r'v\d+\.\d+\.\d+',v['tag'])
         assert re.fullmatch(r'[0-9a-f]{40}',v['commit'])
         folder=ROOT/'upstream'/'staged'/name/(v['tag']+'-'+v['commit'][:12])
         if not folder.is_dir():
@@ -80,49 +80,31 @@ def main():
         if not clean_source(folder):
             raise RuntimeError(f'{name}: modified or untracked source files; refusing build')
         print(f'{name}: {v["tag"]} {v["commit"][:12]} verified')
-    w=pins['wordcraft']
-    wbase='../../upstream/staged/wordcraft/'+w['tag']+'-'+w['commit'][:12]+'/crates/'
     cargo=CARGO.read_text(encoding='utf-8')
-    cargo,count1=re.subn(r'(wordcraft-doc\s*=\s*\{\s*path\s*=\s*")[^"]+',
-                         lambda m:m.group(1)+wbase+'doc',cargo)
-    cargo,count2=re.subn(r'(wordcraft-docx\s*=\s*\{\s*path\s*=\s*")[^"]+',
-                         lambda m:m.group(1)+wbase+'docx',cargo)
-    if (count1,count2)!=(1,1):
-        raise RuntimeError('Could not locate expected WordCraft Cargo path fields')
-    grid=pins['gridcraft']
-    base='../../upstream/staged/gridcraft/'+grid['tag']+'-'+grid['commit'][:12]+'/crates/'
-    for name in ('core','model','xlsx','calc','numfmt','engine'):
-        crate='gridcraft-'+name
-        cargo,count=re.subn(
-            r'('+re.escape(crate)+r'\s*=\s*\{\s*path\s*=\s*")[^"]+',
-            lambda m:m.group(1)+base+name, cargo,
-        )
-        if count != 1:
-            raise RuntimeError('GridCraft Cargo dependency missing: '+crate)
-    deck=pins['deckcraft']
-    deckbase='../../upstream/staged/deckcraft/'+deck['tag']+'-'+deck['commit'][:12]+'/crates/'
-    for name in ('model','pptx'):
-        crate='deckcraft-'+name
-        cargo,count=re.subn(
-            r'('+re.escape(crate)+r'\s*=\s*\{\s*path\s*=\s*")[^"]+',
-            lambda m:m.group(1)+deckbase+name, cargo,
-        )
-        if count != 1:
-            raise RuntimeError('DeckCraft Cargo dependency missing: '+crate)
+    crates = {
+        'wordcraft': ('doc','docx','docbin','formats'),
+        'gridcraft': ('core','model','xlsx','calc','numfmt','engine'),
+        'deckcraft': ('model','pptx','ppt','format'),
+        'pdfcraft': ('cos','model','annot','edit','fonts','organize','render'),
+        'djvu-rs': ('',),
+    }
+    roots = {}
+    for engine, parts in crates.items():
+        pin = pins[engine]
+        root = f"../../upstream/staged/{engine}/{pin['tag']}-{pin['commit'][:12]}"
+        roots[engine] = root
+        for part in parts:
+            crate = f'{engine}-{part}' if part else engine
+            path = root + (f'/crates/{part}' if part else '')
+            cargo,count = re.subn(
+                r'(?m)^('+re.escape(crate)+r'\s*=\s*\{\s*path\s*=\s*")[^"]+',
+                lambda match: match.group(1)+path, cargo)
+            if count != 1: raise RuntimeError('Missing Cargo path for '+crate)
     pdf=pins['pdfcraft']
-    pdfbase='../../upstream/staged/pdfcraft/'+pdf['tag']+'-'+pdf['commit'][:12]+'/crates/'
-    for name in ('cos','model','annot','edit','fonts','organize','render'):
-        crate='pdfcraft-'+name
-        cargo,count=re.subn(
-            r'('+re.escape(crate)+r'\s*=\s*\{\s*path\s*=\s*")[^"]+',
-            lambda m:m.group(1)+pdfbase+name, cargo,
-        )
-        if count != 1:
-            raise RuntimeError('PDFCraft Cargo dependency missing: '+crate)
     pdfroot = ROOT/'upstream'/'staged'/'pdfcraft'/(pdf['tag']+'-'+pdf['commit'][:12])
-    cargo = install_patch_block(cargo, pdf_patch_block(pdfroot, pdfbase.removesuffix('crates/')))
+    cargo = install_patch_block(cargo, pdf_patch_block(pdfroot, roots['pdfcraft']+'/'))
     CARGO.write_text(cargo,encoding='utf-8')
-    print('Native WordCraft, GridCraft, DeckCraft and PDFCraft COS/model paths synchronized to approved pins')
+    print('Synchronized all native engines to approved commits')
     return 0
 
 if __name__=='__main__':

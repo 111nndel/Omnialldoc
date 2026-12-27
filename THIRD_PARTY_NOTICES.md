@@ -6,7 +6,7 @@ project authors. Their names identify dependencies and document formats.
 No third-party official logos or installers are distributed here.
 
 This repository stores our Flutter, FFI and integration source, not copies
-of the four upstream source trees. The source updater retrieves tagged commits
+of the five upstream source trees. The source updater retrieves pinned commits
 directly from their original public repositories.
 
 | Dependency | Original authors | License | Source |
@@ -15,6 +15,7 @@ directly from their original public repositories.
 | GridCraft | ArtCraft Team and GridCraft contributors | MIT or Apache-2.0 | https://github.com/storytold/gridcraft |
 | DeckCraft | ArtCraft Team and DeckCraft contributors | MIT or Apache-2.0 | https://github.com/storytold/deckcraft |
 | PDFCraft | ArtCraft Team and PDFCraft contributors | MIT or Apache-2.0 | https://github.com/storytold/pdfcraft |
+| djvu-rs | djvu-rs contributors | MIT | https://github.com/matyushkin/djvu-rs |
 
 Exact revisions are recorded in upstream/engines.lock.json.
 
