@@ -1,0 +1,197 @@
+//! Import into the same editable packages used by history, recovery and Save As.
+//! No filesystem access, external resources, scripts or macro execution.
+use super::{AcResult, MAX_INPUT_BYTES, MAX_TEXT_BYTES, decode, protect};
+use wordcraft_doc::Document;
+
+const OLE: &[u8] = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1";
+
+fn word(ext: &str, data: &[u8]) -> Result<Vec<u8>, String> {
+    let mut doc = match ext {
+        "doc" | "dot" if data.starts_with(OLE) => {
+            wordcraft_doc::cfb_guard::check(data)?;
+            wordcraft_docbin::read(data).map_err(|e| e.to_string())?
+        }
+        "docm" | "dotm" | "dotx" | "doc" | "dot" if data.starts_with(b"PK") => {
+            wordcraft_docx::read(data).map_err(|e| e.to_string())?
+        }
+        "xml" => wordcraft_docx::read_xml(data).map_err(|e| e.to_string())?,
+        "json" => {
+            let mut d: Document = serde_json::from_slice(data).map_err(|e| e.to_string())?;
+            d.normalize_runs();
+            d
+        }
+        other => {
+            // Report generators often emit RTF or HTML under a .doc name.
+            let format = if matches!(other, "doc" | "dot") {
+                let head = String::from_utf8_lossy(&data[..data.len().min(1024)])
+                    .trim_start_matches('\u{feff}')
+                    .trim_start()
+                    .to_ascii_lowercase();
+                if head.starts_with("{\\rtf") {
+                    "rtf"
+                } else if wordcraft_formats::mht::is_mht(data) {
+                    "mht"
+                } else if wordcraft_docx::sniff_xml(data) != wordcraft_docx::XmlKind::Other {
+                    "xml"
+                } else if head.starts_with("<html")
+                    || head.starts_with("<!doctype html")
+                    || head.starts_with("<table")
+                {
+                    "html"
+                } else {
+                    return Err("Invalid Word document".into());
+                }
+            } else {
+                other
+            };
+            if format == "xml" {
+                wordcraft_docx::read_xml(data).map_err(|e| e.to_string())?
+            } else {
+                wordcraft_formats::import(format, data).ok_or("Unsupported Word format")??
+            }
+        }
+    };
+    doc.ensure_nonempty();
+    wordcraft_docx::write(&doc).map_err(|e| e.to_string())
+}
+
+fn grid(ext: &str, data: &[u8]) -> Result<Vec<u8>, String> {
+    use gridcraft_engine::io::{self, FileKind};
+    let filename = format!("Import.{ext}");
+    let kind = FileKind::from_path(&filename).ok_or("Unknown workbook format")?;
+    // Avoid GridCraft's CSV fallback on arbitrary damaged binary packages.
+    match kind {
+        FileKind::Xls
+            if !data.starts_with(OLE)
+                && !String::from_utf8_lossy(&data[..data.len().min(4096)])
+                    .to_ascii_lowercase()
+                    .contains("<table") =>
+        {
+            return Err("Expected Excel workbook or HTML table".into());
+        }
+        FileKind::Xlsx | FileKind::Xlsb | FileKind::Ods if !data.starts_with(b"PK") => {
+            return Err("Expected spreadsheet package".into());
+        }
+        _ => {}
+    }
+    let (book, _) = io::open_bytes(&filename, data).map_err(|e| e.to_string())?;
+    io::save_bytes(&book, "Import.xlsx").map_err(|e| e.to_string())
+}
+
+fn deck(ext: &str, data: &[u8]) -> Result<Vec<u8>, String> {
+    use deckcraft_model::defaults;
+    let (mut deck, missing) = match ext {
+        "ppt" | "pps" | "pot" if data.starts_with(OLE) => {
+            deckcraft_ppt::import_checked(data).map_err(|e| e.to_string())?
+        }
+        "deckcraft" => deckcraft_format::load_checked(data).map_err(|e| e.to_string())?,
+        "ppt" | "pps" | "pot" | "pptm" | "ppsm" | "ppsx" | "potx" | "potm" => {
+            deckcraft_pptx::import_checked(data).map_err(|e| e.to_string())?
+        }
+        "txt" | "md" | "markdown" | "rtf" => {
+            let mut p = defaults::blank_presentation(defaults::WIDE, Default::default(), false);
+            let text = wordcraft_formats::txt::decode(data);
+            match ext {
+                "rtf" => deckcraft_format::rtf::rtf_to_slides(&mut p, &text),
+                "txt" => deckcraft_format::outline_to_slides(&mut p, &text),
+                _ => deckcraft_format::markdown_to_slides(&mut p, &text),
+            };
+            (p, Vec::new())
+        }
+        _ => return Err("Unsupported presentation format".into()),
+    };
+    if !missing.is_empty() || deck.slides.is_empty() {
+        return Err("Incomplete presentation".into());
+    }
+    deckcraft_format::repair(&mut deck);
+    super::deck::save(&deck)
+}
+
+fn convert(data: &[u8], target: &str, ext: &str) -> Result<Vec<u8>, String> {
+    if data.is_empty()
+        || data.len() > MAX_INPUT_BYTES
+        || ext.is_empty()
+        || !ext.bytes().all(|b| b.is_ascii_lowercase())
+    {
+        return Err("Invalid import".into());
+    }
+    if data.len() > MAX_TEXT_BYTES && !data.starts_with(OLE) && !data.starts_with(b"PK") {
+        return Err("Text import exceeds 4 MiB".into());
+    }
+    let out = match target {
+        "docx" => word(ext, data)?,
+        "xlsx" => grid(ext, data)?,
+        "pptx" => deck(ext, data)?,
+        _ => return Err("Unsupported target".into()),
+    };
+    if out.len() > MAX_INPUT_BYTES {
+        return Err("Converted document exceeds 64 MiB".into());
+    }
+    Ok(out)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn ac_office_import(
+    data: *const u8,
+    len: usize,
+    request: *const u8,
+    request_len: usize,
+) -> AcResult {
+    protect(|| {
+        let data = decode(data, len, MAX_INPUT_BYTES)?;
+        let options: serde_json::Value = serde_json::from_slice(decode(request, request_len, 256)?)
+            .map_err(|e| e.to_string())?;
+        convert(
+            data,
+            options["target"].as_str().ok_or("Missing target")?,
+            options["source"].as_str().ok_or("Missing source")?,
+        )
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn imports_editable_packages() {
+        for (ext, data) in [
+            ("doc", r"{\rtf1 Hello}"),
+            ("md", "# Hello"),
+            ("html", "<p>Hello</p>"),
+            ("txt", "Hello"),
+        ] {
+            let bytes = convert(data.as_bytes(), "docx", ext).unwrap();
+            let doc = wordcraft_docx::read(&bytes).unwrap();
+            assert!(
+                serde_json::to_string(&super::super::word_edit::preview(&doc))
+                    .unwrap()
+                    .contains("Hello")
+            );
+        }
+        let ods = wordcraft_formats::export("odt", &Document::new())
+            .unwrap()
+            .unwrap();
+        wordcraft_docx::read(&convert(&ods, "docx", "odt").unwrap()).unwrap();
+        for ext in ["csv", "tsv"] {
+            let bytes = convert(b"one,two\n3,4", "xlsx", ext).unwrap();
+            let wb = super::super::grid::workbook(&bytes).unwrap();
+            assert_eq!(wb.sheets.len(), 1);
+        }
+        let bytes = convert(b"# One\n- item\n# Two", "pptx", "md").unwrap();
+        assert_eq!(deckcraft_pptx::import(&bytes).unwrap().slides.len(), 2);
+    }
+    #[test]
+    fn rejects_wrong_types_and_empty_or_damaged_documents() {
+        for (ext, target) in [
+            ("doc", "docx"),
+            ("xls", "xlsx"),
+            ("ppt", "pptx"),
+            ("csv", "docx"),
+            ("exe", "xlsx"),
+            ("odt", "pptx"),
+        ] {
+            assert!(convert(b"broken", target, ext).is_err());
+            assert!(convert(b"", target, ext).is_err());
+        }
+    }
+}

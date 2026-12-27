@@ -17,7 +17,7 @@ const MAX_EDITABLE_SLIDES: usize = 256;
 fn load(bytes: &[u8]) -> Result<Presentation, String> {
     deckcraft_pptx::import(bytes).map_err(|e| format!("PPTX read failed: {e}"))
 }
-fn save(p: &Presentation) -> Result<Vec<u8>, String> {
+pub(super) fn save(p: &Presentation) -> Result<Vec<u8>, String> {
     let problems = p.validate();
     if !problems.is_empty() {
         return Err(format!("PPTX model inconsistency: {}",problems.join("; ")));
