@@ -424,7 +424,10 @@ def checks(device, output, *, recognition_only=False, release_ocr_only=False):
             directory = output / 'screenshots'
             if directory.exists():
                 shutil.rmtree(directory)
+            pins = json.loads((ROOT / 'upstream/engines.lock.json').read_text(encoding='utf-8'))
+            djvu_commit = pins['engines']['djvu-rs']['commit']
             run(['flutter', 'drive', '--debug', '--no-pub', '--disable-dds',
+                 f'--dart-define=DJVU_PIN={djvu_commit}',
                  '--driver=test_driver/ci_integration.dart',
                  '--target=integration_test/office_suite.dart', '-d', device],
                 output / 'editors.log', env={**os.environ, 'AOC_SCREENSHOTS': str(directory)},

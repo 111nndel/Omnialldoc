@@ -376,12 +376,24 @@ void main() {
         'gridcraft': 'gridcraft-xlsx',
         'deckcraft': 'deckcraft-pptx',
         'pdfcraft': 'pdfcraft-cos',
+        'djvu-rs': 'djvu-rs',
       };
       final engines = info['engines'] as Map;
       expect(engines.keys.toSet(), crates.keys.toSet());
       for (final entry in crates.entries) {
         expect(versions[entry.value], isNotNull);
-        expect(engines[entry.key]['tag'], 'v${versions[entry.value]}');
+        final engine = engines[entry.key] as Map;
+        expect(engine['commit'], matches(RegExp(r'^[0-9a-f]{40}$')));
+        if (entry.key == 'djvu-rs') {
+          // The DjVu crate keeps its release-candidate version between tags.
+          // CI passes the independent commit from the checkout's lock file.
+          expect(engine['tag'], 'main');
+          expect(engine['repo'], 'https://github.com/matyushkin/djvu-rs.git');
+          const pinned = String.fromEnvironment('DJVU_PIN');
+          if (pinned.isNotEmpty) expect(engine['commit'], pinned);
+        } else {
+          expect(engine['tag'], 'v${versions[entry.value]}');
+        }
       }
 
       // Exercise actual Android filesystem persistence, then parse fresh bytes.
@@ -722,7 +734,7 @@ void main() {
     },
   );
   testWidgets(
-    'Actual Android: owned workers validate edits, reuse input and close for all four engines',
+    'Actual Android: owned workers validate edits, reuse input and close for all four editable formats',
     (tester) async {
       for (final kind in NativeDocumentKind.values) {
         final backend = NativeDocumentBackend(kind);
