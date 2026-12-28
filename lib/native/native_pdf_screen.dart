@@ -623,9 +623,12 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
       name: name,
     );
     if (path == null) return;
-    await widget.draft?.savedAs(path, contents!, filename);
+    final savedName = await widget.draft?.savedAs(path, contents!, filename);
     if (!mounted) return;
-    setState(() => changed = false);
+    setState(() {
+      if (savedName != null) filename = savedName;
+      changed = false;
+    });
     await rememberCurrent();
     tip('Копия PDF сохранена. Подписи могут стать недействительными.');
   });
@@ -1235,7 +1238,7 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
       await widget.onRemember!(bytes, filename);
     } catch (_) {
       tip(
-        'Рабочая копия не добавлена в историю. Файл можно сохранить через «Сохранить копию».',
+        'Рабочая копия не добавлена в историю. Выберите «Сохранить как…» в меню файла.',
       );
     }
   }
@@ -1661,7 +1664,7 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
                         available && !busy ? open : null,
                       ),
                       if (!widget.djvu) EditorCommand(
-                        'Сохранить PDF',
+                        widget.draft?.live == null ? 'Сохранить PDF' : 'Сохранить как…',
                         Icons.save_outlined,
                         contents != null && !busy ? save : null,
                       ),

@@ -1,4 +1,5 @@
 import hashlib
+import io
 import json
 import shutil
 import subprocess
@@ -54,6 +55,24 @@ class OfflineModelTest(unittest.TestCase):
             models.stage(self.root)
             fetch.assert_called_once()
         self.assertEqual(path.read_bytes(), self.contents[name])
+
+    def test_saturated_host_is_retried_without_changing_the_pinned_model(self):
+        name = 'assets/ocr/models/det.onnx'
+        path = self.root / name
+        original = self.contents[name]
+        entry = models.load_lock(self.root)[name]
+        def unavailable():
+            return models.urllib.error.HTTPError(entry['url'], 503, 'busy', {'Retry-After': '3'}, None)
+        responses = [unavailable() for _ in range(4)] + [io.BytesIO(original)]
+        with patch.object(models.urllib.request, 'urlopen', side_effect=responses), \
+                patch.object(models.time, 'sleep') as sleep:
+            models.fetch(path, entry)
+            self.assertEqual([call.args[0] for call in sleep.call_args_list], [3, 3, 4, 8])
+        self.assertEqual(path.read_bytes(), original)
+        with patch.object(models.urllib.request, 'urlopen', side_effect=lambda *a, **k: io.BytesIO(b'bad')), \
+                patch.object(models.time, 'sleep'), self.assertRaises(ValueError):
+            models.fetch(path, entry)
+        self.assertEqual(path.read_bytes(), original)
 
     def test_notice_preparation_does_not_fetch_inference_assets(self):
         weights = self.root / 'assets/ocr/models/det.onnx'

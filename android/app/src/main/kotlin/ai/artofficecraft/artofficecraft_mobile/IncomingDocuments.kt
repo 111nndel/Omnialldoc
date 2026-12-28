@@ -54,6 +54,19 @@ class IncomingDocuments(private val activity: Activity, messenger: BinaryMesseng
                         }
                     }
                 }
+                "displayName" -> {
+                    val uri = Uri.parse(requireNotNull(call.argument<String>("uri")))
+                    worker.execute {
+                        val name = runCatching {
+                            activity.contentResolver.query(
+                                uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null
+                            )?.use { cursor ->
+                                if (cursor.moveToFirst()) cursor.getString(0) else null
+                            }
+                        }.getOrNull()
+                        activity.runOnUiThread { if (!closed) result.success(name) }
+                    }
+                }
                 "replaceUri" -> {
                     val uri = Uri.parse(requireNotNull(call.argument<String>("uri")))
                     val path = requireNotNull(call.argument<String>("path"))

@@ -734,9 +734,12 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
       name: suggested,
     );
     if (path == null) return;
-    await widget.draft?.savedAs(path, bytes, filename);
+    final savedName = await widget.draft?.savedAs(path, bytes, filename);
     if (!mounted) return;
-    setState(() => changed = false);
+    setState(() {
+      if (savedName != null) filename = savedName;
+      changed = false;
+    });
     await rememberCurrent();
     inform('DOCX сохранён в выбранное место');
   });
@@ -817,7 +820,7 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
       await widget.onRemember!(bytes, filename);
     } catch (_) {
       inform(
-        'Рабочая копия не добавлена в историю. Файл можно сохранить через «Сохранить копию».',
+        'Рабочая копия не добавлена в историю. Выберите «Сохранить как…» в меню файла.',
       );
     }
   }
@@ -1442,7 +1445,7 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
                         enabled && !busy ? openDocument : null,
                       ),
                       EditorCommand(
-                        'Сохранить как DOCX',
+                        widget.draft?.live == null ? 'Сохранить как DOCX' : 'Сохранить как…',
                         Icons.save_outlined,
                         document != null && !busy ? saveAs : null,
                       ),

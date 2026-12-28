@@ -113,7 +113,9 @@ void main() {
       expect(await draft.beforeExit(), isTrue);
       expect(await original.readAsBytes(), next);
       final other = await File('${dir.path}/Другой.docx').writeAsBytes(next);
-      await draft.savedAs(other.path, next, 'Другой.docx');
+      final selected = await draft.savedAs(other.path, next, 'План.docx');
+      expect(selected, 'Другой.docx');
+      expect(store.files.single.name, selected);
       draft.update(
         bytes: initial,
         name: 'Другой.docx',

@@ -247,9 +247,12 @@ class _NativeDeckScreenState extends State<NativeDeckScreen> {
       name: saveName,
     );
     if (destination == null) return;
-    await widget.draft?.savedAs(destination, data!, filename);
+    final savedName = await widget.draft?.savedAs(destination, data!, filename);
     if (!mounted) return;
-    setState(() => modified = false);
+    setState(() {
+      if (savedName != null) filename = savedName;
+      modified = false;
+    });
     await rememberCurrent();
     message('Копия PPTX сохранена.');
   });
@@ -1101,7 +1104,7 @@ class _NativeDeckScreenState extends State<NativeDeckScreen> {
       await widget.onRemember!(bytes, filename);
     } catch (_) {
       message(
-        'Рабочая копия не добавлена в историю. Файл можно сохранить через «Сохранить копию».',
+        'Рабочая копия не добавлена в историю. Выберите «Сохранить как…» в меню файла.',
       );
     }
   }
@@ -1460,7 +1463,7 @@ class _NativeDeckScreenState extends State<NativeDeckScreen> {
                         enabled && !busy ? open : null,
                       ),
                       EditorCommand(
-                        'Сохранить копию PPTX',
+                        widget.draft?.live == null ? 'Сохранить копию PPTX' : 'Сохранить как…',
                         Icons.save_outlined,
                         loaded && !busy ? save : null,
                       ),

@@ -6,6 +6,30 @@ import 'package:flutter/services.dart';
 
 const documentChannel = MethodChannel('artofficecraft/incoming_documents');
 
+/// Android may disambiguate a duplicate name or return an opaque document ID.
+/// Failing to read metadata must not turn a successful write into an error.
+Future<String> savedDocumentName(String location, String fallback) async {
+  try {
+    final name = location.startsWith('content://')
+        ? await documentChannel.invokeMethod<String>('displayName', {
+            'uri': location,
+          })
+        : File(location).uri.pathSegments.last;
+    if (name != null &&
+        name.trim().isNotEmpty &&
+        !name.contains(RegExp(r'[\/\\\x00-\x1f]'))) {
+      final dot = fallback.lastIndexOf('.');
+      if (dot == -1 ||
+          name.toLowerCase().endsWith(fallback.substring(dot).toLowerCase())) {
+        return name;
+      }
+    }
+  } on Exception {
+    // Metadata is optional for write-only providers.
+  }
+  return fallback;
+}
+
 Future<String> byteDigest(Uint8List bytes) async {
   final data = TransferableTypedData.fromList([bytes]);
   return Isolate.run(

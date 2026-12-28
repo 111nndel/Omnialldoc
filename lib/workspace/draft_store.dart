@@ -12,6 +12,7 @@ import '../native/document_backend.dart' show immutableDocumentBytes;
 import 'editor_kind.dart';
 import 'live_document.dart';
 import '../platform/application_storage.dart';
+import '../platform/document_origin.dart';
 
 Future<List<int>> _encodeDraft(Map<String, dynamic> data) =>
     Isolate.run(() => utf8.encode(jsonEncode(data)));
@@ -483,13 +484,15 @@ class DraftSession extends ChangeNotifier with WidgetsBindingObserver {
     return true;
   }
 
-  Future<void> savedAs(String path, Uint8List bytes, String name) async {
+  Future<String> savedAs(String path, Uint8List bytes, String name) async {
     final active = live;
-    if (active == null) return;
+    if (active == null) return name;
     await clear();
-    await active.savedAs(path, bytes, name);
+    final selected = await savedDocumentName(path, name);
+    await active.savedAs(path, bytes, selected);
     workspaceId = active.id;
     _status(' · Сохранено');
+    return selected;
   }
 
   Future<void> clear() {

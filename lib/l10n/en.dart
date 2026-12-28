@@ -347,7 +347,8 @@ const english = <String, String>{
   "С чистого листа — или с шаблона": "Start fresh — or use a template",
   "Продуманные заготовки для ваших задач.":
       "Useful starting points for your work.",
-  "Локальные рабочие копии хранятся внутри приложения. Исходники не перезаписываются; для переноса используйте «Сохранить копию».": "Local working copies are stored inside the app. Originals are not overwritten; use Save a copy to export.",
+  "Автосохранение обновляет исходные файлы DOCX, XLSX, PPTX и PDF, если есть право записи. Новые документы и правки в импортированных копиях хранятся в приложении. Выберите «Сохранить как…», чтобы задать файл для следующих правок.": "Autosave updates the original DOCX, XLSX, PPTX or PDF when you have write access. New documents and edits to converted copies stay in the app. Use Save as… to choose a file for future edits.",
+  "Сохранить как…": "Save as…",
   "План проекта": "Project plan",
   "Бюджет команды": "Team budget",
   "Презентация идеи": "Idea presentation",
@@ -454,7 +455,7 @@ const english = <String, String>{
       "Replace the current PDF without saving a copy?",
   "Дождитесь завершения операции с файлом":
       "Wait for the file operation to finish",
-  "Рабочая копия не добавлена в историю. Файл можно сохранить через «Сохранить копию».": "The working copy was not added to history. You can still use Save a copy.",
+  "Рабочая копия не добавлена в историю. Выберите «Сохранить как…» в меню файла.": "The working copy was not added to history. Choose Save as… from the file menu.",
   "DOCX сохранён в выбранное место": "DOCX saved to the selected location",
   "Сохранена новая копия XLSX": "A new XLSX copy was saved",
   "Копия PPTX сохранена. Исходник не изменён.":

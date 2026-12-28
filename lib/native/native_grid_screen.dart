@@ -576,9 +576,12 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
       name: name,
     );
     if (path == null) return;
-    await widget.draft?.savedAs(path, book!, filename);
+    final savedName = await widget.draft?.savedAs(path, book!, filename);
     if (!mounted) return;
-    setState(() => modified = false);
+    setState(() {
+      if (savedName != null) filename = savedName;
+      modified = false;
+    });
     await rememberCurrent();
     tip('Сохранена новая копия XLSX');
   });
@@ -2151,7 +2154,7 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
       await widget.onRemember!(bytes, filename);
     } catch (_) {
       tip(
-        'Рабочая копия не добавлена в историю. Файл можно сохранить через «Сохранить копию».',
+        'Рабочая копия не добавлена в историю. Выберите «Сохранить как…» в меню файла.',
       );
     }
   }
@@ -2854,7 +2857,7 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
                         online && !busy ? open : null,
                       ),
                       EditorCommand(
-                        'Сохранить копию',
+                        widget.draft?.live == null ? 'Сохранить копию' : 'Сохранить как…',
                         Icons.save_outlined,
                         book != null && !busy ? save : null,
                       ),
