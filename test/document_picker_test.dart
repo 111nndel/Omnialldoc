@@ -9,7 +9,7 @@ import 'package:artofficecraft_mobile/native/native_grid_screen.dart';
 import 'package:artofficecraft_mobile/native/native_word_screen.dart';
 import 'package:artofficecraft_mobile/native/native_deck_screen.dart';
 import 'package:artofficecraft_mobile/native/native_pdf_screen.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -48,6 +48,17 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
+        if (kind == EditorKind.djvu) {
+          final book = find.byKey(const ValueKey('quick-djvu'));
+          expect(book, findsOneWidget);
+          await tester.ensureVisible(book);
+          await tester.pumpAndSettle();
+          await tester.tap(book);
+          await tester.pumpAndSettle();
+          expect(requests.single['fileExtensionsFilter'], ['djvu', 'djv']);
+          expect(find.byType(BottomSheet), findsNothing);
+          requests.clear();
+        }
         await tester.scrollUntilVisible(
           find.text('Открыть файл с устройства'),
           200,

@@ -214,6 +214,7 @@ const english = <String, String>{
   "В книге должен остаться хотя бы один видимый лист": "The workbook must keep at least one visible sheet",
   "Структура книги защищена": "Workbook structure is protected",
   "Скрытые листы": "Hidden sheets",
+  "Скрыть панели": "Hide toolbars",
   "Скрыть лист": "Hide sheet",
   "Переместить лист вправо": "Move sheet right",
   "Переместить лист влево": "Move sheet left",
@@ -324,7 +325,10 @@ const english = <String, String>{
   "О проекте": "About",
   "Исходники и движки": "Source and engines",
   "Создать": "Create",
-  "Создать файл": "Create a file",
+  "Быстрый доступ": "Quick access",
+  "Открыть книгу": "Open a book",
+  "Найти вкладку": "Find a tab",
+  "Нет подходящих вкладок": "No matching tabs",
   "Документ": "Document",
   "Таблица": "Spreadsheet",
   "Презентация": "Presentation",
@@ -877,7 +881,7 @@ const english = <String, String>{
   "Страница {0} из {1} · действия листаются вбок":
       "Page {0} of {1} · scroll actions sideways",
   "Стр. {0} · {1}°": "Page {0} · {1}°",
-  "Не удалось показать страницу PDF. Формат может не поддерживаться, либо файл зашифрован или повреждён.": "Could not display this PDF page. Its format may be unsupported, or the file may be encrypted or damaged.",
+  "Не удалось показать страницу. Формат может не поддерживаться, либо файл зашифрован или повреждён.": "Could not display this page. Its format may be unsupported, or the file may be encrypted or damaged.",
   "Rust недоступен": "Rust is unavailable",
   "PDFCraft Rust недоступен": "PDFCraft Rust is unavailable",
   "DeckCraft Rust недоступен на этом устройстве":

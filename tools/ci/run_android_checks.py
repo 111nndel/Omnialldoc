@@ -335,7 +335,7 @@ def prepare_arm64(private, key, build_tools, output, token):
          '--name', 'apk-candidate', '--dir', stage], output / 'arm64-download.log',
         env={**os.environ, 'GH_TOKEN': token}, timeout=360)
     info = json.loads((stage / 'build-info.json').read_text())
-    previous_version, previous_code = '0.89.0', 2099
+    previous_version, previous_code = '0.90.0', 2100
     if info['sourceCommit'] != os.environ['GITHUB_SHA'] or info['versionCode'] <= previous_code:
         raise ValueError('Unexpected ARM64 candidate')
     baseline = stage / 'previous.apk'

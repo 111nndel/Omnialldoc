@@ -7,11 +7,11 @@ A manual branch dispatch can run the mobile checks without publishing.
 
 ## Full release checks
 
-1. Flutter 3.47.9 (framework commit
-   `c197ca5199e9ee5661e865596c9c07294dfab51c`), locked Pub dependencies,
+1. Flutter 3.50.4 (framework commit
+   `fd84ba6db81a704a5cc59ea539c3ecc244c930b3`), locked Pub dependencies,
    Flutter analysis/tests and Python updater tests.
 2. All five engine sources staged from the reviewed commits in
-   `upstream/engines.lock.json`, Rust 1.99.1 tests and an ARM64 release core built
+   `upstream/engines.lock.json`, Rust 1.101.0 tests and an ARM64 release core built
    with Android NDK 28.2.13676358. Cargo uses `--locked`; engine pins are never
    automatically advanced. Licence texts are regenerated from resolved sources.
 3. An unsigned ARM64 release APK, with checks for application identity,

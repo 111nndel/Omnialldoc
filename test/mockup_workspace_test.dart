@@ -4,7 +4,7 @@ import 'dart:typed_data';
 import 'package:artofficecraft_mobile/main.dart';
 import 'package:artofficecraft_mobile/ui/office_theme.dart';
 import 'package:artofficecraft_mobile/workspace/workspace_store.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -54,11 +54,15 @@ void main() {
         final settingsButton = find.byTooltip('Настройки');
         expect(tester.getSize(settingsButton).width, greaterThanOrEqualTo(52));
         expect(tester.getSize(settingsButton).height, greaterThanOrEqualTo(52));
+        final presentation = find.descendant(
+          of: find.byKey(const ValueKey('quick-slides')),
+          matching: find.text('Презентация'),
+        );
         for (
           var n = 0;
           n < 14 &&
-              (find.text('Презентация').evaluate().isEmpty ||
-                  tester.getCenter(find.text('Презентация')).dy > 650);
+              (presentation.evaluate().isEmpty ||
+                  tester.getCenter(presentation).dy > 650);
           n++
         ) {
           await tester.drag(
@@ -67,9 +71,9 @@ void main() {
           );
           await tester.pumpAndSettle();
         }
-        expect(tester.getCenter(find.text('Презентация')).dy, lessThan(700));
+        expect(tester.getCenter(presentation).dy, lessThan(700));
         expect(tester.takeException(), isNull);
-        await tester.tap(find.text('Презентация'));
+        await tester.tap(presentation);
         await tester.pumpAndSettle();
         expect(find.text('Rust недоступен'), findsOneWidget);
         expect(tester.takeException(), isNull);

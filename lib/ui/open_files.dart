@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../l10n/app_strings.dart';
 import '../workspace/draft_store.dart';
@@ -28,6 +28,41 @@ class EditorWorkspace extends InheritedWidget {
       oldWidget.draft != draft;
 }
 
+class FavoriteFileButton extends StatelessWidget {
+  const FavoriteFileButton({
+    super.key,
+    required this.store,
+    required this.file,
+  });
+  final WorkspaceStore store;
+  final WorkspaceFile file;
+
+  @override
+  Widget build(BuildContext context) => IconButton(
+    tooltip: tr(
+      context,
+      file.favorite ? 'Убрать из избранного' : 'В избранное',
+    ),
+    icon: Icon(
+      file.favorite ? Icons.star : Icons.star_border,
+      color: file.favorite
+          ? const Color(0xffbc8b25)
+          : Theme.of(context).colorScheme.onSurfaceVariant,
+    ),
+    onPressed: () async {
+      try {
+        await store.toggleFavorite(file);
+      } catch (_) {
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: UiText('Не удалось сохранить избранное.')),
+          );
+        }
+      }
+    },
+  );
+}
+
 class OpenFilesButton extends StatelessWidget {
   const OpenFilesButton({
     super.key,
@@ -47,95 +82,145 @@ class OpenFilesButton extends StatelessWidget {
 
   Future<void> showFiles(BuildContext context) async {
     final activeId = EditorWorkspace.of(context)?.draft.live?.id ?? current;
+    var query = '';
+    final searchable = store.files.where((f) => f.open).length > 5;
     final choice = await showModalBottomSheet<Object>(
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
       useSafeArea: true,
-      builder: (context) => SafeArea(
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxHeight: MediaQuery.sizeOf(context).height * .74,
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20),
-                child: Row(
+      builder: (context) => Padding(
+        padding: EdgeInsets.only(
+          bottom: MediaQuery.viewInsetsOf(context).bottom,
+        ),
+        child: StatefulBuilder(
+          builder: (context, refresh) {
+            final keyboard = MediaQuery.viewInsetsOf(context).bottom > 0;
+            return SafeArea(
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxHeight: MediaQuery.sizeOf(context).height * .74,
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    Expanded(
-                      child: UiText(
-                        'Открытые файлы',
-                        style: Theme.of(context).textTheme.titleLarge,
+                    if (!keyboard)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: UiText(
+                            'Открытые файлы',
+                            style: Theme.of(context).textTheme.titleLarge,
+                          ),
+                        ),
+                      ),
+                    if (searchable)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        child: TextField(
+                          onChanged: (value) =>
+                              refresh(() => query = value.toLowerCase().trim()),
+                          decoration: InputDecoration(
+                            hintText: tr(context, 'Найти вкладку'),
+                            prefixIcon: const Icon(Icons.search),
+                            isDense: true,
+                          ),
+                        ),
+                      ),
+                    const Divider(),
+                    Flexible(
+                      child: ListenableBuilder(
+                        listenable: store,
+                        builder: (context, _) {
+                          final files = store.files
+                              .where(
+                                (e) =>
+                                    e.open &&
+                                    (query.isEmpty ||
+                                        e.name.toLowerCase().contains(query)),
+                              )
+                              .toList();
+                          if (files.isEmpty && query.isNotEmpty) {
+                            return const Center(
+                              child: UiText('Нет подходящих вкладок'),
+                            );
+                          }
+                          return ListView.builder(
+                            keyboardDismissBehavior:
+                                ScrollViewKeyboardDismissBehavior.onDrag,
+                            shrinkWrap: true,
+                            itemCount: files.length,
+                            itemBuilder: (context, index) {
+                              final item = files[index];
+                              final active = item.id == activeId;
+                              return ListTile(
+                                selected: active,
+                                leading: Icon(
+                                  item.kind.glyph,
+                                  color: item.kind.tint,
+                                ),
+                                title: Text(
+                                  item.name,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                subtitle: Text(item.kind.format),
+                                onTap: () => Navigator.pop(context, item),
+                                trailing: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    FavoriteFileButton(
+                                      store: store,
+                                      file: item,
+                                    ),
+                                    IconButton(
+                                      tooltip: tr(context, 'Закрыть вкладку'),
+                                      icon: const Icon(Icons.close),
+                                      onPressed: () async {
+                                        if (active) {
+                                          Navigator.pop(context, 'close');
+                                          return;
+                                        }
+                                        try {
+                                          await store.setTab(
+                                            item.id,
+                                            open: false,
+                                          );
+                                        } catch (_) {
+                                          if (context.mounted) {
+                                            ScaffoldMessenger.of(
+                                              context,
+                                            ).showSnackBar(
+                                              const SnackBar(
+                                                content: UiText(
+                                                  'Не удалось закрыть вкладку',
+                                                ),
+                                              ),
+                                            );
+                                          }
+                                        }
+                                      },
+                                    ),
+                                  ],
+                                ),
+                              );
+                            },
+                          );
+                        },
                       ),
                     ),
-                    IconButton(
-                      tooltip: tr(context, 'Открыть файл с устройства'),
-                      icon: const Icon(Icons.create_new_folder_outlined),
-                      onPressed: () => Navigator.pop(context, 'pick'),
-                    ),
+                    if (!keyboard)
+                      ListTile(
+                        leading: const Icon(Icons.folder_open_outlined),
+                        title: const UiText('Открыть файл с устройства'),
+                        onTap: () => Navigator.pop(context, 'pick'),
+                      ),
                   ],
                 ),
               ),
-              const Divider(),
-              Flexible(
-                child: ListenableBuilder(
-                  listenable: store,
-                  builder: (context, _) {
-                    final files = store.files.where((e) => e.open).toList();
-                    return ListView.builder(
-                      shrinkWrap: true,
-                      itemCount: files.length,
-                      itemBuilder: (context, index) {
-                        final item = files[index];
-                        final active = item.id == activeId;
-                        return ListTile(
-                          selected: active,
-                          leading: Icon(item.kind.glyph, color: item.kind.tint),
-                          title: Text(
-                            item.name,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          subtitle: Text(item.kind.format),
-                          onTap: () => Navigator.pop(context, item),
-                          trailing: IconButton(
-                            tooltip: tr(context, 'Закрыть вкладку'),
-                            icon: const Icon(Icons.close),
-                            onPressed: () async {
-                              if (active) {
-                                Navigator.pop(context, 'close');
-                                return;
-                              }
-                              try {
-                                await store.setTab(item.id, open: false);
-                              } catch (_) {
-                                if (context.mounted) {
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    const SnackBar(
-                                      content: UiText(
-                                        'Не удалось закрыть вкладку',
-                                      ),
-                                    ),
-                                  );
-                                }
-                              }
-                            },
-                          ),
-                        );
-                      },
-                    );
-                  },
-                ),
-              ),
-              ListTile(
-                leading: const Icon(Icons.folder_open_outlined),
-                title: const UiText('Открыть файл с устройства'),
-                onTap: () => Navigator.pop(context, 'pick'),
-              ),
-            ],
-          ),
+            );
+          },
         ),
       ),
     );
@@ -152,11 +237,38 @@ class OpenFilesButton extends StatelessWidget {
       final count = store.files.where((e) => e.open).length;
       return IconButton(
         tooltip: tr(context, 'Открытые файлы'),
-        icon: Badge.count(
-          count: count,
-          isLabelVisible: count > 0,
-          child: const Icon(Icons.tab_outlined),
-        ),
+        icon: count == 0
+            ? const Icon(Icons.tab_outlined)
+            : Semantics(
+                value: '$count',
+                excludeSemantics: true,
+                child: Container(
+                  width: 26,
+                  height: 26,
+                  alignment: Alignment.center,
+                  padding: const EdgeInsets.symmetric(horizontal: 2),
+                  decoration: BoxDecoration(
+                    border: Border.all(
+                      color:
+                          IconTheme.of(context).color ??
+                          Theme.of(context).colorScheme.onSurfaceVariant,
+                      width: 1.7,
+                    ),
+                    borderRadius: BorderRadius.circular(7),
+                  ),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      count > 99 ? '99+' : '$count',
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
         onPressed: enabled ? () => showFiles(context) : null,
       );
     },

@@ -22,7 +22,7 @@ python -m pip install -r tools/pdf_fidelity/requirements.txt
 bash tools/pdf_fidelity/run.sh
 ```
 
-Requires Linux, Rust 1.99.1, Poppler and DejaVu fonts. Results are under
+Requires Linux, Rust 1.101.0, Poppler and DejaVu fonts. Results are under
 `build/pdf-renderer-fidelity/results/`: fixture provenance/notices, actual PNGs,
 comparison JSON, amplified differences, review pairs and Linux process memory.
 The Python ctypes consumer uses `ac_pdf_render` and `ac_result_free`; there is no

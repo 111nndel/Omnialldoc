@@ -6,6 +6,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -73,6 +74,8 @@ def main():
     pins = json.loads(Path('upstream/engines.lock.json').read_text())
     models = json.loads(Path(OFFLINE_MODELS_LOCK).read_bytes())
     structured = json.loads((OCR_BUILD / 'russian-docs-reference' / MODEL_LOCK).read_bytes())
+    sdk = json.loads(Path('tools/ci/flutter.json').read_text())
+    rust = tomllib.loads(Path('rust-toolchain.toml').read_text())['toolchain']['channel']
     metadata = dict(sourceCommit=os.environ['GITHUB_SHA'], version=name,
                     versionCode=2000 + int(base), workflowRun=os.environ['GITHUB_RUN_ID'],
                     sha256BeforeSigning=file_sha256(apk),
@@ -82,7 +85,7 @@ def main():
                     onnxRuntime=models['onnxRuntime'],
                     checks=report, updatePermissionsVerified=True,
                     documentProcessing='on-device image OCR and dictation; bundled models',
-                    flutter='3.47.9', dart='3.13.7', rust='1.99.1', ndk='28.2.13676358')
+                    flutter=sdk['flutter'], dart=sdk['dart'], rust=rust, ndk='28.2.13676358')
     (dest / 'build-info.json').write_text(json.dumps(metadata, indent=2) + '\n')
     (dest / 'verification.json').write_text(json.dumps(report, indent=2) + '\n')
     (dest / 'permissions.txt').write_text(permissions)

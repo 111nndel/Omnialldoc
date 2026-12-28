@@ -56,7 +56,7 @@ The script rejects physical-device serials. A failed suite stops before ordinary
 app checks and cannot satisfy the publication dependency.
 
 References: [emulator runner source](https://github.com/ReactiveCircus/android-emulator-runner/tree/a421e43855164a8197daf9d8d40fe71c6996bb0d)
-and [Flutter integration screenshot driver](https://github.com/flutter/flutter/blob/c197ca5199e9ee5661e865596c9c07294dfab51c/packages/integration_test/lib/integration_test_driver_extended.dart).
+and [Flutter integration screenshot driver](https://github.com/flutter/flutter/blob/fd84ba6db81a704a5cc59ea539c3ecc244c930b3/packages/integration_test/lib/integration_test_driver_extended.dart).
 
 The ordinary-app recent-copy scenario also checks clear cancellation, long-press
 selection, batch removal, Undo, persistence after force-stop, favorite retention,

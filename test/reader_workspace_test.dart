@@ -1,0 +1,108 @@
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:artofficecraft_mobile/native/pdf_page_previews.dart';
+import 'package:artofficecraft_mobile/ui/open_files.dart';
+import 'package:artofficecraft_mobile/workspace/editor_kind.dart';
+import 'package:artofficecraft_mobile/workspace/workspace_store.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'pdf_session_lifetime_test.dart' show MemoryPdfRenderer;
+
+void main() {
+  testWidgets(
+    'Tabs have one picker, a neutral counter and case-insensitive search',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      final directory = Directory.systemTemp.createTempSync('reader-tabs-');
+      final store = WorkspaceStore(directory: directory);
+      addTearDown(() {
+        store.dispose();
+        directory.deleteSync(recursive: true);
+      });
+      await tester.runAsync(() async {
+        await store.load();
+        for (var i = 0; i < 7; i++) {
+          await store.remember(
+            EditorKind.djvu,
+            Uint8List.fromList([i]),
+            'Книга $i.djvu',
+            open: true,
+          );
+        }
+      });
+      WorkspaceFile? opened;
+      var picks = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ThemeData.dark(),
+          home: Scaffold(
+            appBar: AppBar(
+              actions: [
+                OpenFilesButton(
+                  store: store,
+                  onOpen: (file) => opened = file,
+                  onPick: () => picks++,
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      final count = find.text('7');
+      final scheme = Theme.of(tester.element(count)).colorScheme;
+      expect(tester.widget<Text>(count).style!.color, scheme.onSurfaceVariant);
+      expect(find.byType(Badge), findsNothing);
+      await tester.tap(find.byTooltip('Открытые файлы'));
+      await tester.pumpAndSettle();
+      expect(find.byIcon(Icons.create_new_folder_outlined), findsNothing);
+      expect(find.text('Открыть файл с устройства'), findsOneWidget);
+      await tester.enterText(find.byType(TextField), ' кНИга 3 ');
+      await tester.pumpAndSettle();
+      expect(find.text('Книга 4.djvu'), findsNothing);
+      await tester.tap(find.text('Книга 3.djvu'));
+      await tester.pumpAndSettle();
+      expect(opened?.name, 'Книга 3.djvu');
+      expect(picks, 0);
+      await tester.tap(find.byTooltip('Открытые файлы'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Открыть файл с устройства'));
+      await tester.pumpAndSettle();
+      expect(picks, 1);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Only the last settled neighbor is warmed. Reuse it for thumbnails and cancel on close',
+    (tester) async {
+      final calls = <int>[];
+      final cache = PdfPagePreviews(MemoryPdfRenderer(onRender: calls.add), 1);
+      cache.scheduleAhead(1, 5);
+      await tester.pump(const Duration(milliseconds: 100));
+      cache.scheduleAhead(3, 5);
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(calls, isEmpty);
+      await tester.pump(const Duration(milliseconds: 70));
+      expect(calls, [3]);
+      for (final thumbnail in [true, false]) {
+        await tester.pumpWidget(
+          PdfPreviewBuilder(
+            previews: cache,
+            page: 3,
+            thumbnail: thumbnail,
+            builder: (_) => const SizedBox.shrink(),
+          ),
+        );
+      }
+      cache.scheduleAhead(4, 5);
+      cache.close();
+      await tester.pump(const Duration(milliseconds: 170));
+      expect(calls, [3]);
+    },
+  );
+}

@@ -4,7 +4,7 @@ import 'package:artofficecraft_mobile/ui/document_color_settings.dart';
 import 'package:artofficecraft_mobile/ui/document_colors.dart';
 import 'package:artofficecraft_mobile/ui/editor_tools.dart';
 import 'package:artofficecraft_mobile/ui/theme_settings.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'draft_test_io.dart';

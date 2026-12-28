@@ -1,4 +1,7 @@
+import 'page_search.dart';
 import 'dart:isolate';
+
+export 'page_search.dart' show PdfFindBatch, PdfFindHit;
 
 import 'document_worker.dart';
 import 'native_core_library.dart';
@@ -81,14 +84,6 @@ typedef PdfTextPage = ({List<PdfTextBlock> blocks, bool limited});
 abstract interface class PdfTextDocuments {
   Future<PdfTextPage> pdfTextBlocks(Uint8List bytes, int page);
 }
-
-typedef PdfFindHit = ({int page, List<double> rect});
-typedef PdfFindBatch = ({
-  List<PdfFindHit> hits,
-  int next,
-  bool incomplete,
-  bool capped,
-});
 
 abstract interface class PdfSearchDocuments {
   Future<PdfFindBatch> pdfFind(
@@ -382,18 +377,7 @@ final class NativeDocumentBackend
       'start': start,
       'limit': limit,
     }) as Map;
-    return (
-      hits: [
-        for (final item in result['hits'] as List)
-          (
-            page: item['page'] as int,
-            rect: [for (final n in item['rect'] as List) (n as num).toDouble()],
-          ),
-      ],
-      next: result['next'] as int,
-      incomplete: result['incomplete'] == true,
-      capped: result['capped'] == true,
-    );
+    return parsePageHits(result);
   }
 
   @override

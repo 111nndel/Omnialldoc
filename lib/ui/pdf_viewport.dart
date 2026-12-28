@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'document_colors.dart';
 
@@ -191,7 +191,7 @@ class PdfPageImage extends StatelessWidget {
             child: Padding(
               padding: EdgeInsets.all(20),
               child: UiText(
-                'Не удалось показать страницу PDF. Формат может не поддерживаться, либо файл зашифрован или повреждён.',
+                'Не удалось показать страницу. Формат может не поддерживаться, либо файл зашифрован или повреждён.',
                 textAlign: TextAlign.center,
               ),
             ),
@@ -360,6 +360,8 @@ class _PdfPageDetailState extends State<_PdfPageDetail> {
     if (!pixels.isFinite || pixels <= 0 || !aspect.isFinite || aspect <= 0) {
       return null;
     }
+    // Avoid a second decode at fit width just because of 128px rounding.
+    if (pixels <= _previewWidth * 1.12) return null;
     var full = ((pixels / 128).ceil() * 128).clamp(96, maxPdfTilePageWidth);
     for (var attempt = 0; attempt < 5; attempt++) {
       if (full <= _previewWidth) return null;

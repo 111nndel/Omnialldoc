@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'document_worker.dart';
 import 'pdf_page_renderer.dart';
+import 'page_search.dart';
 import 'native_core_library.dart';
 
 void _pageRasterWorker((SendPort, Map<String, Object?>) args) {
@@ -38,6 +39,7 @@ final class NativePdfPageRenderer
         PdfPageRenderer,
         PdfTileRenderer,
         PdfInspectingPageRenderer,
+        PageTextSearch,
         PdfReadingPageRenderer {
   NativePdfPageRenderer({
     this.recognizeImage,
@@ -146,6 +148,7 @@ final class NativePdfPageRenderer
       'session': state.native,
       'page': page,
       'width': width,
+      if (djvu && tile == null && width == 160) 'thumbnail': true,
       if (tile != null) 'tile': [tile.x, tile.y, tile.width, tile.height],
     }) as TransferableTypedData;
     if (state.closed) throw StateError('PDF raster session is closed');
@@ -169,17 +172,38 @@ final class NativePdfPageRenderer
     return png;
   }
 
+  Future<Object?> _query(int session, Map<String, Object> args) async {
+    final state = _get(session);
+    final bytes = await _worker!.request('raster', {
+      ...args,
+      'session': state.native,
+    }) as TransferableTypedData;
+    if (state.closed) throw StateError('Reading session is closed');
+    return jsonDecode(utf8.decode(bytes.materialize().asUint8List()));
+  }
+
+  @override
+  Future<PdfFindBatch> findText(
+    int session,
+    String query,
+    int start,
+    int limit,
+  ) async {
+    if (!djvu) throw UnsupportedError('Use the PDF document backend');
+    return parsePageHits(
+      await _query(session, {
+        'op': 'find',
+        'query': query,
+        'start': start,
+        'limit': limit,
+      }) as Map,
+    );
+  }
+
   @override
   Future<PdfReadingText> readText(int session, int page) async {
     if (page < 0) throw RangeError.value(page, 'page');
-    final state = _get(session);
-    final bytes = await _worker!.request('raster', {
-      'op': 'text',
-      'session': state.native,
-      'page': page,
-    }) as TransferableTypedData;
-    if (state.closed) throw StateError('PDF raster session is closed');
-    final result = jsonDecode(utf8.decode(bytes.materialize().asUint8List()));
+    final result = await _query(session, {'op': 'text', 'page': page});
     if (result case {'text': String text, 'truncated': bool truncated}) {
       return (text: text, truncated: truncated);
     }

@@ -21,7 +21,7 @@ import '../workspace/editor_launch.dart';
 
 import 'dart:io';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import 'imported_filename.dart';
@@ -1457,9 +1457,8 @@ class _NativeDeckScreenState extends State<NativeDeckScreen> {
                 actions: [
                   EditorFileMenu(
                     commands: [
-                      EditorCommand(
+                      EditorCommand.open(
                         EditorKind.slides.openLabel,
-                        Icons.folder_open_outlined,
                         enabled && !busy ? open : null,
                       ),
                       EditorCommand(
@@ -1467,9 +1466,7 @@ class _NativeDeckScreenState extends State<NativeDeckScreen> {
                         Icons.save_outlined,
                         loaded && !busy ? save : null,
                       ),
-                      EditorCommand(
-                        'Новый файл',
-                        Icons.note_add_outlined,
+                      EditorCommand.create(
                         enabled && !busy ? create : null,
                       ),
                     ],

@@ -15,7 +15,7 @@ import 'package:artofficecraft_mobile/workspace/live_document.dart';
 import 'package:artofficecraft_mobile/workspace/editor_launch.dart';
 import 'package:artofficecraft_mobile/workspace/editor_kind.dart';
 import 'package:artofficecraft_mobile/workspace/workspace_store.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'office_features_backend.dart';

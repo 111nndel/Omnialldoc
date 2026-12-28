@@ -5,7 +5,7 @@ import 'package:artofficecraft_mobile/dictation/word_dictation_dialog.dart';
 import 'package:artofficecraft_mobile/dictation/word_dictation_input.dart';
 import 'package:artofficecraft_mobile/native/native_word_screen.dart';
 import 'package:artofficecraft_mobile/workspace/editor_launch.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'office_features_backend.dart';

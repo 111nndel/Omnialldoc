@@ -24,8 +24,7 @@ for tile in manifest['tiles']:
 PY
 pdfinfo "$results/fixture/fixture.pdf" > "$results/pdfinfo.txt"
 pdftoppm -v 2> "$results/reference-version.txt"
-rustup toolchain install 1.99.1 --profile minimal
-rustup override set 1.99.1
+rustc --version
 python tools/engine_updater.py stage
 python tools/sync_native_pins.py
 cp upstream/engines.lock.json "$results/engines.lock.json"

@@ -5,7 +5,6 @@ import 'worker_media_fixture.dart';
 
 import 'package:artofficecraft_mobile/native/grid_window.dart';
 
-import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:artofficecraft_mobile/l10n/app_strings.dart';
 import 'package:artofficecraft_mobile/ui/sheet_viewport.dart';
 import 'package:artofficecraft_mobile/ui/pdf_viewport.dart';
@@ -27,7 +26,7 @@ import 'package:artofficecraft_mobile/native/office_import.dart';
 import 'package:artofficecraft_mobile/ui/office_theme.dart';
 import 'package:artofficecraft_mobile/ui/theme_settings.dart';
 import 'package:artofficecraft_mobile/workspace/editor_launch.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
@@ -453,6 +452,10 @@ void main() {
       expect(first.take(4), [137, 80, 78, 71]);
       expect(second.take(4), [137, 80, 78, 71]);
       expect(second, isNot(orderedEquals(first)));
+      final scanned = await reader.findText(opened.session, 'книга', 0, 20);
+      expect(scanned.hits, isEmpty);
+      expect(scanned.incomplete, isTrue);
+      expect(scanned.next, inInclusiveRange(1, 2));
     } finally {
       await reader.close(opened.session);
     }

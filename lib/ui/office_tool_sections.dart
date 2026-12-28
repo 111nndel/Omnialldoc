@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../l10n/app_strings.dart';
 import 'editor_tools.dart';
@@ -102,7 +102,7 @@ const officeToolLabels = <String, Map<String, List<String>>>{
   },
   'djvu': {
     'Чтение': ['Поиск', 'Оглавление', 'Масштаб', 'Режим чтения'],
-    'Экспорт': ['Извлечь текст', 'Конвертация'],
+    'Экспорт': ['Скан и OCR', 'Конвертация'],
   },
   'pdf': {
     'Чтение': [

@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../l10n/app_strings.dart';
 import '../platform/document_files.dart';
@@ -11,6 +11,7 @@ class PdfOcrPanel extends StatefulWidget {
     super.key,
     required this.recognize,
     required this.addLayer,
+    this.readOnly = false,
     required this.filename,
     required this.page,
     required this.saveData,
@@ -18,6 +19,7 @@ class PdfOcrPanel extends StatefulWidget {
 
   final Future<PdfOcrResult> Function()? recognize;
   final ValueChanged<List<PdfOcrWord>>? addLayer;
+  final bool readOnly;
   final String filename;
   final int page;
   final SaveDocumentData saveData;
@@ -71,7 +73,7 @@ class _PdfOcrPanelState extends State<PdfOcrPanel> {
         if (text != null && text.isEmpty)
           const UiText('На странице не распознан текст'),
         if (text != null && text.isNotEmpty) ...[
-          if (result!.words.isNotEmpty)
+          if (!widget.readOnly && result!.words.isNotEmpty)
             FilledButton(
               style: FilledButton.styleFrom(minimumSize: const Size(48, 48)),
               onPressed: widget.addLayer == null
@@ -79,7 +81,7 @@ class _PdfOcrPanelState extends State<PdfOcrPanel> {
                   : () => widget.addLayer!(result.words),
               child: const UiText('Добавить текстовый слой'),
             )
-          else
+          else if (!widget.readOnly)
             const UiText('Координаты текста недоступны для сохранения'),
           PlainTextActions(
             text: () => text,

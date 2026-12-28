@@ -20,8 +20,8 @@ upstream engine revisions visible so another developer can reproduce the port.
 ## Verify a change
 
 Use Flutter with the Dart SDK constraint from `pubspec.yaml`, Android SDK/NDK,
-Rust and Python. Android builds use JDK 21, API 37, NDK 28.2.13676358 and Rust 1.99.1.
-The release workflow pins Flutter 3.47.9. Set `ANDROID_HOME` to the SDK folder.
+Rust and Python. Android builds use JDK 21, API 37, NDK 28.2.13676358 and Rust 1.101.0.
+The release workflow pins Flutter 3.50.4. Set `ANDROID_HOME` to the SDK folder.
 On Windows, prepare the sources and build a local debug APK from PowerShell.
 
 ```powershell
