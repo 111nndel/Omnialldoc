@@ -83,7 +83,10 @@ async function chooseMode(label){
  const state=command(['shell','dumpsys','package',pkg]);
  fs.writeFileSync(path.join(proof,'installed-package.txt'),state);
  if(!state.includes('versionCode='+fixture.nextCode))throw Error('New package version was not installed');
- await wait('Formatted.xlsx'); // The pre-update editor draft survives replacement.
+ // The five Home cards and wrapping filters can push recents below the fold.
+ // Verify the exact pre-update workbook name and keep evidence after scrolling.
+ await reveal('Formatted.xlsx');
+ shot('update-workbook-after-upgrade');
  await settings(fixture.nextVersion);
  await reveal('Check for updates');await wait('Manually');shot('update-installed-version');
  const result={passed:true,manualStartupNoNetwork:true,manualCheckNoDownload:true,automaticDownload:true,
