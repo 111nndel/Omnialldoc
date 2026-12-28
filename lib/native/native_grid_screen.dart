@@ -29,6 +29,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 
 import 'imported_filename.dart';
+import 'office_import.dart';
 import 'unsaved_changes_guard.dart';
 
 class NativeGridScreen extends StatefulWidget {
@@ -67,8 +68,18 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
       draftQueued = false;
       final bytes = book;
       if (!mounted || restoringDraft || bytes == null) return;
+      final view=gridViewport.currentState;
+      widget.draft!.live?.move({
+        'sheet':sheetIndex,'selected':selected,
+        if(view!=null) ...{
+          'x':view.transform.value.storage[12],'y':view.transform.value.storage[13],
+          'zoom':view.zoom,
+        }
+      });
       widget.draft!.update(
         bytes: bytes,
+        pending: inputDirty ? {'sheet':sheetIndex,'address':selected,'value':input.text} : null,
+        apply: (command) => bridge!.edit(bytes,command),
         name: filename,
         dirty: modified || inputDirty,
         editor: {
@@ -539,11 +550,16 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
     if (await file.length() > 64 * 1024 * 1024) {
       throw const FormatException('Размер файла более 64 МБ');
     }
-    final name = importedFilename(path, 'xlsx');
-    await setBook(await file.readAsBytes(), name: name);
+    const kind = EditorKind.excel;
+    final copy = await prepareOfficeCopy(
+      kind, await file.readAsBytes(), pickedFilename(path, kind),
+    );
+    if (!mounted) return;
+    await setBook(copy.bytes, name: copy.name);
+    if (!mounted) return;
     widget.onDocumentChanged?.call();
     await rememberCurrent();
-    tip('XLSX прочитан GridCraft');
+    if (copy.converted) tip(importNotice);
   });
   Future<void> save() => run(() async {
     if (restoringDraft) {
@@ -553,15 +569,19 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
     }
     if (book == null) return;
     await flushInput();
-    final name =
-        '${filename.replaceFirst(RegExp(r'\.xlsx$', caseSensitive: false), '')}-Omnialldoc.xlsx';
+    final name = filename;
     final path = await widget.files.save(
       kind: EditorKind.excel,
       bytes: book!,
       name: name,
     );
     if (path == null) return;
-    setState(() => modified = false);
+    final savedName = await widget.draft?.savedAs(path, book!, filename);
+    if (!mounted) return;
+    setState(() {
+      if (savedName != null) filename = savedName;
+      modified = false;
+    });
     await rememberCurrent();
     tip('Сохранена новая копия XLSX');
   });
@@ -625,6 +645,7 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
             columns: region.columns,
           );
     visibleRegion = visible;
+    if(widget.draft?.live!=null) queueDraft();
     if (viewFailed) setState(() => viewFailed = false);
     scheduleView();
   }
@@ -733,7 +754,7 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
     history.push(previous, position: sheetIndex);
     install(updated.bytes, updated.preview, window);
     if (resetView) gridViewport.currentState?.reset();
-    await rememberCurrent();
+    if(widget.draft?.live==null) await rememberCurrent();
   }
 
   Future<void> applyEdit(Map<String, dynamic> request) async {
@@ -2058,11 +2079,24 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
         if (!mounted) return;
         if (request.hasDocument) {
           run(() async {
-            final bytes = await request.readDocument();
+            final copy = await prepareOfficeCopy(
+              EditorKind.excel, await request.readDocument(), request.name ?? filename,
+            );
             if (!mounted) return;
-            await setBook(bytes, name: request.name);
+            await setBook(copy.bytes, name: copy.name);
             if (!mounted) return;
-            await restoreDraft(request.recovery);
+            final cursor=widget.draft?.live?.position;
+            final sheet=cursor?['sheet'];
+            final cell=cursor?['selected'];
+            if (request.recovery==null && sheet is int && sheet>=0 &&
+                sheet<sheets.length && sheets[sheet]['visible']!=false &&
+                cell is String && gridAddress(cell)!=null) {
+              await restoreDraft(cursor);
+            } else {
+              await restoreDraft(request.recovery);
+            }
+            if (copy.converted) widget.draft?.live?.writable=false;
+            if (copy.converted) tip(importNotice);
             if (request.recovery == null) await rememberCurrent();
           });
         } else if (request.create) {
@@ -2095,13 +2129,19 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
     sheetIndex = sheet;
     selected = address;
     acceptView(parsed, window);
-    input.text = state['input'] as String;
+    input.text = state['input'] as String? ?? currentInput;
     modified = state['modified'] == true;
     restoringDraft = false;
     setState(() {});
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
-        gridViewport.currentState?.goToCell(position.row, position.column);
+        if(state['x'] is num && state['y'] is num && state['zoom'] is num){
+          gridViewport.currentState?.restoreView((state['zoom'] as num).toDouble(),
+              (state['x'] as num).toDouble(),(state['y'] as num).toDouble());
+          queueDraft();
+        } else {
+          gridViewport.currentState?.goToCell(position.row, position.column);
+        }
       }
     });
     queueDraft();
@@ -2114,7 +2154,7 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
       await widget.onRemember!(bytes, filename);
     } catch (_) {
       tip(
-        'Рабочая копия не добавлена в историю. Файл можно сохранить через «Сохранить копию».',
+        'Рабочая копия не добавлена в историю. Выберите «Сохранить как…» в меню файла.',
       );
     }
   }
@@ -2812,12 +2852,12 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
                   EditorFileMenu(
                     commands: [
                       EditorCommand(
-                        'Открыть XLSX',
+                        EditorKind.excel.openLabel,
                         Icons.folder_open_outlined,
                         online && !busy ? open : null,
                       ),
                       EditorCommand(
-                        'Сохранить копию',
+                        widget.draft?.live == null ? 'Сохранить копию' : 'Сохранить как…',
                         Icons.save_outlined,
                         book != null && !busy ? save : null,
                       ),
@@ -2842,7 +2882,7 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
               ? EditorWelcome(
                   icon: Icons.grid_on_outlined,
                   title: 'Таблицы',
-                  openLabel: 'Открыть XLSX',
+                  openLabel: EditorKind.excel.openLabel,
                   createLabel: 'Создать XLSX',
                   onOpen: open,
                   onCreate: create,

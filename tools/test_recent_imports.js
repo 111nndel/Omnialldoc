@@ -126,7 +126,7 @@ async function undoHistoryRemoval() {
   await openPicker('Spreadsheet');
   await selectFixture(first);
   tap(await waitFor('File menu'));
-  tap(await waitFor('Open XLSX'));
+  tap(await waitFor('Open spreadsheet'));
   await selectFixture(second);
   command(['shell','input','keyevent','4']);
   await pause(600);

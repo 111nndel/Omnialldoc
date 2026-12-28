@@ -25,6 +25,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'imported_filename.dart';
+import 'office_import.dart';
 import 'unsaved_changes_guard.dart';
 
 class NativeDeckScreen extends StatefulWidget {
@@ -62,8 +63,11 @@ class _NativeDeckScreenState extends State<NativeDeckScreen> {
       draftQueued = false;
       final bytes = data;
       if (!mounted || restoringDraft || bytes == null) return;
+      widget.draft!.live?.move({'slide':index});
       widget.draft!.update(
         bytes: bytes,
+        pending: textDraftDirty ? {...textEdit!, 'text':deckText.text} : null,
+        apply: (command) => engine!.edit(bytes,command),
         name: filename,
         dirty: modified || textDraftDirty,
         editor: {
@@ -215,12 +219,18 @@ class _NativeDeckScreenState extends State<NativeDeckScreen> {
     if (path == null) return;
     final file = File(path);
     if (await file.length() > 64 * 1024 * 1024) {
-      throw const FormatException('Файл больше 64 МБ');
+      throw const FormatException('Размер файла более 64 МБ');
     }
-    await load(await file.readAsBytes(), name: importedFilename(path, 'pptx'));
+    const kind = EditorKind.slides;
+    final copy = await prepareOfficeCopy(
+      kind, await file.readAsBytes(), pickedFilename(path, kind),
+    );
+    if (!mounted) return;
+    await load(copy.bytes, name: copy.name);
+    if (!mounted) return;
     widget.onDocumentChanged?.call();
     await rememberCurrent();
-    message('PPTX открыт через DeckCraft');
+    if (copy.converted) message(importNotice);
   });
   Future<void> save() => action(() async {
     if (restoringDraft) {
@@ -230,17 +240,21 @@ class _NativeDeckScreenState extends State<NativeDeckScreen> {
     }
     if (!loaded) return;
     if (textDraftDirty) await applyTextDraft();
-    final saveName =
-        '${filename.replaceFirst(RegExp(r'\.pptx$', caseSensitive: false), '')}-Omnialldoc.pptx';
+    final saveName = filename;
     final destination = await widget.files.save(
       kind: EditorKind.slides,
       bytes: data!,
       name: saveName,
     );
     if (destination == null) return;
-    setState(() => modified = false);
+    final savedName = await widget.draft?.savedAs(destination, data!, filename);
+    if (!mounted) return;
+    setState(() {
+      if (savedName != null) filename = savedName;
+      modified = false;
+    });
     await rememberCurrent();
-    message('Копия PPTX сохранена. Исходник не изменён.');
+    message('Копия PPTX сохранена.');
   });
   final deckText = TextEditingController();
   Map<String, dynamic>? textEdit;
@@ -754,6 +768,7 @@ class _NativeDeckScreenState extends State<NativeDeckScreen> {
           );
         }
         setState(() => index = viewing.clamp(0, slides.length - 1));
+        queueDraft();
       } else {
         setState(() => textEdit = null);
       }
@@ -1034,11 +1049,16 @@ class _NativeDeckScreenState extends State<NativeDeckScreen> {
         if (!mounted) return;
         if (request.hasDocument) {
           action(() async {
-            final bytes = await request.readDocument();
+            final copy = await prepareOfficeCopy(
+              EditorKind.slides, await request.readDocument(), request.name ?? filename,
+            );
             if (!mounted) return;
-            await load(bytes, name: request.name);
+            await load(copy.bytes, name: copy.name,
+              selected: widget.draft?.live?.position['slide'] as int? ?? 0);
             if (!mounted) return;
             restoreDraft(request.recovery);
+            if (copy.converted) widget.draft?.live?.writable=false;
+            if (copy.converted) message(importNotice);
             if (request.recovery == null) await rememberCurrent();
           });
         } else if (request.create) {
@@ -1084,7 +1104,7 @@ class _NativeDeckScreenState extends State<NativeDeckScreen> {
       await widget.onRemember!(bytes, filename);
     } catch (_) {
       message(
-        'Рабочая копия не добавлена в историю. Файл можно сохранить через «Сохранить копию».',
+        'Рабочая копия не добавлена в историю. Выберите «Сохранить как…» в меню файла.',
       );
     }
   }
@@ -1438,12 +1458,12 @@ class _NativeDeckScreenState extends State<NativeDeckScreen> {
                   EditorFileMenu(
                     commands: [
                       EditorCommand(
-                        'Открыть PPTX',
+                        EditorKind.slides.openLabel,
                         Icons.folder_open_outlined,
                         enabled && !busy ? open : null,
                       ),
                       EditorCommand(
-                        'Сохранить копию PPTX',
+                        widget.draft?.live == null ? 'Сохранить копию PPTX' : 'Сохранить как…',
                         Icons.save_outlined,
                         loaded && !busy ? save : null,
                       ),
@@ -1466,7 +1486,7 @@ class _NativeDeckScreenState extends State<NativeDeckScreen> {
               ? EditorWelcome(
                   icon: Icons.slideshow_outlined,
                   title: 'Презентации',
-                  openLabel: 'Открыть PPTX',
+                  openLabel: EditorKind.slides.openLabel,
                   createLabel: 'Создать PPTX',
                   onOpen: open,
                   onCreate: create,

@@ -5,7 +5,7 @@
 *.md text eol=lf
 assets/ocr/models/rec.txt text eol=lf
 assets/legal/gigaam-model.txt text eol=lf
-licenses/third-party/alloc-stdlib-0.2.4/LICENSE text eol=lf
+licenses/third-party/alloc-stdlib-*/LICENSE text eol=lf
 licenses/third-party/ratex-0.1.14/* text eol=lf
 
 # Approved HTML UI design is documentation, not app runtime code.

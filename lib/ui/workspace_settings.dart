@@ -206,7 +206,7 @@ class _WorkspaceSettingsState extends State<WorkspaceSettings> {
                     ),
                     title: const UiText('Тёмные документы'),
                     subtitle: const UiText(
-                      'Меняет цвета при просмотре Word, Excel, PowerPoint и PDF.',
+                      'Меняет цвета при просмотре Word, Excel, PowerPoint, PDF и DjVu.',
                     ),
                     value: colors.value,
                     onChanged: (value) =>
@@ -259,8 +259,8 @@ class _WorkspaceSettingsState extends State<WorkspaceSettings> {
                   ),
                   const SizedBox(height: 12),
                   const UiText(
-                    'Локальные рабочие копии хранятся внутри приложения. '
-                    'Исходники не перезаписываются; для переноса используйте «Сохранить копию».',
+                    'Автосохранение обновляет исходные файлы DOCX, XLSX, PPTX и PDF, если есть право записи. '
+                    'Новые документы и правки в импортированных копиях хранятся в приложении. Выберите «Сохранить как…», чтобы задать файл для следующих правок.',
                   ),
                   const SizedBox(height: 12),
                   Builder(

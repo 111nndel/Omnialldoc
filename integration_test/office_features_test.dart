@@ -26,6 +26,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
+import 'document_dialogs.dart';
 import 'editor_actions.dart';
 
 import 'grid_layout_fixture.dart';
@@ -226,14 +227,7 @@ void main() {
     bool fromFileMenu = true,
   }) async {
     Uint8List? output;
-    const channel = MethodChannel('flutter_file_dialog');
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(channel, (call) async {
-          output = Uint8List.fromList(
-            (call.arguments as Map)['data'] as Uint8List,
-          );
-          return '/test/Office-feature-copy';
-        });
+    captureExports((data) { output = data; });
     try {
       if (fromFileMenu) {
         await collapse(tester);
@@ -247,8 +241,7 @@ void main() {
       await tester.pumpAndSettle();
       return output!;
     } finally {
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(channel, null);
+      captureExports(null);
     }
   }
 
@@ -1678,16 +1671,9 @@ void main() {
         launch: EditorLaunch(bytes: first, name: 'First.pdf'),
       ),
     );
-    const channel = MethodChannel('flutter_file_dialog');
-    final messenger = TestDefaultBinaryMessengerBinding
-        .instance.defaultBinaryMessenger;
     Uint8List? output;
-    messenger.setMockMethodCallHandler(channel, (call) async {
-      if (call.method == 'pickFile') return file.path;
-      output = Uint8List.fromList((call.arguments as Map)['data'] as Uint8List);
-      return '/test/First-merged.pdf';
-    });
-    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    captureExports((data) { output = data; }, pick: file.path);
+    addTearDown(() => captureExports(null));
     final panelState = tester.state<EditorToolPanelState>(
       find.byType(EditorToolPanel),
     );

@@ -8,12 +8,13 @@ class PdfOutlinePanel extends StatefulWidget {
   const PdfOutlinePanel({
     super.key,
     required this.entries,
+    this.djvu = false,
     required this.limited,
     required this.onJump,
   });
 
   final List<PdfBookmark> entries;
-  final bool limited;
+  final bool limited, djvu;
   final ValueChanged<int>? onJump;
 
   @override
@@ -33,7 +34,7 @@ class _PdfOutlinePanelState extends State<PdfOutlinePanel> {
   @override
   Widget build(BuildContext context) {
     if (widget.entries.isEmpty) {
-      return const UiText('В этом PDF нет закладок');
+      return UiText(widget.djvu ? 'В книге нет закладок' : 'В этом PDF нет закладок');
     }
     final matches = query.isEmpty
         ? widget.entries

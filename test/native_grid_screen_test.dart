@@ -11,7 +11,7 @@ void main() {
     expect(find.textContaining('Rust недоступен'), findsWidgets);
     final menu = tester.widget<EditorFileMenu>(find.byType(EditorFileMenu));
     expect(
-      menu.commands.firstWhere((c) => c.label == 'Открыть XLSX').onPressed,
+      menu.commands.firstWhere((c) => c.label == 'Открыть таблицу').onPressed,
       isNull,
     );
   });

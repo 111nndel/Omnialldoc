@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "policy": "All four engines integrated through bounded FFI; reviewed source commits only; no automatic binary downloads",
+  "policy": "Pin all five engines by verified commit. Track main for djvu-rs and stable tags for the four office engines.",
   "engines": {
     "wordcraft": {
       "repo": "https://github.com/storytold/wordcraft.git",
@@ -21,6 +21,11 @@
       "repo": "https://github.com/storytold/pdfcraft.git",
       "tag": "v0.23.2",
       "commit": "1955e5635f37405e001a086eb00f06762d3296a7"
+    },
+    "djvu-rs": {
+      "repo": "https://github.com/matyushkin/djvu-rs.git",
+      "tag": "main",
+      "commit": "75e7b0552565c7427d410570593f9530d1fd4c95"
     }
   }
 }

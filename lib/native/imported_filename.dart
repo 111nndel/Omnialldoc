@@ -1,5 +1,15 @@
 import 'dart:io';
 
+import '../workspace/editor_kind.dart';
+
+String pickedFilename(String path, EditorKind kind) {
+  final raw = path.split(Platform.pathSeparator).last;
+  final suffix = raw.split('.').last.toLowerCase();
+  return raw.contains('.') && kind.extensions.contains(suffix)
+      ? raw
+      : importedFilename(path, kind.extension);
+}
+
 /// Android SAF plugins often return an app-cache path without the original
 /// extension. The actual document format is validated by its Rust parser,
 /// not by the name of that temporary file.

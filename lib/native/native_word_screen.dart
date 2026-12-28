@@ -29,6 +29,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 
 import 'imported_filename.dart';
+import 'office_import.dart';
 import 'unsaved_changes_guard.dart';
 
 /// Real DOCX read/append/save path, not a full Word layout renderer.
@@ -69,8 +70,15 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
       draftQueued = false;
       final bytes = document;
       if (!mounted || restoringDraft || bytes == null) return;
+      widget.draft!.live?.move({
+        'anchor':_anchorBlock,'offset':_scrollOffset,
+        'block':activeBlock ?? selectedBlock,'cursor':inline.selection.extentOffset,
+      });
       widget.draft!.update(
         bytes: bytes,
+        pending: inlineDirty && activeBlock != null
+              ? {'action':'paragraph', 'block':activeBlock,'text':inline.text} : null,
+        apply: (command) => engine!.edit(bytes,command),
         name: filename,
         dirty: changed || inlineDirty,
         editor: {
@@ -88,6 +96,18 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
       replaceText = TextEditingController();
   static const _documentCenter = ValueKey('word-document-center');
   int _anchorBlock = 0, _scrollRevision = 0;
+  double _scrollOffset=0;
+  ScrollController? _restoredScroll;
+  void restorePosition() {
+    final position=widget.draft?.live?.position;
+    if(position==null || position.isEmpty || blocks.isEmpty)return;
+    _anchorBlock=(position['anchor'] as int? ?? 0).clamp(0,blocks.length-1);
+    _scrollOffset=(position['offset'] as num? ?? 0).toDouble();
+    _restoredScroll=ScrollController(initialScrollOffset:_scrollOffset,keepScrollOffset:false);
+    final block=position['block'];
+    if(block is int && textIndex.positionOf(block)!=null) selectedBlock=block;
+    _scrollRevision++;
+  }
   int findCursor = -1;
   WordDocumentIndex textIndex = WordDocumentIndex(const []);
   int? navigationTarget;
@@ -478,6 +498,7 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
 
   @override
   void dispose() {
+    _restoredScroll?.dispose();
     widget.draft?.removeListener(draftStatusChanged);
     if (widget.draft != null) unawaited(widget.draft!.close());
     inline.removeListener(selectionChanged);
@@ -586,25 +607,24 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
     final selected = await pickDocument(EditorKind.word, files: widget.files);
     if (selected == null) return;
     final file = File(selected);
-    final length = await file.length();
-    if (length > 64 * 1024 * 1024) {
-      throw const FormatException(
-        'Максимальный размер DOCX для этой сборки — 64 МБ',
-      );
+    if (await file.length() > 64 * 1024 * 1024) {
+      throw const FormatException('Размер файла более 64 МБ');
     }
-    final data = await file.readAsBytes();
-    await updatePreview(data, newDocument: true);
+    const kind = EditorKind.word;
+    final copy = await prepareOfficeCopy(
+      kind, await file.readAsBytes(), pickedFilename(selected, kind),
+    );
+    if (!mounted) return;
+    await updatePreview(copy.bytes, newDocument: true);
+    if (!mounted) return;
     setState(() {
-      filename = importedFilename(selected, 'docx');
-      if (!filename.toLowerCase().endsWith('.docx')) {
-        filename = tr(context, 'Импортированный.docx');
-      }
+      filename = copy.name;
       changed = false;
     });
+    history.clear();
     widget.onDocumentChanged?.call();
     await rememberCurrent();
-    history.clear();
-    inform('Файл открыт локальным движком WordCraft');
+    if (copy.converted) inform(importNotice);
   });
 
   Future<void> appendParagraph() => guarded(() async {
@@ -707,16 +727,19 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
     }
     if (document == null) return;
     final bytes = document!;
-    final suggested =
-        '${filename.replaceFirst(RegExp(r'\.docx$', caseSensitive: false), '')}-Omnialldoc.docx';
-    // Android SAF requests a new output destination; original never overwritten.
+    final suggested = filename;
     final path = await widget.files.save(
       kind: EditorKind.word,
       bytes: bytes,
       name: suggested,
     );
     if (path == null) return;
-    setState(() => changed = false);
+    final savedName = await widget.draft?.savedAs(path, bytes, filename);
+    if (!mounted) return;
+    setState(() {
+      if (savedName != null) filename = savedName;
+      changed = false;
+    });
     await rememberCurrent();
     inform('DOCX сохранён в выбранное место');
   });
@@ -733,15 +756,20 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
         if (!mounted) return;
         if (request.hasDocument) {
           guarded(() async {
-            final bytes = await request.readDocument();
+            final copy = await prepareOfficeCopy(
+              EditorKind.word, await request.readDocument(), request.name ?? filename,
+            );
             if (!mounted) return;
-            await updatePreview(bytes, newDocument: true);
+            await updatePreview(copy.bytes, newDocument: true);
             if (!mounted) return;
             setState(() {
-              filename = request.name ?? filename;
+              filename = copy.name;
               changed = false;
             });
+            if(request.recovery==null)restorePosition();
             restoreDraft(request.recovery);
+            if (copy.converted) widget.draft?.live?.writable=false;
+            if (copy.converted) inform(importNotice);
             if (request.recovery == null) await rememberCurrent();
           });
         } else if (request.create) {
@@ -792,7 +820,7 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
       await widget.onRemember!(bytes, filename);
     } catch (_) {
       inform(
-        'Рабочая копия не добавлена в историю. Файл можно сохранить через «Сохранить копию».',
+        'Рабочая копия не добавлена в историю. Выберите «Сохранить как…» в меню файла.',
       );
     }
   }
@@ -1150,6 +1178,10 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
     if (position == null) return;
     setState(() {
       _anchorBlock = position;
+      _scrollOffset=0;
+      final previous=_restoredScroll;
+      _restoredScroll=null;
+      WidgetsBinding.instance.addPostFrameCallback((_)=>previous?.dispose());
       _scrollRevision++;
     });
   }
@@ -1158,7 +1190,16 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
     final colors = DocumentColors.of(context);
     return ColoredBox(
       color: DocumentColors.surroundOf(context),
-      child: CustomScrollView(
+      child: NotificationListener<ScrollNotification>(
+        onNotification:(event){
+          if(event.depth==0 && event.metrics.axis==Axis.vertical){
+            _scrollOffset=event.metrics.pixels;
+            queueDraft();
+          }
+          return false;
+        },
+        child: CustomScrollView(
+        controller:_restoredScroll,
         key: ValueKey(('word-document', _scrollRevision)),
         center: _documentCenter,
         slivers: [
@@ -1172,7 +1213,7 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
             ),
           ),
         ],
-      ),
+      )),
     );
   }
 
@@ -1399,12 +1440,12 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
                   EditorFileMenu(
                     commands: [
                       EditorCommand(
-                        'Открыть DOCX',
+                        EditorKind.word.openLabel,
                         Icons.folder_open_outlined,
                         enabled && !busy ? openDocument : null,
                       ),
                       EditorCommand(
-                        'Сохранить как DOCX',
+                        widget.draft?.live == null ? 'Сохранить как DOCX' : 'Сохранить как…',
                         Icons.save_outlined,
                         document != null && !busy ? saveAs : null,
                       ),
@@ -1434,7 +1475,7 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
                   child: EditorWelcome(
                     icon: Icons.description_outlined,
                     title: 'Документы',
-                    openLabel: 'Открыть DOCX',
+                    openLabel: EditorKind.word.openLabel,
                     createLabel: 'Новый DOCX',
                     onOpen: openDocument,
                     onCreate: createNew,

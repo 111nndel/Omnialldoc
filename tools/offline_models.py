@@ -7,6 +7,7 @@ import os
 import re
 import tempfile
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile
@@ -76,7 +77,9 @@ def matches(stream, size, digest):
 
 
 def fetch(path, item):
-    for attempt in range(3):
+    # A model host may be temporarily saturated. Retry only transient HTTP
+    # responses for longer, and still verify the exact size and hash each time.
+    for attempt in range(7):
         pending = None
         try:
             with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as output:
@@ -93,10 +96,19 @@ def fetch(path, item):
                     raise ValueError(f'Unexpected offline model file: {path.name}')
             os.replace(pending, path)
             return
-        except (OSError, ValueError):
-            if attempt == 2:
+        except (OSError, ValueError) as error:
+            is_http = isinstance(error, urllib.error.HTTPError)
+            if is_http and error.code not in {408, 429, 500, 502, 503, 504}:
                 raise
-            time.sleep(2 ** attempt)
+            if attempt >= (6 if is_http else 2):
+                raise
+            delay = 2 ** attempt
+            if is_http:
+                retry_after = (error.headers or {}).get('Retry-After', '')
+                if retry_after.isdecimal():
+                    delay = max(delay, min(60, int(retry_after)))
+            print(f'Retrying {path.name} in {delay}s after {error}', flush=True)
+            time.sleep(delay)
         finally:
             if pending is not None:
                 pending.unlink(missing_ok=True)

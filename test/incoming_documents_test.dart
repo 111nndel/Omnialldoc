@@ -62,7 +62,7 @@ void main() {
         'report.PDF',
       );
       expect(
-        () => AndroidIncomingDocuments.identify('notes.txt', 'text/plain'),
+        () => AndroidIncomingDocuments.identify('notes.exe', 'application/octet-stream'),
         throwsFormatException,
       );
       expect(
@@ -129,7 +129,7 @@ void main() {
     );
     addTearDown(() => directory.delete(recursive: true));
     final queue = <Map<String, String>>[];
-    for (final name in ['bad.txt', 'empty.pdf', 'good.pdf']) {
+    for (final name in ['bad.bin', 'empty.pdf', 'good.pdf']) {
       final file = File('${directory.path}/$name');
       await file.writeAsBytes(name == 'empty.pdf' ? [] : [1]);
       queue.add({'path': file.path, 'name': name});

@@ -10,6 +10,9 @@ import '../workspace/document_picker.dart';
 import '../l10n/app_strings.dart';
 import '../workspace/draft_store.dart';
 import 'theme_settings.dart';
+import 'open_files.dart';
+import '../platform/document_origin.dart';
+import '../workspace/live_document.dart';
 import 'workspace_settings.dart';
 import '../updates/app_updates.dart';
 
@@ -143,6 +146,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   int _editors = 0;
+  bool Function(Future<void> Function())? _switchActive;
   bool get opening => _editors > 0;
   late final incoming = widget.incoming ?? AndroidIncomingDocuments();
   @override
@@ -163,17 +167,14 @@ class _HomeScreenState extends State<HomeScreen> {
         (document) async {
           await ready;
           if (!mounted) return;
-          // Keep a current editor and its unsaved draft on the navigation stack.
-          unawaited(
-            open(
-              document.kind,
-              external: true,
-              launch: EditorLaunch(bytes: document.bytes, name: document.name),
-            ),
+          Future<void> incomingFile() => open(
+            document.kind,external:true,origin:document.source,writable:document.writable,
+            launch: EditorLaunch(bytes: document.bytes, name: document.name),
           );
+          if(_switchActive?.call(incomingFile)!=true) unawaited(incomingFile());
         },
         (_) => message(
-          'Не удалось открыть переданный файл. Поддерживаются DOCX, XLSX, PPTX и PDF до 64 МБ.',
+          'Не удалось открыть файл. Проверьте формат и размер (до 64 МБ).',
         ),
       );
     });
@@ -208,23 +209,21 @@ class _HomeScreenState extends State<HomeScreen> {
     ScaffoldMessenger.of(context).removeCurrentSnackBar();
   }
 
-  Future<void> _pushPage(Widget page) async {
-    _dismissHistoryNotice();
-    await Navigator.of(context)
-        .push(MaterialPageRoute<void>(builder: (_) => page));
-  }
-
   Future<void> open(
     EditorKind kind, {
     EditorLaunch? launch,
     WorkspaceFile? entry,
     DraftInfo? recovered,
     bool external = false,
+    String? origin,
+    bool writable = false,
   }) async {
     if (opening && !external) return;
     setState(() => _editors++);
     DraftSession? session;
     RecoveredDraft? saved;
+    Future<void> Function()? next;
+    bool closeTab = false;
     try {
       if (recovered != null) {
         saved = await recoveryStore.read(recovered.id);
@@ -241,38 +240,32 @@ class _HomeScreenState extends State<HomeScreen> {
         );
       }
       if (!mounted) return;
-      final documentSession = WorkspaceDocumentSession(
-        store,
-        kind,
-        id: saved?.info.workspaceId ?? entry?.id,
-      );
+      final earlier = entry ?? store.bySource(origin,kind) ?? store.find(saved?.info.workspaceId);
+      final canonical = launch?.name?.toLowerCase().endsWith('.${kind.extension}') ?? false;
+      final live = LiveDocument(store,kind,id:earlier?.id,
+        source:origin ?? entry?.source,
+        writable:writable && canonical && kind != EditorKind.djvu,
+        onDetached:()=>message('Исходник изменился или недоступен. Правки сохранены в приложении.'));
+      live.position=earlier?.position ?? const {};
       session = DraftSession(
-        recoveryStore,
-        kind,
-        recovered: saved,
-        workspaceId: documentSession.id,
-        onError: () => message(
-          'Не удалось записать локальный черновик. Сохраните копию через меню файла.',
-        ),
+        recoveryStore, kind, recovered:saved,workspaceId:live.id,
+        live:live,delay:const Duration(milliseconds:180),
+        onError:()=>message('Не удалось сохранить изменения. Сохраните копию через меню файла.'),
       );
-      // The first callback for a workspace launch reports a successful open.
-      // Later saves, and files picked inside the editor, carry document bytes.
-      var reopened = entry;
       void documentChanged() {
-        reopened = null;
-        documentSession.startDocument();
-        session?.workspaceId = null;
+        // Brand new documents have no external destination until Save As.
+        live.source=null;
+        live.writable=false;
+        live.id=null;
+        session?.workspaceId=null;
       }
-
-      Future<void> remember(Uint8List bytes, String name) async {
-        final opened = reopened;
-        reopened = null;
-        if (opened != null) {
-          await store.markOpened(opened);
-        } else {
-          await documentSession.remember(bytes, name);
-          session?.workspaceId = documentSession.id;
-        }
+      Future<void> remember(Uint8List bytes,String name) async {
+        if(live.ready)return;
+        // A provider can give a binary Office file a modern extension.
+        // Never send converted bytes back to the original container.
+        if (launch?.name != name) live.writable=false;
+        await live.start(bytes,name,existing:entry);
+        session?.workspaceId=live.id;
       }
 
       final screen = switch (kind) {
@@ -300,6 +293,16 @@ class _HomeScreenState extends State<HomeScreen> {
           draft: session,
           files: widget.files,
         ),
+        EditorKind.djvu => NativePdfScreen(
+          djvu: true,
+          draft: session,
+          storage: widget.storage,
+          launch: launch,
+          onRemember: remember,
+          onDocumentChanged: documentChanged,
+          files: widget.files,
+          saveData: widget.saveData,
+        ),
         EditorKind.pdf => NativePdfScreen(
           storage: widget.storage,
           renderer: widget.pdfRenderer,
@@ -311,7 +314,36 @@ class _HomeScreenState extends State<HomeScreen> {
           saveData: widget.saveData,
         ),
       };
-      await _pushPage(screen);
+      final current=session;
+      void leave({Future<void> Function()? then,bool close=false}) {
+        if (!mounted) return;
+        next=then;
+        closeTab=close;
+        Navigator.of(context).maybePop();
+      }
+      void replace(Future<void> Function() task)=>leave(then:task);
+      final route=MaterialPageRoute<void>(builder:(editorContext)=>EditorWorkspace(
+        store:store,draft:current,
+        pick:()=>pickFile(kind,replace:replace),
+        pickAny:()=>chooseKind(replace:replace),
+        create:()=>leave(then:()=>open(kind,launch:const EditorLaunch(create:true))),
+        closeFile:()=>leave(close:true),
+        switchFile:(file)=>leave(then:()=>open(file.kind,entry:store.find(file.id)??file)),
+        child:screen,
+      ));
+      _dismissHistoryNotice();
+      if (!mounted)return;
+      final previousSwitch=_switchActive;
+      _switchActive=(task){
+        if(!route.isCurrent || !live.ready)return false;
+        replace(task);
+        return true;
+      };
+      await Navigator.of(context).push(route);
+      _switchActive=previousSwitch;
+      await route.completed;
+      await current.close();
+      if(closeTab && live.id!=null)await store.setTab(live.id!,open:false);
     } catch (_) {
       message(
         'Не удалось открыть рабочую копию. Попробуйте открыть исходный файл с устройства.',
@@ -320,6 +352,7 @@ class _HomeScreenState extends State<HomeScreen> {
       await session?.close();
       if (mounted) setState(() => _editors--);
     }
+    if(mounted && next!=null)await next!();
   }
 
   List<Widget> recoveryWidgets() => [
@@ -395,7 +428,7 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  Future<void> chooseKind() async {
+  Future<void> chooseKind({void Function(Future<void> Function())? replace}) async {
     final kind = await showModalBottomSheet<EditorKind>(
       context: context,
       showDragHandle: true,
@@ -422,7 +455,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       minTileHeight: 68,
                       leading: FormatIcon(kind: k),
                       title: UiText(k.label),
-                      subtitle: UiText(k.format),
+                      subtitle: UiText(k.openFormats),
                       trailing: const Icon(Icons.chevron_right),
                       onTap: () => Navigator.pop(context, k),
                     ),
@@ -434,7 +467,31 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
     );
     if (kind == null || !mounted) return;
+    await pickFile(kind,replace:replace);
+  }
+
+  Future<void> pickFile(EditorKind kind,{void Function(Future<void> Function())? replace}) async {
+    Future<void> deliver(Future<void> Function() task)async{
+      if(replace!=null){replace(task);}else{await task();}
+    }
     try {
+      final service=widget.files;
+      if (Platform.isAndroid && service is MobileDocumentFiles) {
+        final uri=await service.pick(kind,keepUri:true);
+        if(uri==null||!mounted)return;
+        final item=await documentChannel.invokeMapMethod<String,dynamic>('openUri',{'uri':uri});
+        if(item==null)return;
+        final path=item['path'] as String;
+        late final Uint8List bytes;
+        try { bytes=await File(path).readAsBytes(); }
+        finally {await documentChannel.invokeMethod<void>('release',{'path':path});}
+        if(!mounted)return;
+        final raw=item['name'] as String;
+        final name=pickedFilename(raw,kind);
+        await deliver(()=>open(kind,origin:uri,writable:item['writable']==true && raw==name,
+            launch:EditorLaunch(bytes:bytes,name:name)));
+        return;
+      }
       final path = await pickDocument(kind, files: widget.files);
       if (path == null || !mounted) return;
       final file = File(path);
@@ -443,13 +500,15 @@ class _HomeScreenState extends State<HomeScreen> {
         return;
       }
       if (mounted) {
-        await open(
+        await deliver(()=>open(
           kind,
+          origin:service is DesktopDocumentFiles ? file.absolute.path : null,
+          writable:service is DesktopDocumentFiles,
           launch: EditorLaunch.file(
-            name: importedFilename(path, kind.extension),
+            name: pickedFilename(path, kind),
             read: file.readAsBytes,
           ),
-        );
+        ));
       }
     } catch (_) {
       message('Не удалось прочитать выбранный файл.');
@@ -722,6 +781,9 @@ class _HomeScreenState extends State<HomeScreen> {
                   ],
                 ),
           actions: [
+            if (!_selecting && store.files.any((f)=>f.open))
+              OpenFilesButton(store:store,enabled:!opening,onPick:chooseKind,
+                onOpen:(file)=>open(file.kind,entry:file)),
             if (_selecting) ...[
               IconButton(
                 tooltip: tr(context, 'Отмена выбора'),
@@ -872,7 +934,7 @@ class _HomeScreenState extends State<HomeScreen> {
             spacing: 12,
             runSpacing: 12,
             children: [
-              for (final kind in EditorKind.values)
+              for (final kind in editableKinds)
                 SizedBox(
                   width: width,
                   child: _EditorCard(

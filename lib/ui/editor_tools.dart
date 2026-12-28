@@ -1,3 +1,4 @@
+import 'open_files.dart';
 import '../l10n/app_strings.dart';
 
 import 'package:flutter/material.dart';
@@ -57,12 +58,14 @@ class EditorToolPanel extends StatefulWidget {
     required this.sections,
     required this.color,
     this.onExpandedChanged,
+    this.readOnly = false,
     this.undo,
     this.redo,
   });
   final List<EditorSection> sections;
   final Color color;
   final ValueChanged<bool>? onExpandedChanged;
+  final bool readOnly;
   final VoidCallback? undo, redo;
   @override
   State<EditorToolPanel> createState() => EditorToolPanelState();
@@ -359,7 +362,7 @@ class EditorToolPanelState extends State<EditorToolPanel> {
                             ),
                           ),
                         ),
-                        if (_path.isEmpty || !expanded) ...[
+                        if (!widget.readOnly && (_path.isEmpty || !expanded)) ...[
                           _button('Отменить', Icons.undo, widget.undo),
                           _button('Повторить', Icons.redo, widget.redo),
                         ],
@@ -409,12 +412,19 @@ class EditorFileMenu extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = DocumentColorScope.maybeOf(context);
-    return PopupMenuButton<int>(
+    final tabs=EditorWorkspace.of(context);
+    final menu=PopupMenuButton<int>(
       tooltip: tr(context, 'Меню файла'),
       icon: const Icon(Icons.more_horiz),
       onSelected: (i) async {
         if (i < commands.length) {
-          commands[i].onPressed?.call();
+          if (tabs!=null && commands[i].icon==Icons.folder_open_outlined) {
+            tabs.pick();
+          } else if (tabs!=null && commands[i].icon==Icons.note_add_outlined) {
+            tabs.create();
+          } else {
+            commands[i].onPressed?.call();
+          }
         } else if (colors != null) {
           await selectDarkDocuments(context, colors, !colors.value);
         }
@@ -445,6 +455,13 @@ class EditorFileMenu extends StatelessWidget {
         ],
       ],
     );
+    if(tabs==null)return menu;
+    return Row(mainAxisSize:MainAxisSize.min,children:[
+      OpenFilesButton(store:tabs.store,current:tabs.draft.live?.id,
+        onOpen:tabs.switchFile,onClose:tabs.closeFile,
+        enabled:commands.first.onPressed!=null,onPick:tabs.pickAny),
+      menu,
+    ]);
   }
 }
 

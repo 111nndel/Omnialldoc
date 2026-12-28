@@ -75,22 +75,26 @@ void main() {
           EditorKind.word => NativeDocumentKind.word,
           EditorKind.excel => NativeDocumentKind.grid,
           EditorKind.slides => NativeDocumentKind.deck,
-          EditorKind.pdf => NativeDocumentKind.pdf,
+          EditorKind.pdf || EditorKind.djvu => NativeDocumentKind.pdf,
         });
         final screen = switch (kind) {
           EditorKind.word => NativeWordScreen(backend: backend),
           EditorKind.excel => NativeGridScreen(backend: backend),
           EditorKind.slides => NativeDeckScreen(backend: backend),
           EditorKind.pdf => NativePdfScreen(backend: backend),
+          EditorKind.djvu => const NativePdfScreen(djvu: true),
         };
         await tester.pumpWidget(MaterialApp(home: screen));
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Открыть ${kind.format}'));
+        await tester.tap(find.text(kind.openLabel));
         await tester.pumpAndSettle();
         expect(requests, hasLength(2));
         for (final request in requests) {
-          expect(request['mimeTypesFilter'], [kind.mimeType]);
-          expect(request['fileExtensionsFilter'], [kind.extension]);
+          expect(request['mimeTypesFilter'], [
+            ...kind.openMimeTypes,
+            if (kind != EditorKind.pdf) 'application/octet-stream',
+          ]);
+          expect(request['fileExtensionsFilter'], kind.extensions);
           expect(request['copyFileToCacheDir'], isTrue);
           expect(request['mimeTypesFilter'], isNot(contains('*/*')));
         }
@@ -98,13 +102,14 @@ void main() {
       },
     );
   }
-  for (final kind in EditorKind.values) {
+  for (final kind in editableKinds) {
     testWidgets('${kind.name} exports through an injected file service', (tester) async {
       final files = RecordingDocumentFiles();
       final backend = FakeDocumentBackend(switch (kind) {
         EditorKind.word => NativeDocumentKind.word,
         EditorKind.excel => NativeDocumentKind.grid,
         EditorKind.slides => NativeDocumentKind.deck,
+        EditorKind.djvu => throw StateError("Read only"),
         EditorKind.pdf => NativeDocumentKind.pdf,
       });
       const launch = EditorLaunch(create: true);
@@ -112,6 +117,7 @@ void main() {
         EditorKind.word => NativeWordScreen(backend: backend, files: files, launch: launch),
         EditorKind.excel => NativeGridScreen(backend: backend, files: files, launch: launch),
         EditorKind.slides => NativeDeckScreen(backend: backend, files: files, launch: launch),
+        EditorKind.djvu => throw StateError("Read only"),
         EditorKind.pdf => NativePdfScreen(backend: backend, files: files, launch: launch, renderer: MemoryPdfRenderer()),
       };
       await setup(tester, const Size(393, 873), 1, screen);
@@ -121,6 +127,7 @@ void main() {
         EditorKind.word => 'Сохранить как DOCX',
         EditorKind.excel => 'Сохранить копию',
         EditorKind.slides => 'Сохранить копию PPTX',
+        EditorKind.djvu => throw StateError("Read only"),
         EditorKind.pdf => 'Сохранить PDF',
       };
       await tester.tap(find.text(saveLabel));

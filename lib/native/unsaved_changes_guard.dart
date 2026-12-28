@@ -1,3 +1,4 @@
+import '../ui/open_files.dart';
 import '../l10n/app_strings.dart';
 
 import 'package:flutter/material.dart';
@@ -43,6 +44,33 @@ class _UnsavedChangesGuardState extends State<UnsavedChangesGuard> {
         ),
       );
       return;
+    }
+    final tabs = EditorWorkspace.of(context);
+    if (tabs != null) {
+      _dialogOpen = true;
+      try {
+        final saved = await tabs.draft.beforeExit();
+        if (!mounted) return;
+        if (saved) {
+          setState(() => _allowExit = true);
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) Navigator.of(context).maybePop();
+          });
+          return;
+        }
+      } catch (_) {
+        if (!mounted) return;
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          const SnackBar(
+            content: UiText(
+              'Не удалось сохранить изменения. Сохраните копию через меню файла.',
+            ),
+          ),
+        );
+        return;
+      } finally {
+        _dialogOpen = false;
+      }
     }
     if (!widget.dirty) return;
     _dialogOpen = true;
@@ -97,7 +125,10 @@ class _UnsavedChangesGuardState extends State<UnsavedChangesGuard> {
     return PopScope<Object?>(
       canPop:
           _allowExit ||
-          (!widget.dirty && !widget.busy && !widget.interceptBack),
+          (EditorWorkspace.of(context)?.draft.live?.ready != true &&
+              !widget.dirty &&
+              !widget.busy &&
+              !widget.interceptBack),
       onPopInvokedWithResult: (didPop, _) => _onPop(didPop),
       child: widget.child,
     );

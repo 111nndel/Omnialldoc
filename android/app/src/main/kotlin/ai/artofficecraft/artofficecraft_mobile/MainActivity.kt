@@ -142,6 +142,13 @@ class MainActivity : FlutterActivity() {
         camera?.permissionResult(requestCode, grantResults)
     }
 
+    @Deprecated("Delegates the existing Android activity result contract")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (incomingDocuments?.created(requestCode, resultCode, data) != true) {
+            super.onActivityResult(requestCode, resultCode, data)
+        }
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)

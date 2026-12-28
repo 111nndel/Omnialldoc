@@ -5,6 +5,7 @@ import 'package:file_selector_platform_interface/file_selector_platform_interfac
 import 'package:flutter_file_dialog/flutter_file_dialog.dart';
 
 import '../workspace/editor_kind.dart';
+import 'document_origin.dart';
 
 /// Saves an export through the file picker installed for the current platform.
 typedef SaveDocumentData = Future<String?> Function({
@@ -29,20 +30,47 @@ final class MobileDocumentFiles implements DocumentFiles {
   const MobileDocumentFiles();
 
   @override
-  Future<String?> open(EditorKind kind) => FlutterFileDialog.pickFile(
-    params: OpenFileDialogParams(
-      fileExtensionsFilter: [kind.extension],
-      mimeTypesFilter: [kind.mimeType],
-      allowedUtiTypes: [kind.utiType],
-    ),
-  );
+  Future<String?> open(EditorKind kind) => pick(kind);
+
+  Future<String?> pick(EditorKind kind, {bool keepUri = false}) =>
+      FlutterFileDialog.pickFile(
+        params: OpenFileDialogParams(
+          copyFileToCacheDir: !keepUri,
+          fileExtensionsFilter: kind.extensions,
+          mimeTypesFilter: [
+            ...kind.openMimeTypes,
+            // SAF assigns this to uncommon extensions. The extension filter still applies.
+            if (kind != EditorKind.pdf) 'application/octet-stream',
+          ],
+          allowedUtiTypes: [kind.utiType],
+        ),
+      );
 
   @override
   Future<String?> save({
     required EditorKind kind,
     required Uint8List bytes,
     required String name,
-  }) => saveData(bytes: bytes, name: name, mimeType: kind.mimeType);
+  }) async {
+    if (!Platform.isAndroid ||
+        !name.toLowerCase().endsWith('.${kind.extension}')) {
+      return saveData(bytes: bytes, name: name, mimeType: kind.mimeType);
+    }
+    final uri = await documentChannel.invokeMethod<String>('createUri', {
+      'name': name,
+      'mime': kind.mimeType,
+    });
+    if (uri == null) return null;
+    final folder = await Directory.systemTemp.createTemp('export-');
+    try {
+      final file = await File('${folder.path}/copy')
+          .writeAsBytes(bytes, flush: true);
+      await writeDocument(uri, file, null);
+      return uri;
+    } finally {
+      await folder.delete(recursive: true);
+    }
+  }
 
   static Future<String?> saveData({
     required Uint8List bytes,
@@ -63,9 +91,7 @@ final class DesktopDocumentFiles implements DocumentFiles {
   @override
   Future<String?> open(EditorKind kind) async {
     final file = await FileSelectorPlatform.instance.openFile(
-      acceptedTypeGroups: [
-        XTypeGroup(extensions: [kind.extension]),
-      ],
+      acceptedTypeGroups: [XTypeGroup(extensions: kind.extensions)],
     );
     return file?.path;
   }

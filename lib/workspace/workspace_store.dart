@@ -15,17 +15,29 @@ class WorkspaceFile {
     required this.modified,
     this.favorite = false,
     this.recent = true,
+    this.open = false,
+    this.source,
+    this.digest,
+    this.position = const {},
   });
   final String id, name;
   final EditorKind kind;
   final DateTime modified;
   final bool favorite;
-  final bool recent;
+  final bool recent, open;
+  // A digest is present only for a writable, non-converted source.
+  final String? source, digest;
+  final Map<String, dynamic> position;
   WorkspaceFile copyWith({
     String? name,
     DateTime? modified,
     bool? favorite,
     bool? recent,
+    bool? open,
+    Map<String, dynamic>? position,
+    String? source,
+    String? digest,
+    bool relink = false,
   }) => WorkspaceFile(
     id: id,
     name: name ?? this.name,
@@ -33,6 +45,10 @@ class WorkspaceFile {
     modified: modified ?? this.modified,
     favorite: favorite ?? this.favorite,
     recent: recent ?? this.recent,
+    open: open ?? this.open,
+    source: relink ? source : this.source,
+    digest: relink ? digest : this.digest,
+    position: position ?? this.position,
   );
   Map<String, Object> toJson() => {
     'id': id,
@@ -41,6 +57,10 @@ class WorkspaceFile {
     'modified': modified.toIso8601String(),
     'favorite': favorite,
     'recent': recent,
+    if (open) 'open': true,
+    'source': ?source,
+    'digest': ?digest,
+    if (position.isNotEmpty) 'position': position,
   };
   factory WorkspaceFile.fromJson(Map<String, dynamic> json) {
     final id = json['id'] as String;
@@ -55,12 +75,15 @@ class WorkspaceFile {
       favorite: json['favorite'] == true,
       // Existing installations retain their recent list on the first upgrade.
       recent: json['recent'] != false,
+      open: json['open'] == true,
+      source: json['source'] as String?,
+      digest: json['digest'] as String?,
+      position: json['position'] as Map<String, dynamic>? ?? const {},
     );
   }
 }
 
-/// App-private copies of opened/exported documents and applied Grid edits.
-/// Unsaved native editing sessions keep their existing explicit Save As guard.
+/// Durable working copies. Inactive tabs retain no renderer or editor workers.
 class WorkspaceStore extends ChangeNotifier {
   WorkspaceStore({
     this._directory,
@@ -87,8 +110,11 @@ class WorkspaceStore extends ChangeNotifier {
         final raw = jsonDecode(await index.readAsString()) as List;
         // For a large index a single directory listing avoids a stat per copy.
         final existing = raw.length >= 32
-            ? await root.list().where((file) => file is File)
-                .map((file) => file.uri.pathSegments.last).toSet()
+            ? await root
+                  .list()
+                  .where((file) => file is File)
+                  .map((file) => file.uri.pathSegments.last)
+                  .toSet()
             : null;
         final next = <WorkspaceFile>[];
         for (final item in raw) {
@@ -96,7 +122,8 @@ class WorkspaceStore extends ChangeNotifier {
             Map<String, dynamic>.from(item as Map),
           );
           final name = '${entry.id}.${entry.kind.extension}';
-          if (existing?.contains(name) ?? await File('${root.path}/$name').exists()) {
+          if (existing?.contains(name) ??
+              await File('${root.path}/$name').exists()) {
             next.add(entry);
           }
         }
@@ -146,6 +173,11 @@ class WorkspaceStore extends ChangeNotifier {
     Uint8List bytes,
     String name, {
     String? id,
+    bool? open,
+    String? source,
+    String? digest,
+    Map<String, dynamic>? position,
+    bool replaceSource = false,
   }) => _serialize(() async {
     _requireWritable();
     final root = await _root();
@@ -162,6 +194,10 @@ class WorkspaceStore extends ChangeNotifier {
       kind: kind,
       modified: DateTime.now(),
       favorite: old?.favorite ?? false,
+      open: open ?? old?.open ?? false,
+      source: replaceSource ? source : old?.source ?? source,
+      digest: replaceSource ? digest : old?.digest ?? digest,
+      position: position ?? old?.position ?? const {},
     );
     final file = File('${root.path}/${entry.id}.${kind.extension}');
     final tmp = File('${file.path}.tmp');
@@ -171,19 +207,66 @@ class WorkspaceStore extends ChangeNotifier {
     return entry;
   });
 
+  WorkspaceFile? find(String? id) =>
+      _files.where((f) => f.id == id).firstOrNull;
+  WorkspaceFile? bySource(String? source, EditorKind kind) => source == null
+      ? null
+      : _files.where((f) => f.kind == kind && f.source == source).firstOrNull;
+
+  Future<File> copyOf(WorkspaceFile entry) async =>
+      File('${(await _root()).path}/${entry.id}.${entry.kind.extension}');
+
+  Future<void> link(String id, String? source, String? digest) =>
+      _serialize(() async {
+        _requireWritable();
+        final index = _files.indexWhere((f) => f.id == id);
+        if (index < 0) return;
+        final next = [..._files]
+          ..[index] = _files[index].copyWith(
+            source: source,
+            digest: digest,
+            relink: true,
+          );
+        await _writeIndex(await _root(), next);
+        _files = List.unmodifiable(next);
+      });
+
+  Future<void> setTab(
+    String id, {
+    bool? open,
+    Map<String, dynamic>? position,
+  }) => _serialize(() async {
+    _requireWritable();
+    final index = _files.indexWhere((f) => f.id == id);
+    if (index < 0) return;
+    final current = _files[index];
+    if ((open == null || open == current.open) &&
+        (position == null || mapEquals(position, current.position))) {
+      return;
+    }
+    final next = [..._files]
+      ..[index] = current.copyWith(open: open, position: position);
+    await _writeIndex(await _root(), next);
+    _files = List.unmodifiable(next);
+    if (open != null && open != current.open) notifyListeners();
+  });
+
   /// The editor has validated a copy read from this workspace. Update its
   /// position in Recents without rewriting the document.
-  Future<void> markOpened(WorkspaceFile file) => _serialize(() async {
-    _requireWritable();
-    final current = _files
-        .where((entry) => entry.id == file.id && entry.kind == file.kind)
-        .firstOrNull;
-    if (current == null) throw StateError('Workspace copy has no index entry');
-    await _saveRecent(
-      await _root(),
-      current.copyWith(modified: DateTime.now(), recent: true),
-    );
-  });
+  Future<void> markOpened(WorkspaceFile file, {bool? open}) =>
+      _serialize(() async {
+        _requireWritable();
+        final current = _files
+            .where((entry) => entry.id == file.id && entry.kind == file.kind)
+            .firstOrNull;
+        if (current == null) {
+          throw StateError('Workspace copy has no index entry');
+        }
+        await _saveRecent(
+          await _root(),
+          current.copyWith(modified: DateTime.now(), recent: true, open: open),
+        );
+      });
 
   Future<void> _saveRecent(Directory root, WorkspaceFile entry) async {
     final next = [..._files.where((f) => f.id != entry.id), entry]

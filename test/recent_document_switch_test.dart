@@ -21,7 +21,7 @@ import 'draft_test_io.dart';
 import 'loaded_editors_test.dart' show FakeDocumentBackend;
 
 void main() {
-  for (final kind in EditorKind.values) {
+  for (final kind in editableKinds) {
     testWidgets(
       '${kind.name}: successful file replacement creates a distinct recent record',
       (tester) async {
@@ -36,6 +36,7 @@ void main() {
           EditorKind.word => NativeDocumentKind.word,
           EditorKind.excel => NativeDocumentKind.grid,
           EditorKind.slides => NativeDocumentKind.deck,
+          EditorKind.djvu => throw StateError('Read only'),
           EditorKind.pdf => NativeDocumentKind.pdf,
         };
         final backend = FakeDocumentBackend(nativeKind);
@@ -88,6 +89,7 @@ void main() {
             onDocumentChanged: changed,
             onRemember: remember,
           ),
+          EditorKind.djvu => throw StateError('Read only'),
           EditorKind.pdf => NativePdfScreen(
             backend: backend,
             renderer: MemoryPdfRenderer(),

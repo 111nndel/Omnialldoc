@@ -7,7 +7,9 @@ from urllib.error import HTTPError, URLError
 ROOT=Path(__file__).resolve().parents[1]
 LOCK=ROOT/'upstream'/'engines.lock.json'
 STAGED=ROOT/'upstream'/'staged'
-ENGINES=('wordcraft','gridcraft','deckcraft','pdfcraft')
+DJVU='djvu-rs'
+DJVU_REPO='https://github.com/matyushkin/djvu-rs.git'
+ENGINES=('wordcraft','gridcraft','deckcraft','pdfcraft',DJVU)
 
 def version(tag):
     m=re.fullmatch(r'v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)',tag)
@@ -18,8 +20,12 @@ def config():
     x=json.loads(LOCK.read_text(encoding='utf-8'))
     if x.get('schema_version')!=1 or set(x['engines'])!=set(ENGINES):raise ValueError('Invalid lock file')
     for name,item in x['engines'].items():
-        if item['repo']!=f'https://github.com/storytold/{name}.git':raise ValueError('Untrusted repository')
-        version(item['tag'])
+        if name == DJVU:
+            if item['repo'] != DJVU_REPO or item['tag'] != 'main':
+                raise ValueError('Untrusted DjVu source')
+        else:
+            if item['repo']!=f'https://github.com/storytold/{name}.git':raise ValueError('Untrusted repository')
+            version(item['tag'])
         if not re.fullmatch('[a-f0-9]{40}',item['commit']):raise ValueError('Invalid SHA-1')
     return x
 
@@ -29,7 +35,7 @@ def git(*args,cwd=None,timeout=240):
                      cwd=cwd,timeout=timeout,env={**os.environ,'GIT_TERMINAL_PROMPT':'0'})
     if p.returncode:
         message = 'git failed: ' + p.stderr[-600:]
-        if args[0] in ('ls-remote', 'clone') and re.search(
+        if args[0] in ('ls-remote', 'clone', 'fetch') and re.search(
             r'empty reply from server|connection (?:reset|timed out)|early EOF|'
             r'could not resolve host|returned error: (?:429|502|503|504)\b', p.stderr, re.I
         ):
@@ -43,6 +49,11 @@ def clean_source(folder):
                    ":(exclude)ARTOFFICECRAFT_SOURCE_ATTESTATION.json",cwd=folder)
 
 def remote_commit(repo,tag):
+    if repo == DJVU_REPO:
+        if tag != 'main': raise ValueError('Expected DjVu main')
+        sha = git('ls-remote','--heads',repo,'refs/heads/main').split()[0]
+        if not re.fullmatch('[a-f0-9]{40}',sha): raise ValueError('Invalid DjVu commit')
+        return sha
     version(tag)
     out=git('ls-remote','--tags',repo,f'refs/tags/{tag}',f'refs/tags/{tag}^{{}}')
     items=dict((ln.split()[1],ln.split()[0]) for ln in out.splitlines() if len(ln.split())==2)
@@ -51,6 +62,7 @@ def remote_commit(repo,tag):
     return sha
 
 def latest(name):
+    if name == DJVU: return 'main'
     j = _metadata(f'https://api.github.com/repos/storytold/{name}/releases/latest')
     tag=j['tag_name'];version(tag)
     if j.get('prerelease') or j.get('draft'):raise RuntimeError('Unstable release')
@@ -147,6 +159,12 @@ def check(engine, models=False):
     for name in ENGINES if engine=='all' else (engine,):
         item=cfg['engines'][name]
         try:
+            if name == DJVU:
+                head = remote_commit(item['repo'], item['tag'])
+                state = 'CURRENT' if head == item['commit'] else 'REVIEW'
+                result[name] = {'pinned':item['commit'], 'published':head, 'state':state}
+                print(f"{name}: {item['commit'][:12]} -> {head[:12]} ({state})")
+                continue
             head=latest(name)
             if remote_commit(item['repo'],item['tag'])!=item['commit']:
                 raise RuntimeError('Pinned GitHub tag SHA changed; refusing update')
@@ -185,6 +203,9 @@ def check(engine, models=False):
 
 def cargo_valid(folder,tag):
     item=tomllib.loads((folder/'Cargo.toml').read_text(encoding='utf-8-sig'))
+    if tag == 'main':
+        if item['package']['name'] != DJVU: raise RuntimeError('Unexpected DjVu package')
+        return
     if item['workspace']['package']['version']!=tag[1:]:raise RuntimeError('Cargo version does not match tag')
 
 def stage_one(name, tag):
@@ -200,8 +221,11 @@ def stage_one(name, tag):
             time.sleep(delay)
 
 def _stage_once(name, tag):
-    cfg=config()['engines'][name];sha=remote_commit(cfg['repo'],tag)
-    if tag==cfg['tag'] and sha!=cfg['commit']:raise RuntimeError('Pinned tag moved on GitHub')
+    cfg=config()['engines'][name]
+    if name == DJVU and tag not in ('main', 'latest'): raise ValueError('Expected DjVu main')
+    sha=cfg['commit'] if name == DJVU and tag == 'main' else remote_commit(cfg['repo'], 'main' if name == DJVU else tag)
+    if name == DJVU: tag='main'
+    if name != DJVU and tag==cfg['tag'] and sha!=cfg['commit']:raise RuntimeError('Pinned tag moved on GitHub')
     dest=STAGED/name/f'{tag}-{sha[:12]}'
     if dest.exists():
         if git('rev-parse','HEAD',cwd=dest)!=sha or not clean_source(dest):raise RuntimeError('Staged directory is modified')
@@ -209,8 +233,13 @@ def _stage_once(name, tag):
     dest.parent.mkdir(parents=True,exist_ok=True)
     tmp=Path(tempfile.mkdtemp(prefix='.new-',dir=dest.parent))
     try:
-        git('clone','--quiet','--depth','1','--single-branch','--branch',tag,
-            cfg['repo'],str(tmp),timeout=900)
+        if name == DJVU:
+            git('init','--quiet',cwd=tmp)
+            git('fetch','--quiet','--depth','1',cfg['repo'],sha,cwd=tmp,timeout=900)
+            git('checkout','--quiet','--detach',sha,cwd=tmp)
+        else:
+            git('clone','--quiet','--depth','1','--single-branch','--branch',tag,
+                cfg['repo'],str(tmp),timeout=900)
         if git('rev-parse','HEAD',cwd=tmp)!=sha:raise RuntimeError('Remote tag changed during download')
         cargo_valid(tmp,tag)
         (tmp/'ARTOFFICECRAFT_SOURCE_ATTESTATION.json').write_text(json.dumps(
@@ -255,7 +284,7 @@ def main():
             if args.tag and args.engine=='all':raise ValueError('Specify only one engine with --tag')
             failed=False
             for name in ENGINES if args.engine=='all' else (args.engine,):
-                try:stage_one(name,args.tag or (latest(name) if args.latest else config()['engines'][name]['tag']))
+                try:stage_one(name,args.tag or (('latest' if name == DJVU else latest(name)) if args.latest else config()['engines'][name]['tag']))
                 except Exception as e: print(f'{name}: ERROR {e}',file=sys.stderr);failed=True
             return 1 if failed else 0
         else:pin(args.engine,args.tag,args.ack_review)

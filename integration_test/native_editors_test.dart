@@ -22,6 +22,8 @@ import 'package:artofficecraft_mobile/native/native_grid_screen.dart';
 import 'package:artofficecraft_mobile/native/native_deck_screen.dart';
 import 'package:artofficecraft_mobile/native/native_pdf_screen.dart';
 import 'package:artofficecraft_mobile/native/native_build_info.dart';
+import 'package:artofficecraft_mobile/native/native_pdf_page_renderer.dart';
+import 'package:artofficecraft_mobile/native/office_import.dart';
 import 'package:artofficecraft_mobile/ui/office_theme.dart';
 import 'package:artofficecraft_mobile/ui/theme_settings.dart';
 import 'package:artofficecraft_mobile/workspace/editor_launch.dart';
@@ -29,6 +31,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
+
+import 'document_dialogs.dart';
 
 void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -152,16 +156,9 @@ void main() {
         'aoc-inline-save-',
       );
       final savedFile = File('${saveDirectory.path}/edited.docx');
-      const files = MethodChannel('flutter_file_dialog');
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(files, (call) async {
-            expect(call.method, 'saveFile');
-            await savedFile.writeAsBytes(
-              (call.arguments as Map)['data'] as Uint8List,
-              flush: true,
-            );
-            return savedFile.path;
-          });
+      captureExports((data) async {
+        await savedFile.writeAsBytes(data, flush: true);
+      });
       try {
         await tester.tap(find.byTooltip('Свернуть инструменты'));
         await tester.pumpAndSettle();
@@ -175,8 +172,7 @@ void main() {
         expect(saved['paragraphs'], contains(finalText));
         expect((saved['blocks'] as List).first['runs'][0]['italic'], isTrue);
       } finally {
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-            .setMockMethodCallHandler(files, null);
+        captureExports(null);
         await saveDirectory.delete(recursive: true);
       }
       expect(find.text(finalText), findsWidgets);
@@ -272,11 +268,7 @@ void main() {
       );
       await tester.pump();
       Uint8List? gridExport;
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(files, (call) async {
-            gridExport = (call.arguments as Map)['data'] as Uint8List;
-            return '/test/saved.xlsx';
-          });
+      captureExports((data) { gridExport = data; });
       try {
         await tester.tap(find.byTooltip('Меню файла'));
         await tester.pumpAndSettle();
@@ -289,8 +281,7 @@ void main() {
         expect(c['style']['bold'], isTrue);
         expect(c['style']['numFmt'], '0.00%');
       } finally {
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-            .setMockMethodCallHandler(files, null);
+        captureExports(null);
       }
       await tester.tap(find.byTooltip('Отменить'));
       await tester.pumpAndSettle();
@@ -374,12 +365,24 @@ void main() {
         'gridcraft': 'gridcraft-xlsx',
         'deckcraft': 'deckcraft-pptx',
         'pdfcraft': 'pdfcraft-cos',
+        'djvu-rs': 'djvu-rs',
       };
       final engines = info['engines'] as Map;
       expect(engines.keys.toSet(), crates.keys.toSet());
       for (final entry in crates.entries) {
         expect(versions[entry.value], isNotNull);
-        expect(engines[entry.key]['tag'], 'v${versions[entry.value]}');
+        final engine = engines[entry.key] as Map;
+        expect(engine['commit'], matches(RegExp(r'^[0-9a-f]{40}$')));
+        if (entry.key == 'djvu-rs') {
+          // The DjVu crate keeps its release-candidate version between tags.
+          // CI passes the independent commit from the checkout's lock file.
+          expect(engine['tag'], 'main');
+          expect(engine['repo'], 'https://github.com/matyushkin/djvu-rs.git');
+          const pinned = String.fromEnvironment('DJVU_PIN');
+          if (pinned.isNotEmpty) expect(engine['commit'], pinned);
+        } else {
+          expect(engine['tag'], 'v${versions[entry.value]}');
+        }
       }
 
       // Exercise actual Android filesystem persistence, then parse fresh bytes.
@@ -420,10 +423,45 @@ void main() {
     },
   );
 
+  testWidgets('Android native import workers and DjVu page sessions', (tester) async {
+    for (final (kind, name, text, engine) in [
+      (EditorKind.word, 'Report.doc', r'{\rtf1 Probe}', NativeDocumentKind.word),
+      (EditorKind.excel, 'Data.csv', 'Probe,2', NativeDocumentKind.grid),
+      (EditorKind.slides, 'Slides.md', '# Probe', NativeDocumentKind.deck),
+    ]) {
+      final copy = await prepareOfficeCopy(kind, utf8.encode(text), name);
+      expect(copy.name, endsWith('.${kind.extension}'));
+      final backend = NativeDocumentBackend.tryOpen(engine)!;
+      try {
+        expect(jsonEncode(await backend.inspect(copy.bytes)), contains('Probe'));
+      } finally {
+        await closeDocumentBackend(backend);
+      }
+    }
+    // Generated with djvu-rs, two 32x24 pages with a black bar at y=4 and y=12.
+    final book = base64Decode(
+        'QVQmVEZPUk0AAACSREpWTURJUk0AAAAmgQACAAAAPgAAAG7//8iJKoJGiR7qzgE8LbuAzkny'
+        '41yENwyy/OlGT1JNAAAAKERKVlVJTkZPAAAACgAgABgYACwBFgBTamJ6AAAACoPptUXlOfmZ'
+        'CLxGT1JNAAAAKERKVlVJTkZPAAAACgAgABgYACwBFgBTamJ6AAAACoPptUXlOfmZB+0=',
+    );
+    final reader = NativePdfPageRenderer(djvu: true);
+    final opened = await reader.openInspected(book);
+    try {
+      expect(opened.summary!['pages'], hasLength(2));
+      final first = await reader.render(opened.session, 0, width: 128);
+      final second = await reader.render(opened.session, 1, width: 128);
+      expect(first.take(4), [137, 80, 78, 71]);
+      expect(second.take(4), [137, 80, 78, 71]);
+      expect(second, isNot(orderedEquals(first)));
+    } finally {
+      await reader.close(opened.session);
+    }
+  });
+
   testWidgets(
     'Actual Android: raw editor journals survive fresh stores and editor instances',
     (tester) async {
-      for (final kind in EditorKind.values) {
+      for (final kind in editableKinds) {
         final root = await Directory.systemTemp.createTemp(
           'aoc-native-recovery-',
         );
@@ -431,6 +469,7 @@ void main() {
           EditorKind.word => NativeDocumentKind.word,
           EditorKind.excel => NativeDocumentKind.grid,
           EditorKind.slides => NativeDocumentKind.deck,
+          EditorKind.djvu => throw StateError('Read only'),
           EditorKind.pdf => NativeDocumentKind.pdf,
         };
         final backend = NativeDocumentBackend.tryOpen(nativeKind)!;
@@ -457,6 +496,7 @@ void main() {
                 launch: launch,
                 draft: draft,
               ),
+              EditorKind.djvu => throw StateError('Read only'),
               EditorKind.pdf => NativePdfScreen(
                 backend: backend,
                 launch: launch,
@@ -683,7 +723,7 @@ void main() {
     },
   );
   testWidgets(
-    'Actual Android: owned workers validate edits, reuse input and close for all four engines',
+    'Actual Android: owned workers validate edits, reuse input and close for all four editable formats',
     (tester) async {
       for (final kind in NativeDocumentKind.values) {
         final backend = NativeDocumentBackend(kind);
@@ -911,12 +951,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.widget<TextField>(formula).controller!.text, '=A1*4');
       Uint8List? exported;
-      const files = MethodChannel('flutter_file_dialog');
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(files, (call) async {
-            exported = (call.arguments as Map)['data'] as Uint8List;
-            return '/test/distant.xlsx';
-          });
+      captureExports((data) { exported = data; });
       try {
         await tester.tap(find.byTooltip('Меню файла'));
         await tester.pumpAndSettle();
@@ -934,8 +969,7 @@ void main() {
           '42',
         );
       } finally {
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-            .setMockMethodCallHandler(files, null);
+        captureExports(null);
       }
       expect(backend.workerStarts, 1);
       expect(tester.takeException(), isNull);
@@ -1037,12 +1071,7 @@ void main() {
         closeTo(oldHeight - 20, 1),
       );
       Uint8List? exported;
-      const files = MethodChannel('flutter_file_dialog');
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(files, (call) async {
-            exported = (call.arguments as Map)['data'] as Uint8List;
-            return '/test/imported-layout.xlsx';
-          });
+      captureExports((data) { exported = data; });
       try {
         await tester.tap(find.byTooltip('Меню файла'));
         await tester.pumpAndSettle();
@@ -1074,8 +1103,7 @@ void main() {
           'Imported merged title',
         );
       } finally {
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-            .setMockMethodCallHandler(files, null);
+        captureExports(null);
       }
       await capture(tester, 'imported-grid-resized');
       expect(tester.takeException(), isNull);
@@ -1158,13 +1186,8 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Свернуть инструменты'));
       await tester.pumpAndSettle();
-      const files = MethodChannel('flutter_file_dialog');
       Uint8List? exported;
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(files, (call) async {
-            exported = (call.arguments as Map)['data'] as Uint8List;
-            return '/test/Formulas.xlsx';
-          });
+      captureExports((data) { exported = data; });
       try {
         await tester.tap(find.byTooltip('Меню файла'));
         await tester.pumpAndSettle();
@@ -1187,8 +1210,7 @@ void main() {
           '',
         );
       } finally {
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-            .setMockMethodCallHandler(files, null);
+        captureExports(null);
       }
       await binding.convertFlutterSurfaceToImage();
       await tester.pumpAndSettle();
@@ -1273,13 +1295,8 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Применить'));
       await tester.pumpAndSettle();
-      const files = MethodChannel('flutter_file_dialog');
       Uint8List? exported;
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(files, (call) async {
-            exported = (call.arguments as Map)['data'] as Uint8List;
-            return '/test/Overview.xlsx';
-          });
+      captureExports((data) { exported = data; });
       try {
         await tester.tap(find.byTooltip('Меню файла'));
         await tester.pumpAndSettle();
@@ -1308,8 +1325,7 @@ void main() {
           'Imported merged title',
         );
       } finally {
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-            .setMockMethodCallHandler(files, null);
+        captureExports(null);
       }
       await binding.convertFlutterSurfaceToImage();
       await tester.pumpAndSettle();

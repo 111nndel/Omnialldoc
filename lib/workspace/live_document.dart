@@ -1,0 +1,149 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+
+import '../platform/document_origin.dart';
+import 'editor_kind.dart';
+import 'workspace_store.dart';
+
+/// One active editor. Closed renderers can be reopened from these working
+/// copies, even when the file provider is no longer mounted.
+class LiveDocument {
+  LiveDocument(
+    this.store,
+    this.kind, {
+    this.id,
+    this.source,
+    this.writable = false,
+    this.onDetached,
+  });
+  final WorkspaceStore store;
+  final EditorKind kind;
+  final VoidCallback? onDetached;
+  String? id, source;
+  bool writable;
+  String? _expected;
+  bool ready = false, failed = false, detached = false;
+  Map<String, dynamic> position = const {};
+  Uint8List? _lastBytes;
+  Map<String, dynamic>? _lastEdit;
+  Timer? _timer;
+  bool get local => _expected == null;
+  bool get canWrite => source != null && writable && kind != EditorKind.djvu;
+
+  Future<void> start(
+    Uint8List bytes,
+    String name, {
+    WorkspaceFile? existing,
+  }) async {
+    if (existing != null) {
+      id = existing.id;
+      source = existing.source;
+      _expected = existing.digest;
+      writable = _expected != null;
+      position = existing.position;
+      await store.markOpened(existing, open: true);
+    } else {
+      _expected = canWrite ? await byteDigest(bytes) : null;
+      final file = await store.remember(
+        kind,
+        bytes,
+        name,
+        id: id,
+        open: true,
+        source: source,
+        digest: _expected,
+        replaceSource: true,
+        position: position,
+      );
+      id = file.id;
+    }
+    _lastBytes = bytes;
+    ready = true;
+  }
+
+  void move(Map<String, dynamic> value) {
+    if (!ready || mapEquals(position, value)) return;
+    position = value;
+    _timer?.cancel();
+    _timer = Timer(const Duration(milliseconds: 220), () {
+      unawaited(flushPosition().catchError((Object _) {}));
+    });
+  }
+
+  Future<void> flushPosition() async {
+    _timer?.cancel();
+    if (id != null && ready) await store.setTab(id!, position: position);
+  }
+
+  bool changed(Uint8List bytes, Map<String, dynamic>? pending, bool dirty) {
+    if (!ready && !dirty) return false;
+    if (identical(_lastBytes, bytes) && mapEquals(_lastEdit, pending)) {
+      return false;
+    }
+    // Loading, scrolling, focus and selection must never rewrite an original.
+    final save = dirty || _lastEdit != null;
+    _lastBytes = bytes;
+    _lastEdit = pending;
+    return save;
+  }
+
+  Future<void> save(Uint8List bytes, String name) async {
+    final path = source;
+    final expected = _expected;
+    final current = await store.remember(
+      kind,
+      bytes,
+      name,
+      id: id,
+      open: true,
+      source: expected == null ? null : path,
+      digest: expected,
+      replaceSource: true,
+      position: position,
+    );
+    id = current.id;
+    ready = true;
+    if (path == null || expected == null) return;
+    try {
+      final next = await byteDigest(bytes);
+      if (next == expected) return;
+      await writeDocument(path, await store.copyOf(current), expected);
+      _expected = next;
+      await store.link(current.id, path, next);
+    } catch (_) {
+      // Detach after a conflict. The saved local copy stays independently
+      // addressable and future edits cannot overwrite the other version.
+      _expected = null;
+      detached = true;
+      source = null;
+      await store.link(current.id, null, null);
+      onDetached?.call();
+    }
+  }
+
+  Future<void> savedAs(String path, Uint8List bytes, String name) async {
+    if (path.isEmpty) return;
+    final digest = await byteDigest(bytes);
+    final file = await store.remember(
+      kind,
+      bytes,
+      name,
+      id: id,
+      open: true,
+      source: path,
+      digest: digest,
+      replaceSource: true,
+      position: position,
+    );
+    id = file.id;
+    source = path;
+    writable = true;
+    ready = true;
+    detached = false;
+    failed = false;
+    _expected = digest;
+    _lastBytes = bytes;
+    _lastEdit = null;
+  }
+}

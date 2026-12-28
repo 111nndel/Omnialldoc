@@ -370,11 +370,15 @@ class ContinuousPages extends StatefulWidget {
     required this.sizes,
     required this.page,
     required this.onPageChanged,
+    this.onLocation,
+    this.initialFraction = 0,
     required this.pageBuilder,
     this.enabled = true,
     this.reveal,
   });
 
+  final void Function(int page,double fraction)? onLocation;
+  final double initialFraction;
   final List<Size> sizes;
   final int page;
   final ValueChanged<int> onPageChanged;
@@ -395,6 +399,7 @@ class ContinuousPagesState extends State<ContinuousPages> {
   bool _jumpQueued = false;
   bool _noticeQueued = false;
   int? _reportedPage;
+  bool _firstJump=true;
   static const _margin = 8.0;
   static const _gap = 12.0;
   double get _documentHeight => math.max(
@@ -425,16 +430,20 @@ class ContinuousPagesState extends State<ContinuousPages> {
       _jumpQueued = false;
       if (!mounted) return;
       final reveal = widget.reveal;
-      fitWidth(fraction: reveal?.page == widget.page ? reveal!.fraction : 0);
+      final fraction=_firstJump ? widget.initialFraction : 0.0;
+      _firstJump=false;
+      fitWidth(fraction: reveal?.page == widget.page ? reveal!.fraction : 0,
+        topFraction:fraction);
     });
   }
 
-  void fitWidth({double fraction = 0}) {
+  void fitWidth({double fraction = 0,double topFraction=0}) {
     if (_tops.isEmpty) return;
     final page = widget.page.clamp(0, _tops.length - 1);
     _reportedPage = page;
     final top = _tops[page] - _margin;
-    final offset = (fraction * _heights[page] - _viewport.height / 4).clamp(
+    final offset = (fraction>0 ? fraction * _heights[page] - _viewport.height / 4 :
+        topFraction * _heights[page]).clamp(
       0.0,
       math.max(0.0, _documentHeight - _viewport.height - top),
     );
@@ -465,6 +474,8 @@ class ContinuousPagesState extends State<ContinuousPages> {
       _noticeQueued = false;
       if (!mounted || !widget.enabled || _jumpQueued) return;
       final page = _pageAt(transform.toScene(const Offset(0, _margin + 1)).dy);
+      final top=transform.toScene(const Offset(0,_margin)).dy;
+      widget.onLocation?.call(page,((top-_tops[page])/_heights[page]).clamp(0.0,1.0));
       if (page == widget.page) return;
       _reportedPage = page;
       widget.onPageChanged(page);
