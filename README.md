@@ -13,6 +13,14 @@ The interface supports English and Russian.
 | PDF | Search, annotate, export a page to PNG, rotate, delete or extract selected pages and add searchable text to scans. |
 | DjVu | Read single-page and bundled DJVU/DJV files, zoom into scans, search embedded text and export PNG or text with offline OCR fallback. |
 
+## Autosave and open files
+
+Edits to writable DOCX, XLSX, PPTX and PDF files are written back to the file you opened. Short typing bursts are combined for 180 ms. Leaving the editor waits for pending changes. Save As keeps the suggested filename and directs subsequent edits to the chosen destination. A new document is kept in the app until you select a destination.
+
+If the provider only allows reading, the source changed elsewhere, or the document needs conversion, the app keeps a local working copy. On Android the system picker grants access to the selected document. A provider may revoke it later. Check the save status in the title bar. Keep an independent backup of important files, especially digitally signed PDFs.
+
+Use **Open files** to switch tabs or close a tab without deleting its copy. Inactive documents keep their place on disk and release the editor and its native renderer. Reopen a tab after restarting to resume reading, editing a sheet or reviewing slides.
+
 ## Opening other formats
 
 Choose a document type under **Open a file**. The app creates an editable working copy in the format shown below. The source stays untouched. Layout, macros, embedded objects and formulas may change or be lost.

@@ -8,7 +8,15 @@ import 'package:flutter/services.dart';
 import '../workspace/editor_kind.dart';
 
 class IncomingDocument {
-  const IncomingDocument(this.kind, this.name, this.bytes);
+  const IncomingDocument(
+    this.kind,
+    this.name,
+    this.bytes, {
+    this.source,
+    this.writable = false,
+  });
+  final String? source;
+  final bool writable;
   final EditorKind kind;
   final String name;
   final Uint8List bytes;
@@ -133,7 +141,17 @@ class AndroidIncomingDocuments implements IncomingDocuments {
               final editor = name.toLowerCase().endsWith('.json')
                   ? await identifyJson(bytes)
                   : kind;
-              if (!_closed) await _receive(IncomingDocument(editor, name, bytes));
+              if (!_closed) {
+                await _receive(
+                  IncomingDocument(
+                    editor,
+                    name,
+                    bytes,
+                    source: item['uri'] as String?,
+                    writable: item['writable'] == true,
+                  ),
+                );
+              }
             } finally {
               await channel.invokeMethod<void>('release', {'path': path});
             }

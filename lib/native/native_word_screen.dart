@@ -70,8 +70,15 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
       draftQueued = false;
       final bytes = document;
       if (!mounted || restoringDraft || bytes == null) return;
+      widget.draft!.live?.move({
+        'anchor':_anchorBlock,'offset':_scrollOffset,
+        'block':activeBlock ?? selectedBlock,'cursor':inline.selection.extentOffset,
+      });
       widget.draft!.update(
         bytes: bytes,
+        pending: inlineDirty && activeBlock != null
+              ? {'action':'paragraph', 'block':activeBlock,'text':inline.text} : null,
+        apply: (command) => engine!.edit(bytes,command),
         name: filename,
         dirty: changed || inlineDirty,
         editor: {
@@ -89,6 +96,18 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
       replaceText = TextEditingController();
   static const _documentCenter = ValueKey('word-document-center');
   int _anchorBlock = 0, _scrollRevision = 0;
+  double _scrollOffset=0;
+  ScrollController? _restoredScroll;
+  void restorePosition() {
+    final position=widget.draft?.live?.position;
+    if(position==null || position.isEmpty || blocks.isEmpty)return;
+    _anchorBlock=(position['anchor'] as int? ?? 0).clamp(0,blocks.length-1);
+    _scrollOffset=(position['offset'] as num? ?? 0).toDouble();
+    _restoredScroll=ScrollController(initialScrollOffset:_scrollOffset,keepScrollOffset:false);
+    final block=position['block'];
+    if(block is int && textIndex.positionOf(block)!=null) selectedBlock=block;
+    _scrollRevision++;
+  }
   int findCursor = -1;
   WordDocumentIndex textIndex = WordDocumentIndex(const []);
   int? navigationTarget;
@@ -479,6 +498,7 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
 
   @override
   void dispose() {
+    _restoredScroll?.dispose();
     widget.draft?.removeListener(draftStatusChanged);
     if (widget.draft != null) unawaited(widget.draft!.close());
     inline.removeListener(selectionChanged);
@@ -707,15 +727,15 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
     }
     if (document == null) return;
     final bytes = document!;
-    final suggested =
-        '${filename.replaceFirst(RegExp(r'\.docx$', caseSensitive: false), '')}-Omnialldoc.docx';
-    // Android SAF requests a new output destination; original never overwritten.
+    final suggested = filename;
     final path = await widget.files.save(
       kind: EditorKind.word,
       bytes: bytes,
       name: suggested,
     );
     if (path == null) return;
+    await widget.draft?.savedAs(path, bytes, filename);
+    if (!mounted) return;
     setState(() => changed = false);
     await rememberCurrent();
     inform('DOCX сохранён в выбранное место');
@@ -743,7 +763,9 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
               filename = copy.name;
               changed = false;
             });
+            if(request.recovery==null)restorePosition();
             restoreDraft(request.recovery);
+            if (copy.converted) widget.draft?.live?.writable=false;
             if (copy.converted) inform(importNotice);
             if (request.recovery == null) await rememberCurrent();
           });
@@ -1153,6 +1175,10 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
     if (position == null) return;
     setState(() {
       _anchorBlock = position;
+      _scrollOffset=0;
+      final previous=_restoredScroll;
+      _restoredScroll=null;
+      WidgetsBinding.instance.addPostFrameCallback((_)=>previous?.dispose());
       _scrollRevision++;
     });
   }
@@ -1161,7 +1187,16 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
     final colors = DocumentColors.of(context);
     return ColoredBox(
       color: DocumentColors.surroundOf(context),
-      child: CustomScrollView(
+      child: NotificationListener<ScrollNotification>(
+        onNotification:(event){
+          if(event.depth==0 && event.metrics.axis==Axis.vertical){
+            _scrollOffset=event.metrics.pixels;
+            queueDraft();
+          }
+          return false;
+        },
+        child: CustomScrollView(
+        controller:_restoredScroll,
         key: ValueKey(('word-document', _scrollRevision)),
         center: _documentCenter,
         slivers: [
@@ -1175,7 +1210,7 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
             ),
           ),
         ],
-      ),
+      )),
     );
   }
 

@@ -83,6 +83,9 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
       draftQueued = false;
       final bytes = contents;
       if (!mounted || restoringDraft || bytes == null) return;
+      final live=widget.draft!.live;
+      if (live!=null && live.position['page']!=selected) live.move({'page':selected});
+      if(widget.djvu)return;
       widget.draft!.update(
         bytes: bytes,
         name: filename,
@@ -613,14 +616,15 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
       );
     }
     if (contents == null) return;
-    final name =
-        '${filename.replaceFirst(RegExp(r'\.pdf$', caseSensitive: false), '')}-Omnialldoc.pdf';
+    final name = filename;
     final path = await widget.files.save(
       kind: EditorKind.pdf,
       bytes: contents!,
       name: name,
     );
     if (path == null) return;
+    await widget.draft?.savedAs(path, contents!, filename);
+    if (!mounted) return;
     setState(() => changed = false);
     await rememberCurrent();
     tip('Копия PDF сохранена. Подписи могут стать недействительными.');
@@ -1196,7 +1200,8 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
           execute(() async {
             final bytes = await request.readDocument();
             if (!mounted) return;
-            await load(bytes, name: request.name);
+            await load(bytes, name: request.name,
+                page: widget.draft?.live?.position['page'] as int? ?? 0);
             if (!mounted) return;
             restoreDraft(request.recovery);
             if (request.recovery == null) await rememberCurrent();
@@ -1762,6 +1767,8 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
         page: selected,
         enabled: !busy,
         onPageChanged: selectPage,
+        initialFraction: (widget.draft?.live?.position['fraction'] as num?)?.toDouble() ?? 0,
+        onLocation:(page,fraction)=>widget.draft?.live?.move({'page':page,'fraction':fraction}),
         reveal: switch (_highlightFor(selected)) {
           final Rect rect => (page: selected, fraction: rect.top),
           null => null,

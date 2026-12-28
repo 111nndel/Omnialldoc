@@ -1,5 +1,15 @@
 // English UI catalog. Placeholders preserve user data verbatim.
 const english = <String, String>{
+  "Открытые файлы": "Open files",
+  "Закрыть вкладку": "Close tab",
+  "Не удалось закрыть вкладку": "Could not close the tab",
+  "Не удалось сохранить изменения. Сохраните копию через меню файла.": "Could not save your edits. Save a copy from the file menu.",
+  "Исходник изменился или недоступен. Правки сохранены в приложении.": "The original changed or is unavailable. Edits are saved in the app.",
+  "Копия PPTX сохранена.": "PPTX copy saved.",
+  " · Сохранение…": " · Saving…",
+  " · Копия в приложении": " · Local copy",
+  " · Сохранено в приложении": " · Saved in app",
+  " · Сохранено": " · Saved",
   "Открыта редактируемая копия. Оформление может измениться, макросы не переносятся.": "Opened an editable copy. Formatting may change and macros will not carry over.",
   "Не удалось открыть файл. Проверьте формат и размер (до 64 МБ).": "Could not open the incoming file. Check its format and size (up to 64 MB).",
   "Сканированные книги": "Scanned books",

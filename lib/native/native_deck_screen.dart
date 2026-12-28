@@ -63,8 +63,11 @@ class _NativeDeckScreenState extends State<NativeDeckScreen> {
       draftQueued = false;
       final bytes = data;
       if (!mounted || restoringDraft || bytes == null) return;
+      widget.draft!.live?.move({'slide':index});
       widget.draft!.update(
         bytes: bytes,
+        pending: textDraftDirty ? {...textEdit!, 'text':deckText.text} : null,
+        apply: (command) => engine!.edit(bytes,command),
         name: filename,
         dirty: modified || textDraftDirty,
         editor: {
@@ -237,17 +240,18 @@ class _NativeDeckScreenState extends State<NativeDeckScreen> {
     }
     if (!loaded) return;
     if (textDraftDirty) await applyTextDraft();
-    final saveName =
-        '${filename.replaceFirst(RegExp(r'\.pptx$', caseSensitive: false), '')}-Omnialldoc.pptx';
+    final saveName = filename;
     final destination = await widget.files.save(
       kind: EditorKind.slides,
       bytes: data!,
       name: saveName,
     );
     if (destination == null) return;
+    await widget.draft?.savedAs(destination, data!, filename);
+    if (!mounted) return;
     setState(() => modified = false);
     await rememberCurrent();
-    message('Копия PPTX сохранена. Исходник не изменён.');
+    message('Копия PPTX сохранена.');
   });
   final deckText = TextEditingController();
   Map<String, dynamic>? textEdit;
@@ -761,6 +765,7 @@ class _NativeDeckScreenState extends State<NativeDeckScreen> {
           );
         }
         setState(() => index = viewing.clamp(0, slides.length - 1));
+        queueDraft();
       } else {
         setState(() => textEdit = null);
       }
@@ -1045,9 +1050,11 @@ class _NativeDeckScreenState extends State<NativeDeckScreen> {
               EditorKind.slides, await request.readDocument(), request.name ?? filename,
             );
             if (!mounted) return;
-            await load(copy.bytes, name: copy.name);
+            await load(copy.bytes, name: copy.name,
+              selected: widget.draft?.live?.position['slide'] as int? ?? 0);
             if (!mounted) return;
             restoreDraft(request.recovery);
+            if (copy.converted) widget.draft?.live?.writable=false;
             if (copy.converted) message(importNotice);
             if (request.recovery == null) await rememberCurrent();
           });

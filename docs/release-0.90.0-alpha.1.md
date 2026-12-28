@@ -4,6 +4,9 @@ Open older Office files and read DjVu books offline on Android, Windows and Linu
 
 ## What's New
 
+- Writable DOCX, XLSX, PPTX and PDF files autosave under their existing names. Save As selects a new destination. The app keeps a local copy if the source changes elsewhere or access is lost.
+- Switch between open files, including multiple books or documents of the same kind. Tabs and reading positions survive a restart.
+
 - Word imports DOC and DOT, OpenDocument text, RTF, plain text, Markdown, HTML, MHTML, LaTeX and Word XML into editable DOCX copies.
 - Excel imports XLS, XLSB, ODS, delimited text and SYLK into XLSX. Select Spreadsheet to read a TXT file as a tab-separated table.
 - PowerPoint imports PPT, PPS, POT, DeckCraft decks and text outlines into PPTX. Select Presentation to outline slides from Markdown, RTF or plain text.

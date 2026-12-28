@@ -277,6 +277,12 @@ class SheetViewportState extends State<SheetViewport>
     transform.value = Matrix4.identity();
   }
 
+  void restoreView(double scale, double x, double y) {
+    if(!scale.isFinite || !x.isFinite || !y.isFinite || scale<=0)return;
+    _inertia.stop();
+    _matrix(scale,x,y);
+  }
+
   void goToCell(int row, int column) {
     _inertia.stop();
     final scale = zoom;

@@ -10,6 +10,7 @@ import 'package:flutter/widgets.dart';
 
 import '../native/document_backend.dart' show immutableDocumentBytes;
 import 'editor_kind.dart';
+import 'live_document.dart';
 import '../platform/application_storage.dart';
 
 Future<List<int>> _encodeDraft(Map<String, dynamic> data) =>
@@ -281,7 +282,14 @@ class DraftStore extends ChangeNotifier {
 }
 
 class _Checkpoint {
-  const _Checkpoint(this.bytes, this.name, this.editor, this.revision);
+  const _Checkpoint(
+    this.bytes,
+    this.name,
+    this.editor,
+    this.revision,
+    this.materialize,
+  );
+  final Future<Uint8List> Function()? materialize;
   final Uint8List bytes;
   final String name;
   final Map<String, dynamic> editor;
@@ -295,6 +303,7 @@ class DraftSession extends ChangeNotifier with WidgetsBindingObserver {
     this.kind, {
     RecoveredDraft? recovered,
     this.workspaceId,
+    this.live,
     this.onError,
     this.delay = const Duration(milliseconds: 350),
   }) : id = recovered?.info.id ?? 'r${_nonce(16)}',
@@ -311,6 +320,7 @@ class DraftSession extends ChangeNotifier with WidgetsBindingObserver {
   final EditorKind kind;
   final String id;
   String? workspaceId;
+  final LiveDocument? live;
   final VoidCallback? onError;
   final Duration delay;
   Timer? _timer;
@@ -348,40 +358,92 @@ class DraftSession extends ChangeNotifier with WidgetsBindingObserver {
     required String name,
     required Map<String, dynamic> editor,
     required bool dirty,
+    Map<String, dynamic>? pending,
+    Future<Uint8List> Function(Map<String, dynamic> edit)? apply,
   }) {
     if (_discarded || _closed) return;
-    if (!dirty) {
+    if (live != null) {
+      if (!live!.changed(bytes, pending, dirty)) return;
+    } else if (!dirty) {
       unawaited(clear());
       return;
     }
     // Restoring focus and the viewport also emits editor updates. Preserve
     // the existing journal until a value changes, including nested slide edits.
     final saved = _recovered;
-    if (saved != null && identical(bytes, saved.bytes) &&
-        saved.info.name == name && saved.info.workspaceId == workspaceId &&
-        saved.editor.length == editor.length && editor.entries.every((entry) {
+    if (saved != null &&
+        identical(bytes, saved.bytes) &&
+        saved.info.name == name &&
+        saved.info.workspaceId == workspaceId &&
+        saved.editor.length == editor.length &&
+        editor.entries.every((entry) {
           if (!saved.editor.containsKey(entry.key)) return false;
           final prior = saved.editor[entry.key], next = entry.value;
-          return prior is Map && next is Map ? mapEquals(prior, next) : prior == next;
+          return prior is Map && next is Map
+              ? mapEquals(prior, next)
+              : prior == next;
         })) {
       return;
     }
     _recovered = null;
-    _latest = _Checkpoint(bytes, name, editor, ++_revision);
+    _latest = _Checkpoint(
+      bytes,
+      name,
+      editor,
+      ++_revision,
+      pending == null ? null : () => apply!(pending),
+    );
     _timer?.cancel();
-    _status(' · Черновик…');
-    _timer = Timer(delay, () => unawaited(flush()));
+    _status(live == null ? ' · Черновик…' : ' · Сохранение…');
+    if (live != null && pending == null) {
+      unawaited(flush());
+    } else {
+      _timer = Timer(delay, () => unawaited(flush()));
+    }
   }
 
   Future<void> flush() {
     _timer?.cancel();
     _timer = null;
+    final active = live;
+    if (active != null) {
+      unawaited(active.flushPosition().catchError((Object _) {}));
+    }
     final checkpoint = _latest;
     _latest = null;
     if (checkpoint == null || _discarded) return _queue;
     final epoch = _epoch;
     return _serialize(() async {
       if (epoch != _epoch || _discarded) return;
+      if (active != null) {
+        try {
+          final data = await checkpoint.materialize?.call() ?? checkpoint.bytes;
+          if (epoch != _epoch || _discarded) return;
+          await active.save(data, checkpoint.name);
+          workspaceId = active.id;
+          active.failed = false;
+          if (_hasCheckpoint) {
+            await store.remove(id);
+            _hasCheckpoint = false;
+            _base = null;
+            _baseBytes = null;
+          }
+          if (checkpoint.revision == _revision) {
+            _status(
+              active.detached
+                  ? ' · Копия в приложении'
+                  : active.local
+                  ? ' · Сохранено в приложении'
+                  : ' · Сохранено',
+            );
+          }
+          return;
+        } catch (_) {
+          active.failed = true;
+          _report();
+          // Keep the raw pending text in recovery if the engine rejects it.
+        }
+      }
       try {
         final info = await store.write(
           id: id,
@@ -409,6 +471,25 @@ class DraftSession extends ChangeNotifier with WidgetsBindingObserver {
         }
       }
     });
+  }
+
+  Future<bool> beforeExit() async {
+    await Future<void>.value();
+    do {
+      await flush();
+      if (live?.failed == true) return false;
+    } while (_latest != null);
+    await live?.flushPosition();
+    return true;
+  }
+
+  Future<void> savedAs(String path, Uint8List bytes, String name) async {
+    final active = live;
+    if (active == null) return;
+    await clear();
+    await active.savedAs(path, bytes, name);
+    workspaceId = active.id;
+    _status(' · Сохранено');
   }
 
   Future<void> clear() {

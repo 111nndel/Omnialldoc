@@ -68,8 +68,18 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
       draftQueued = false;
       final bytes = book;
       if (!mounted || restoringDraft || bytes == null) return;
+      final view=gridViewport.currentState;
+      widget.draft!.live?.move({
+        'sheet':sheetIndex,'selected':selected,
+        if(view!=null) ...{
+          'x':view.transform.value.storage[12],'y':view.transform.value.storage[13],
+          'zoom':view.zoom,
+        }
+      });
       widget.draft!.update(
         bytes: bytes,
+        pending: inputDirty ? {'sheet':sheetIndex,'address':selected,'value':input.text} : null,
+        apply: (command) => bridge!.edit(bytes,command),
         name: filename,
         dirty: modified || inputDirty,
         editor: {
@@ -559,14 +569,15 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
     }
     if (book == null) return;
     await flushInput();
-    final name =
-        '${filename.replaceFirst(RegExp(r'\.xlsx$', caseSensitive: false), '')}-Omnialldoc.xlsx';
+    final name = filename;
     final path = await widget.files.save(
       kind: EditorKind.excel,
       bytes: book!,
       name: name,
     );
     if (path == null) return;
+    await widget.draft?.savedAs(path, book!, filename);
+    if (!mounted) return;
     setState(() => modified = false);
     await rememberCurrent();
     tip('Сохранена новая копия XLSX');
@@ -631,6 +642,7 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
             columns: region.columns,
           );
     visibleRegion = visible;
+    if(widget.draft?.live!=null) queueDraft();
     if (viewFailed) setState(() => viewFailed = false);
     scheduleView();
   }
@@ -739,7 +751,7 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
     history.push(previous, position: sheetIndex);
     install(updated.bytes, updated.preview, window);
     if (resetView) gridViewport.currentState?.reset();
-    await rememberCurrent();
+    if(widget.draft?.live==null) await rememberCurrent();
   }
 
   Future<void> applyEdit(Map<String, dynamic> request) async {
@@ -2070,7 +2082,17 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
             if (!mounted) return;
             await setBook(copy.bytes, name: copy.name);
             if (!mounted) return;
-            await restoreDraft(request.recovery);
+            final cursor=widget.draft?.live?.position;
+            final sheet=cursor?['sheet'];
+            final cell=cursor?['selected'];
+            if (request.recovery==null && sheet is int && sheet>=0 &&
+                sheet<sheets.length && sheets[sheet]['visible']!=false &&
+                cell is String && gridAddress(cell)!=null) {
+              await restoreDraft(cursor);
+            } else {
+              await restoreDraft(request.recovery);
+            }
+            if (copy.converted) widget.draft?.live?.writable=false;
             if (copy.converted) tip(importNotice);
             if (request.recovery == null) await rememberCurrent();
           });
@@ -2104,13 +2126,19 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
     sheetIndex = sheet;
     selected = address;
     acceptView(parsed, window);
-    input.text = state['input'] as String;
+    input.text = state['input'] as String? ?? currentInput;
     modified = state['modified'] == true;
     restoringDraft = false;
     setState(() {});
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
-        gridViewport.currentState?.goToCell(position.row, position.column);
+        if(state['x'] is num && state['y'] is num && state['zoom'] is num){
+          gridViewport.currentState?.restoreView((state['zoom'] as num).toDouble(),
+              (state['x'] as num).toDouble(),(state['y'] as num).toDouble());
+          queueDraft();
+        } else {
+          gridViewport.currentState?.goToCell(position.row, position.column);
+        }
       }
     });
     queueDraft();
