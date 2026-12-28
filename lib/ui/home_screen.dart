@@ -20,7 +20,7 @@ import 'dart:io';
 import 'dart:async';
 import 'dart:typed_data';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../native/imported_filename.dart';
 import '../native/native_deck_screen.dart';
@@ -560,14 +560,6 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  Future<void> favorite(WorkspaceFile file) async {
-    try {
-      await store.toggleFavorite(file);
-    } catch (_) {
-      message('Не удалось сохранить избранное.');
-    }
-  }
-
   void _endSelection() {
     _selecting = false;
     _selected.clear();
@@ -629,6 +621,7 @@ class _HomeScreenState extends State<HomeScreen> {
         final notice = messenger.showSnackBar(
           transientNotice(
             'Убрано из недавних',
+            duration: const Duration(seconds: 8),
             action: (label: 'Отменить', onPressed: () => _undoHistory(removed)),
           ),
         );
@@ -917,31 +910,32 @@ class _HomeScreenState extends State<HomeScreen> {
     const SizedBox(height: 24),
     if (!searching && section == _WorkspaceSection.home) ...[
       const UiText(
-        'Создать файл',
+        'Быстрый доступ',
         style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
       ),
-      const SizedBox(height: 14),
+      const SizedBox(height: 12),
       LayoutBuilder(
         builder: (context, constraints) {
-          final scale = MediaQuery.textScalerOf(context).scale(1);
-          final columns = constraints.maxWidth >= 800 && scale <= 1.3
-              ? 4
-              : constraints.maxWidth >= (scale > 1.3 ? 600 : 300)
-              ? 2
-              : 1;
-          final width = (constraints.maxWidth - 12 * (columns - 1)) / columns;
+          final scale = MediaQuery.textScalerOf(context).scale(16) / 16;
+          final width = constraints.maxWidth;
+          final columns = width >= 940 * scale ? 5 : width >= 300 && scale <= 1.35 ? 2 : 1;
+          const gap = 10.0;
+          final cell = (width - gap * (columns - 1)) / columns;
           return Wrap(
-            spacing: 12,
-            runSpacing: 12,
+            spacing: gap,
+            runSpacing: gap,
             children: [
-              for (final kind in editableKinds)
+              for (final kind in EditorKind.values)
                 SizedBox(
-                  width: width,
+                  width: columns == 2 && kind == EditorKind.djvu ? width : cell,
                   child: _EditorCard(
+                    key: ValueKey('quick-${kind.name}'),
                     kind: kind,
+                    horizontal: columns == 1 || (columns == 2 && kind == EditorKind.djvu),
                     enabled: !opening,
-                    onTap: () =>
-                        open(kind, launch: const EditorLaunch(create: true)),
+                    onTap: kind == EditorKind.djvu
+                        ? () => pickFile(kind)
+                        : () => open(kind, launch: const EditorLaunch(create: true)),
                   ),
                 ),
             ],
@@ -961,34 +955,21 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
     ),
     const SizedBox(height: 12),
-    SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: Row(
-        children: [
-          for (final k in <EditorKind?>[null, ...EditorKind.values])
-            Padding(
-              padding: const EdgeInsets.only(right: 8),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: 52),
-                child: ChoiceChip(
-                  label: UiText(
-                    k?.label ?? 'Все',
-                    style: const TextStyle(fontSize: 15),
-                  ),
-                  selected: filter == k,
-                  onSelected: (_) => setState(() {
-                    filter = k;
-                    _endSelection();
-                  }),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 12,
-                  ),
-                ),
-              ),
-            ),
-        ],
-      ),
+    Wrap(
+      spacing: 6,
+      runSpacing: 4,
+      children: [
+        for (final k in <EditorKind?>[null, ...EditorKind.values])
+          ChoiceChip(
+            label: UiText(k?.label ?? 'Все'),
+            showCheckmark: false,
+            selected: filter == k,
+            onSelected: (_) => setState(() {
+              filter = k;
+              _endSelection();
+            }),
+          ),
+      ],
     ),
     const SizedBox(height: 16),
   ];
@@ -1144,19 +1125,7 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           )
         else
-          IconButton(
-            tooltip: tr(
-              context,
-              file.favorite ? 'Убрать из избранного' : 'В избранное',
-            ),
-            onPressed: () => favorite(file),
-            icon: Icon(
-              file.favorite ? Icons.star : Icons.star_border,
-              color: file.favorite
-                  ? const Color(0xffbc8b25)
-                  : colors.onSurfaceVariant,
-            ),
-          ),
+          FavoriteFileButton(store: store, file: file),
         const SizedBox(width: 4),
       ],
     ),
@@ -1214,15 +1183,14 @@ class _HomeScreenState extends State<HomeScreen> {
                 final selected = item == section;
                 final label = labels[item]!;
                 return Expanded(
-                  child: Tooltip(
-                    message: label,
-                    excludeFromSemantics: true,
-                    child: Semantics(
-                      label: label,
-                      selected: selected,
-                      button: true,
-                      onTap: () => selectSection(item),
-                      excludeSemantics: true,
+                  child: Semantics(
+                    label: label,
+                    selected: selected,
+                    button: true,
+                    onTap: () => selectSection(item),
+                    excludeSemantics: true,
+                    child: Tooltip(
+                      message: label,
                       child: InkWell(
                         borderRadius: BorderRadius.circular(14),
                         splashFactory: NoSplash.splashFactory,
@@ -1347,53 +1315,73 @@ class FormatIcon extends StatelessWidget {
 
 class _EditorCard extends StatelessWidget {
   const _EditorCard({
+    super.key,
     required this.kind,
     required this.onTap,
     required this.enabled,
+    required this.horizontal,
   });
   final EditorKind kind;
   final VoidCallback onTap;
-  final bool enabled;
+  final bool enabled, horizontal;
+
   @override
-  Widget build(BuildContext context) => Material(
-    color: Theme.of(context).colorScheme.surface,
-    shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(16),
-      side: BorderSide(
-        color: Theme.of(context).dividerColor.withValues(alpha: .13),
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final book = kind == EditorKind.djvu;
+    final icon = FormatIcon(kind: kind);
+    final action = Icon(
+      book ? Icons.folder_open_outlined : Icons.add,
+      color: colors.onSurfaceVariant,
+      size: 22,
+    );
+    final label = UiText(
+      kind.label,
+      style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
+    );
+    return Material(
+      color: colors.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: colors.outlineVariant),
       ),
-    ),
-    child: InkWell(
-      onTap: enabled ? onTap : null,
-      borderRadius: BorderRadius.circular(16),
-      child: Padding(
-        padding: const EdgeInsets.all(18),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                FormatIcon(kind: kind),
-                const Spacer(),
-                Icon(Icons.add, color: kind.tint),
-              ],
-            ),
-            const SizedBox(height: 16),
-            UiText(
-              kind.label,
-              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
-            ),
-            const SizedBox(height: 6),
-            UiText(
-              kind.description,
-              style: TextStyle(
-                fontSize: 15,
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
-              ),
-            ),
-          ],
+      child: InkWell(
+        onTap: enabled ? onTap : null,
+        borderRadius: BorderRadius.circular(16),
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: horizontal
+              ? Row(children: [
+                  icon,
+                  const SizedBox(width: 14),
+                  Expanded(child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      label,
+                      UiText(book ? 'Открыть книгу' : kind.description,
+                          style: TextStyle(color: colors.onSurfaceVariant)),
+                    ],
+                  )),
+                  action,
+                ])
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(children: [icon, const Spacer(), action]),
+                    const SizedBox(height: 10),
+                    SizedBox(
+                      height: MediaQuery.textScalerOf(context).scale(17) * 1.55,
+                      width: double.infinity,
+                      child: FittedBox(
+                        alignment: Alignment.centerLeft,
+                        fit: BoxFit.scaleDown,
+                        child: label,
+                      ),
+                    ),
+                  ],
+                ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }

@@ -20,8 +20,8 @@ upstream engine revisions visible so another developer can reproduce the port.
 ## Verify a change
 
 Use Flutter with the Dart SDK constraint from `pubspec.yaml`, Android SDK/NDK,
-Rust and Python. Android builds use JDK 21, API 37, NDK 28.2.13676358 and Rust 1.99.1.
-The release workflow pins Flutter 3.47.9. Set `ANDROID_HOME` to the SDK folder.
+Rust and Python. Android builds use JDK 21, API 37, NDK 28.2.13676358 and Rust 1.101.0.
+The release workflow pins Flutter 3.50.4. Set `ANDROID_HOME` to the SDK folder.
 On Windows, prepare the sources and build a local debug APK from PowerShell.
 
 ```powershell
@@ -42,13 +42,12 @@ flutter analyze
 flutter test
 ```
 
-Pull requests run Flutter analysis, widget tests and Python tests with the
-pinned license notices. Full builds prepare the offline weights using the same
-Flutter setup on Android, Windows and Linux.
-A `checks/**` branch runs the fast checks while work is in progress.
-Use a `checks/full/**` branch to build Android, Windows and Linux and check the
-ARM64 upgrade on the existing Android emulator. GitHub publishes releases only
-from release tags. For planned releases, set the version and release notes in the
+Pull requests and `checks/**` branches run Flutter analysis, widget tests and
+Python tests with the pinned license notices. Use `checks/full/**` for the
+Android build, shared Rust checks and ARM64 upgrade on the emulator.
+Windows and Linux packages are built only for an explicitly requested
+[multiplatform release](docs/CI_AND_SIGNING.md#release-without-a-contributor-pc).
+For planned releases, set the version and release notes in the
 feature PR before tagging. Avoid running a full branch build followed by an
 identical tag build. The four editor groups share one integration APK via
 `integration_test/office_suite.dart`. Individual test files remain runnable.

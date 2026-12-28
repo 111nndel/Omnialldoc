@@ -1,7 +1,7 @@
 import '../ui/open_files.dart';
 import '../l10n/app_strings.dart';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Blocks Back while an editor is writing a file or has unsaved changes.
 /// Applies equally to the AppBar Back button and Android system Back.

@@ -1,13 +1,18 @@
 //! Self-contained DjVu books. Reuse the page worker protocol without converting
 //! a book into a PDF or decoding pages that the reader hasn't visited.
 use super::{AcResult, MAX_INPUT_BYTES, decode, protect};
-use djvu_rs::{Bookmark, Document, ParseOptions, ResourceLimits};
+use djvu_rs::{
+    Bookmark, Document, ParseOptions, ResourceLimits, TextZone, TextZoneKind, ThumbnailStrategy,
+};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::sync::{LazyLock, Mutex};
 
 const MAX_PAGES: usize = 10_000;
-const CACHE_BYTES: usize = 32 * 1024 * 1024;
+// A single detailed color scan can require >40 MiB of reusable layers.
+// Keep the original aggregate budget (formerly two independent 32 MiB caches).
+const TOTAL_CACHE_BYTES: usize = 64 * 1024 * 1024;
+const MAX_SOURCE_PIXELS: u64 = 64 * 1024 * 1024;
 const MAX_PIXELS: u64 = 4_200_000;
 #[derive(Default)]
 struct Sessions {
@@ -104,8 +109,10 @@ fn open(data: &[u8], sessions: &mut Sessions) -> Result<Vec<u8>, String> {
         .with_max_file_bytes(Some(MAX_INPUT_BYTES as u64))
         .with_max_pages(Some(MAX_PAGES as u64))
         .with_max_components(Some(20_000))
-        .with_max_page_pixels(Some(64 * 1024 * 1024))
-        .with_max_decoded_bytes(Some(192 * 1024 * 1024))
+        // The decoder's input estimate is four bytes per source pixel. Limit
+        // actual output separately so even a 64 MP scan uses small viewports.
+        .with_max_page_pixels(Some(MAX_SOURCE_PIXELS))
+        .with_max_decoded_bytes(Some(4 * MAX_SOURCE_PIXELS))
         .with_max_render_pixels(Some(MAX_PIXELS));
     let doc = Document::from_bytes_with_options(
         data.to_vec(),
@@ -140,6 +147,11 @@ fn open(data: &[u8], sessions: &mut Sessions) -> Result<Vec<u8>, String> {
     let result=serde_json::to_vec(&json!({"session":id,"pageCount":count,"summary":{
         "type":"djvu","engine":"djvu-rs","canCopy":true,"pages":pages,"bookmarks":bookmarks,"outlineLimited":limited
     }})).map_err(|e|e.to_string())?;
+    for previous in sessions.books.values() {
+        previous
+            .inner()
+            .enforce_cache_budget(TOTAL_CACHE_BYTES / (sessions.books.len() + 1), &[]);
+    }
     sessions.books.insert(id, doc);
     sessions.next = id;
     Ok(result)
@@ -171,10 +183,17 @@ fn raster(page: &djvu_rs::Page<'_>, request: &Value, detail: bool) -> Result<Vec
         let scale = (width as f64 / w)
             .min(2880.0 / h)
             .min((MAX_PIXELS as f64 / (w * h)).sqrt());
-        page.render_to_size(
-            (w * scale).floor().max(1.) as u32,
-            (h * scale).floor().max(1.) as u32,
-        )
+        let tw = (w * scale).floor().max(1.) as u32;
+        let th = (h * scale).floor().max(1.) as u32;
+        if request["thumbnail"] == true
+            && width <= 160
+            && page.rotation() == djvu_rs::Rotation::None
+        {
+            page.thumbnail_with_strategy(tw, th, ThumbnailStrategy::Th44Only)
+                .or_else(|_| page.render_to_size(tw, th))
+        } else {
+            page.render_to_size(tw, th)
+        }
     }
     .map_err(|e| e.to_string())?;
     let mut bytes = Vec::new();
@@ -190,6 +209,97 @@ fn raster(page: &djvu_rs::Page<'_>, request: &Value, detail: bool) -> Result<Vec
     Ok(bytes)
 }
 
+fn fold(text: &str) -> String {
+    text.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase()
+}
+
+// The layer uses unrotated, top-left page coordinates. Prefer word bounds,
+// falling back to the line for phrases and to the page for unzoned text.
+fn matching_zones(
+    page: &djvu_rs::Page<'_>,
+    zones: &[TextZone],
+    query: &str,
+    hits: &mut Vec<Value>,
+    limit: usize,
+    index: usize,
+) {
+    for zone in zones {
+        if hits.len() >= limit {
+            return;
+        }
+        let before = hits.len();
+        if zone.kind != TextZoneKind::Word {
+            matching_zones(page, &zone.children, query, hits, limit, index);
+        }
+        if before != hits.len()
+            || !matches!(zone.kind, TextZoneKind::Word | TextZoneKind::Line)
+            || !fold(&zone.text).contains(query)
+        {
+            continue;
+        }
+        let rect = zone
+            .rect
+            .rotate(page.width(), page.height(), page.rotation());
+        let w = page.display_width();
+        let h = page.display_height();
+        let right = rect.x.saturating_add(rect.width).min(w);
+        let bottom = rect.y.saturating_add(rect.height).min(h);
+        if rect.x < right && rect.y < bottom {
+            hits.push(json!({"page":index, "rect":[
+                rect.x as f64 / w as f64, rect.y as f64 / h as f64,
+                right as f64 / w as f64, bottom as f64 / h as f64,
+            ]}));
+        }
+    }
+}
+
+fn find(doc: &Document, req: &Value) -> Result<Vec<u8>, String> {
+    let query = fold(req["query"].as_str().ok_or("Missing query")?);
+    if query.is_empty() || query.len() > 2048 {
+        return Err("Invalid query".into());
+    }
+    let mut next = req["start"]
+        .as_u64()
+        .filter(|&n| n < doc.page_count() as u64)
+        .ok_or("Invalid start")? as usize;
+    let limit = req["limit"]
+        .as_u64()
+        .filter(|n| (1..=512).contains(n))
+        .ok_or("Invalid limit")? as usize;
+    let mut hits = vec![];
+    let mut incomplete = false;
+    // Yield to the same worker's pending raster and navigation requests regularly.
+    let until = (next + 8).min(doc.page_count());
+    let start = std::time::Instant::now();
+    while next < until && hits.len() < limit {
+        let index = next;
+        next += 1;
+        let page = doc.page(index).map_err(|e| e.to_string())?;
+        match page.text_layer() {
+            Ok(Some(layer)) if !layer.text.trim().is_empty() => {
+                if fold(&layer.text).contains(&query) {
+                    let before = hits.len();
+                    matching_zones(&page, &layer.zones, &query, &mut hits, limit, index);
+                    if before == hits.len() {
+                        hits.push(json!({"page":index,"rect":[]}));
+                    }
+                }
+            }
+            _ => incomplete = true,
+        }
+        if start.elapsed().as_millis() >= 25 {
+            break;
+        }
+    }
+    serde_json::to_vec(
+        &json!({"next":next,"hits":hits,"incomplete":incomplete,"capped":hits.len()==limit}),
+    )
+    .map_err(|e| e.to_string())
+}
+
 fn command(bytes: &[u8], req: &Value, sessions: &mut Sessions) -> Result<Vec<u8>, String> {
     let op = req["op"].as_str().ok_or("Missing operation")?;
     if op == "open" {
@@ -201,6 +311,9 @@ fn command(bytes: &[u8], req: &Value, sessions: &mut Sessions) -> Result<Vec<u8>
         return Ok(vec![]);
     }
     let doc = sessions.books.get(&id).ok_or("Closed DjVu session")?;
+    if op == "find" {
+        return find(doc, req);
+    }
     let i = req["page"]
         .as_u64()
         .and_then(|n| usize::try_from(n).ok())
@@ -209,7 +322,8 @@ fn command(bytes: &[u8], req: &Value, sessions: &mut Sessions) -> Result<Vec<u8>
     match op {
         "page" | "tile" => {
             let result = raster(&page, req, op == "tile");
-            doc.inner().enforce_cache_budget(CACHE_BYTES, &[]);
+            doc.inner()
+                .enforce_cache_budget(TOTAL_CACHE_BYTES / sessions.books.len(), &[]);
             result
         }
         "text" => {
@@ -233,7 +347,7 @@ pub extern "C" fn ac_djvu_render(
 ) -> AcResult {
     protect(|| {
         let input = decode(data, len, MAX_INPUT_BYTES)?;
-        let req: Value = serde_json::from_slice(decode(request, request_len, 1024)?)
+        let req: Value = serde_json::from_slice(decode(request, request_len, 4096)?)
             .map_err(|e| e.to_string())?;
         let mut sessions = BOOKS.lock().unwrap_or_else(|e| e.into_inner());
         command(input, &req, &mut sessions)
@@ -257,21 +371,47 @@ mod tests {
         assert_eq!(links.resolve("https://example.org/#1"), None);
     }
 
-    #[test]
-    fn book_lifecycle_and_bounds() {
-        let mut s = Sessions::default();
-        let open = json!({"op":"open"});
-        assert!(command(b"not djvu", &open, &mut s).is_err());
+    fn fixture(name: &str) -> Vec<u8> {
         let root =
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../upstream/staged/djvu-rs");
         let pins: Value =
             serde_json::from_str(include_str!("../../../upstream/engines.lock.json")).unwrap();
         let commit = pins["engines"]["djvu-rs"]["commit"].as_str().unwrap();
-        let book = std::fs::read(root.join(format!(
-            "main-{}/tests/fixtures/DjVu3Spec_bundled.djvu",
-            &commit[..12]
-        )))
+        std::fs::read(root.join(format!("main-{}/tests/fixtures/{name}.djvu", &commit[..12])))
+            .unwrap()
+    }
+
+    #[test]
+    fn large_scans_use_bounded_previews_and_share_the_cache_during_switches() {
+        let mut s = Sessions::default();
+        let open = json!({"op":"open"});
+        let book = fixture("big-scanned-page");
+        let info: Value = serde_json::from_slice(&command(&book, &open, &mut s).unwrap()).unwrap();
+        let page = &info["summary"]["pages"][0];
+        let pixels = page["width"].as_u64().unwrap() * page["height"].as_u64().unwrap();
+        assert!(pixels > 48 * 1024 * 1024 && pixels <= MAX_SOURCE_PIXELS);
+        let token = info["session"].as_u64().unwrap();
+        let png = command(
+            &[],
+            &json!({"op":"page","session":token,"page":0,"width":1000}),
+            &mut s,
+        )
         .unwrap();
+        let w = u32::from_be_bytes(png[16..20].try_into().unwrap());
+        let h = u32::from_be_bytes(png[20..24].try_into().unwrap());
+        assert_eq!(w, 1000);
+        assert!(u64::from(w) * u64::from(h) <= MAX_PIXELS);
+        command(&fixture("slow"), &open, &mut s).unwrap();
+        assert!(s.books[&token].inner().render_cache_bytes() <= TOTAL_CACHE_BYTES / 2);
+        assert!(command(&book, &open, &mut s).is_err());
+    }
+
+    #[test]
+    fn book_lifecycle_and_bounds() {
+        let mut s = Sessions::default();
+        let open = json!({"op":"open"});
+        assert!(command(b"not djvu", &open, &mut s).is_err());
+        let book = fixture("DjVu3Spec_bundled");
         let info: Value = serde_json::from_slice(&command(&book, &open, &mut s).unwrap()).unwrap();
         assert!(info["pageCount"].as_u64().unwrap() > 1);
         assert!(info["summary"]["pages"][0]["width"].as_u64().unwrap() > 0);
@@ -288,6 +428,24 @@ mod tests {
         let text = json!({"op":"text","session":token,"page":1});
         let layer: Value = serde_json::from_slice(&command(&[], &text, &mut s).unwrap()).unwrap();
         assert!(!layer["text"].as_str().unwrap().is_empty());
+        let mut search = json!({"op":"find","session":token,"query":" DJvU ","start":1,"limit":1});
+        let found: Value = serde_json::from_slice(&command(&[], &search, &mut s).unwrap()).unwrap();
+        assert_eq!(found["capped"], true);
+        let rect = found["hits"][0]["rect"].as_array().unwrap();
+        assert_eq!(rect.len(), 4);
+        assert!(
+            rect.iter()
+                .all(|n| (0.0..=1.0).contains(&n.as_f64().unwrap()))
+        );
+        search["query"] = json!("   ");
+        assert!(command(&[], &search, &mut s).is_err());
+        search["query"] = json!("DjVu");
+        search["limit"] = json!(513);
+        assert!(command(&[], &search, &mut s).is_err());
+        page["width"] = json!(160);
+        page["thumbnail"] = json!(true);
+        let thumb = command(&[], &page, &mut s).unwrap();
+        assert!(u32::from_be_bytes(thumb[16..20].try_into().unwrap()) <= 160);
         page["width"] = json!(50000);
         assert!(command(&[], &page, &mut s).is_err());
         page["width"] = json!(320);

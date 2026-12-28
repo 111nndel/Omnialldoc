@@ -1,7 +1,6 @@
 name: Desktop portable builds
 
 on:
-  workflow_dispatch:
   workflow_call:
 
 permissions:
@@ -49,7 +48,7 @@ jobs:
         shell: pwsh
         run: ./tools/ci/install_flutter.ps1
       - name: Install pinned Rust
-        run: rustup toolchain install 1.99.1 --profile minimal
+        run: rustc --version
       - name: Build and check desktop bundle
         run: python tools/ci/desktop_bundle.py
       - name: Launch from an unrelated directory on Linux

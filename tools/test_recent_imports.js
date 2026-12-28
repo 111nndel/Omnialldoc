@@ -14,8 +14,15 @@ function command(args,binary=false){
 }
 const pause=ms=>new Promise(r=>setTimeout(r,ms));
 function nodes(){
-  command(['shell','uiautomator','dump','/data/local/tmp/aoc-recents021.xml']);
-  const xml=command(['exec-out','cat','/data/local/tmp/aoc-recents021.xml']);fs.writeFileSync(path.join(proof,'latest.xml'),xml);
+  // One ADB round trip per snapshot. A failed dump must never reuse stale bounds.
+  const file='/data/local/tmp/aoc-recents021.xml';
+  let xml;
+  for(let attempt=0;attempt<3;attempt++){
+    xml=command(['shell',`rm -f ${file} && uiautomator dump ${file} >/dev/null && cat ${file} || echo unavailable`]);
+    if(xml.includes('<hierarchy'))break;
+  }
+  if(!xml.includes('<hierarchy'))throw Error('Empty UI hierarchy: '+xml.slice(0,120));
+  fs.writeFileSync(path.join(proof,'latest.xml'),xml);
   return [...xml.matchAll(/<node\s+[^>]*>/g)].map(([tag])=>{
     const n=Object.fromEntries([...tag.matchAll(/([\w-]+)="([^"]*)"/g)].map(([,k,v])=>[k,v.replace(/&#(\d+);/g,(_,c)=>String.fromCodePoint(Number(c))).replace(/&quot;/g,'"').replace(/&amp;/g,'&')]));
     n.label=n.text||n['content-desc']||''; return n;
@@ -96,8 +103,8 @@ async function historyAction(label) {
 }
 async function clearHistory({undo = false} = {}) {
   await historyAction('Clear all recents');
-  await waitFor('Clear all recents?');
-  tap(await waitFor('Clear'));
+  tap(await waitFor((node, visible) => node.label === 'Clear' &&
+    visible.some(item => item.label === 'Clear all recents?'), 'Confirm clear history'));
   if (undo) {
     await undoHistoryRemoval();
   } else {
@@ -106,11 +113,14 @@ async function clearHistory({undo = false} = {}) {
 }
 
 async function undoHistoryRemoval() {
-  // Reading the notice and its action in separate UI dumps can exhaust its five seconds.
+  // Let the confirmation route leave the accessibility tree before sampling
+  // the action. Read the notice and its button in the same frame.
+  await pause(450);
   const undo = await waitFor((node, visible) => node.label === 'Undo' &&
     node.enabled === 'true' &&
     visible.some(item => item.label.split('\n').includes('Removed from recents')),
   'Undo in removal notice');
+  fs.copyFileSync(path.join(proof,'latest.xml'),path.join(proof,'history-undo.xml'));
   tap(undo);
 }
 
@@ -176,6 +186,7 @@ async function undoHistoryRemoval() {
   await freshHome();
   await clearHistory({undo: true});
   await reveal(n=>n.label.startsWith(second));
+  await reveal(n=>n.label.startsWith(first));
   await freshHome();
   await clearHistory();
   await freshHome();
@@ -206,7 +217,7 @@ async function undoHistoryRemoval() {
   command(['shell','input','keyevent','4']);
   tap(await waitFor(/^Home(?:\n|$)/));
   await clearHistory();
-  await pause(6000);
+  await pause(9000);
   const expired=nodes();
   if(expired.some(n=>n.label.includes('Removed from recents') || n.label==='Undo'))throw Error('History feedback did not expire');
   await reveal(n=>n.label.split('\n').includes('No recent files yet'));

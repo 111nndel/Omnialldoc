@@ -7,7 +7,7 @@ import 'package:artofficecraft_mobile/ui/document_color_settings.dart';
 import 'package:artofficecraft_mobile/ui/document_colors.dart';
 import 'package:artofficecraft_mobile/ui/page_reading.dart';
 import 'package:artofficecraft_mobile/ui/pdf_viewport.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 final pixel = base64Decode(

@@ -1,8 +1,8 @@
-name: Request tagged Android preview
+name: Request tagged preview
 
 on:
   push:
-    branches: ['release-request/v*-alpha.*', 'codex/release-v*-alpha.*']
+    branches: ['release-request/v*-alpha.*', 'release-request/all/v*-alpha.*', 'codex/release-v*-alpha.*']
 
 permissions:
   contents: read
@@ -33,4 +33,9 @@ jobs:
           else
             gh api --method POST "repos/$GH_REPO/git/refs" -f ref="refs/tags/$tag" -f sha="$GITHUB_SHA"
           fi
-          gh api --method POST "repos/$GH_REPO/actions/workflows/ci.yml/dispatches" -f "ref=$tag"
+          include_desktop=false
+          if [[ "$GITHUB_REF_NAME" == release-request/all/* ]]; then
+            include_desktop=true
+          fi
+          gh api --method POST "repos/$GH_REPO/actions/workflows/ci.yml/dispatches" \
+            -f "ref=$tag" -f "inputs[include_desktop]=$include_desktop"

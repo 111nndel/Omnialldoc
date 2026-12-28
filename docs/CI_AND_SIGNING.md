@@ -3,15 +3,16 @@
 Pull requests run the fast checks in .github/workflows/flutter-checks.yml.
 Merging into main does not start another build. A tag matching
 v<app-version>-alpha.<number> runs the full workflow in .github/workflows/ci.yml.
-A manual branch dispatch can run the mobile checks without publishing.
+Manual branch runs and `checks/full/**` build only Android and run the shared
+checks. They cannot publish or start the desktop workflow.
 
 ## Full release checks
 
-1. Flutter 3.47.9 (framework commit
-   `c197ca5199e9ee5661e865596c9c07294dfab51c`), locked Pub dependencies,
+1. Flutter 3.50.4 (framework commit
+   `fd84ba6db81a704a5cc59ea539c3ecc244c930b3`), locked Pub dependencies,
    Flutter analysis/tests and Python updater tests.
 2. All five engine sources staged from the reviewed commits in
-   `upstream/engines.lock.json`, Rust 1.99.1 tests and an ARM64 release core built
+   `upstream/engines.lock.json`, Rust 1.101.0 tests and an ARM64 release core built
    with Android NDK 28.2.13676358. Cargo uses `--locked`; engine pins are never
    automatically advanced. Licence texts are regenerated from resolved sources.
 3. An unsigned ARM64 release APK, with checks for application identity,
@@ -26,8 +27,9 @@ A manual branch dispatch can run the mobile checks without publishing.
    through GitHub CLI. A published release is never overwritten by a rerun.
 
 Android jobs use GitHub-hosted Ubuntu 24.04, Java 21, API 37 and build-tools
-36.0.0. Each release contains one signed APK, Windows and Linux archives,
-model packs, checksums and license information. Inspect an APK with
+36.0.0. Each release contains one signed APK, model packs, checksums and
+license information. Multiplatform releases also include Windows and Linux
+archives and their checksums. Inspect an APK with
 `python tools/verify_android_apk.py path/to/app.apk` and compare the fingerprint
 from `apksigner verify --print-certs path/to/app.apk` with the value below.
 
@@ -78,14 +80,25 @@ migration to avoid breaking updates for existing installations.
 
 ### Release without a contributor PC
 
-A push to `release-request/v<VERSION>-alpha.<N>` requests a preview. A separate
-job, with no checkout and no signing environment, creates a missing tag at that
-exact SHA and dispatches the full CI workflow against the tag. An existing tag
+Choose the platforms before publishing a new tag.
+
+| Request branch | Published applications |
+| --- | --- |
+| `release-request/v<VERSION>-alpha.<N>` or `codex/release-v<VERSION>-alpha.<N>` | Android |
+| `release-request/all/v<VERSION>-alpha.<N>` | Android, Windows x64 and Linux x64 |
+
+Direct tag pushes also default to Android. The all-platform request sets the
+`include_desktop` input on the tag dispatch. The desktop workflow is callable
+only from CI. It runs after the Android candidate passes tag validation.
+Both portable builds must then pass before publication. For Android-only
+releases the publisher expects the desktop job to be skipped and omits
+desktop downloads, checksums and release links.
+
+A request job with no checkout or signing environment creates a missing tag at
+the requested commit and dispatches CI against the tag. An existing tag
 pointing elsewhere is rejected. The tag workflow runs the fast checks on the tagged sources,
 runs the host Rust tests once, compiles both Android targets and starts one
-API 36 emulator. It builds both desktop archives in the same run. The publisher
-uses only artifacts from this run. Legacy requests under codex/release-v*
-are handled by the same request job.
+API 36 emulator. The publisher uses only artifacts from this run.
 
 Only the allowed tag context enters the protected `android-preview` environment.
 Its deployment rules and signing secret stay unchanged. The isolated publisher

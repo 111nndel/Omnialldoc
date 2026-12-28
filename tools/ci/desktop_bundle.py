@@ -163,7 +163,7 @@ if __name__ == '__main__':
     run('python', 'tools/sync_native_pins.py')
     metadata = destination / 'core-licenses-metadata.json'
     with metadata.open('wb') as output:
-        run('cargo', '+1.99.1', 'metadata', '--locked',
+        run('cargo', 'metadata', '--locked',
             '--format-version', '1', '--filter-platform', RUST_TARGET,
             '--manifest-path', CORE_MANIFEST, stdout=output)
     run('python', 'tools/collect_rust_licenses.py', '--metadata', metadata)
@@ -185,7 +185,7 @@ if __name__ == '__main__':
     with TemporaryDirectory(prefix='omni-desktop-') as work:
         work = Path(work)
         structured_fields(bundle, work)
-        run('cargo', '+1.99.1', 'build', '--release', '--locked', '--manifest-path',
+        run('cargo', 'build', '--release', '--locked', '--manifest-path',
             CORE_MANIFEST)
         shutil.copyfile(ROOT / 'native/artoffice_core/target/release' / core, target)
         run_core_checks(bundle, onnx, work)

@@ -26,7 +26,7 @@ import '../workspace/editor_launch.dart';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'imported_filename.dart';
 import 'office_import.dart';
@@ -2851,9 +2851,8 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
                 actions: [
                   EditorFileMenu(
                     commands: [
-                      EditorCommand(
+                      EditorCommand.open(
                         EditorKind.excel.openLabel,
-                        Icons.folder_open_outlined,
                         online && !busy ? open : null,
                       ),
                       EditorCommand(
@@ -2861,9 +2860,7 @@ class _NativeGridScreenState extends State<NativeGridScreen> {
                         Icons.save_outlined,
                         book != null && !busy ? save : null,
                       ),
-                      EditorCommand(
-                        'Новый файл',
-                        Icons.note_add_outlined,
+                      EditorCommand.create(
                         online && !busy ? create : null,
                       ),
                     ],

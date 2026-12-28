@@ -3,8 +3,7 @@ set -euo pipefail
 
 # A development-only experiment in a separate Cargo workspace. No renderer,
 # dependency or binary from this probe is installed into the application.
-rustup toolchain install 1.99.1 --profile minimal
-rustup override set 1.99.1
+rustc --version
 python tools/engine_updater.py stage --engine pdfcraft
 source_dir="$(python - <<'PY'
 import json

@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:artofficecraft_mobile/l10n/app_strings.dart';
 import 'package:artofficecraft_mobile/ui/update_panel.dart';
 import 'package:artofficecraft_mobile/platform/application_storage.dart';

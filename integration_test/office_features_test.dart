@@ -21,7 +21,7 @@ import 'package:artofficecraft_mobile/ui/pdf_viewport.dart';
 import 'package:artofficecraft_mobile/ui/sheet_viewport.dart';
 import 'package:artofficecraft_mobile/workspace/editor_launch.dart';
 import 'package:artofficecraft_mobile/workspace/editor_kind.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
@@ -1071,8 +1071,8 @@ void main() {
           storage: const AndroidApplicationStorage(),
           openFile: (kind, bytes, _) async => output[kind] = bytes,
           saveData: ({required bytes, required name, required mimeType}) async {
-            expect(name, endsWith('.txt'));
-            expect(mimeType, 'text/plain');
+            expectSync(name, endsWith('.txt'));
+            expectSync(mimeType, 'text/plain');
             exportedText = utf8.decode(bytes);
             return name;
           },

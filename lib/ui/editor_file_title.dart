@@ -2,7 +2,7 @@ import '../workspace/editor_kind.dart';
 import '../l10n/app_strings.dart';
 import 'open_files.dart';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Readable document identity shared by all four native format screens.
 class EditorFileTitle extends StatelessWidget {

@@ -7,8 +7,7 @@ case "$target" in
   x86_64-linux-android) clang=x86_64-linux-android24-clang ;;
   *) echo "Unsupported Android Rust target: $target" >&2; exit 2 ;;
 esac
-rustup toolchain install 1.99.1 --profile minimal
-rustup override set 1.99.1
+rustc --version
 rustup target add "$target"
 python tools/engine_updater.py stage
 python tools/sync_native_pins.py

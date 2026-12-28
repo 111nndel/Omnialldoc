@@ -26,13 +26,14 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show listEquals;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'imported_filename.dart';
 import 'unsaved_changes_guard.dart';
 
 import 'pdf_page_renderer.dart';
 import 'pdf_page_previews.dart';
+import 'page_search.dart' show PageTextSearch;
 
 typedef _PdfNote = ({
   int page,
@@ -96,7 +97,7 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
   }
 
   final toolPanel = GlobalKey<EditorToolPanelState>();
-  bool toolsExpanded = false, showThumbnails = false;
+  bool toolsExpanded = false, showThumbnails = false, focusMode = false;
   final pdfViewport = GlobalKey<PdfViewportState>();
   final stripViewport = GlobalKey<ContinuousPagesState>();
   EditorKind get kind => widget.djvu ? EditorKind.djvu : EditorKind.pdf;
@@ -130,9 +131,11 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
     _findMessage = null;
   }
 
-  // DjVu text is optional. Search the open session one page at a time,
-  // so navigation and cancellation can interleave with a long book search.
-  Future<PdfFindBatch> _findDjvu(String query, int page) async {
+  Future<PdfFindBatch> _findDjvu(String query, int page, int remaining) async {
+    if (_pageRenderer case final PageTextSearch search) {
+      return search.findText(_session!, query, page, remaining);
+    }
+    // Text-only renderers can still jump to the matching page.
     final result = await (_pageRenderer as PdfReadingPageRenderer)
         .readText(_session!, page);
     return (
@@ -169,8 +172,9 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
     var incomplete = false, capped = false;
     try {
       var start = 0;
+      final progress = Stopwatch()..start();
       while (start < count && hits.length < limit && !capped) {
-        final result = widget.djvu ? await _findDjvu(query, start) : await (backend as PdfSearchDocuments).pdfFind(
+        final result = widget.djvu ? await _findDjvu(query, start, limit - hits.length) : await (backend as PdfSearchDocuments).pdfFind(
           document,
           query,
           start,
@@ -182,13 +186,16 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
           return;
         }
         if (result.next <= start || result.next > count) {
-          throw const FormatException('Invalid PDF search progress');
+          throw const FormatException('Invalid search progress');
         }
         hits.addAll(result.hits);
         incomplete |= result.incomplete;
         capped = result.capped;
         start = result.next;
-        setState(() => _searchedPages = start);
+        if (progress.elapsedMilliseconds >= 80) {
+          progress.reset();
+          setState(() => _searchedPages = start);
+        }
       }
       setState(() {
         _finding = false;
@@ -222,6 +229,7 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
     setState(() {
       _findIndex = index % _findHits.length;
       selected = _findHits[_findIndex].page;
+      _previews?.scheduleAhead(selected + 1, pages.length);
     });
     queueDraft();
   }
@@ -342,7 +350,9 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
         page >= pages.length) {
       return;
     }
+    final direction = page > selected ? 1 : -1;
     setState(() => selected = page);
+    _previews?.scheduleAhead(selected + direction, pages.length);
     queueDraft();
   }
 
@@ -492,7 +502,7 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
       setState(() {
         _session = session;
         canCopy = summary['canCopy'] == true;
-        _previews = PdfPagePreviews(renderer, session);
+        _previews = PdfPagePreviews(renderer, session, prefetch: renderer is PdfInspectingPageRenderer);
         contents = data;
         _resetFind();
         pages = nextPages;
@@ -504,6 +514,7 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
           _viewDocument = Object();
         }
         selected = page.clamp(0, pages.length - 1);
+        _previews!.scheduleAhead(selected + 1, pages.length);
         changed = edited;
         placement = null;
         if (name != null) {
@@ -1114,7 +1125,8 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
       recognize: busy || session == null || !_pageRenderer.supportsOcr
           ? null
           : () => _pageRenderer.recognize(session, page),
-      addLayer: busy || session == null
+      readOnly: widget.djvu,
+      addLayer: widget.djvu || busy || session == null
           ? null
           : (words) {
               if (session != _session || page != selected) return;
@@ -1261,6 +1273,7 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
     redo: !busy && history.canRedo ? () => restoreHistory(false) : null,
     sections: officeSections(
       kind.extension,
+      exclude: {if (!_pageRenderer.supportsOcr) 'Скан и OCR'},
       leading: {
         'Чтение': [
           pageJumpTool(
@@ -1308,10 +1321,6 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
         ],
       },
       overrides: {
-        'Извлечь текст': EditorTool(
-          'Извлечь текст', Icons.subject,
-          onPressed: busy || _session == null ? null : _exportText,
-        ),
         'Поиск': EditorTool(
           'Поиск',
           Icons.search,
@@ -1626,13 +1635,19 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
   Widget build(BuildContext context) {
     final available = widget.djvu || engine != null;
     return UnsavedChangesGuard(
-      interceptBack: toolsExpanded,
-      onInterceptBack: () => toolPanel.currentState?.handleBack(),
+      interceptBack: focusMode || toolsExpanded,
+      onInterceptBack: () {
+        if (focusMode) {
+          setState(() => focusMode = false);
+        } else {
+          toolPanel.currentState?.handleBack();
+        }
+      },
       onDiscard: widget.draft?.discard,
       dirty: changed,
       busy: busy,
       child: Scaffold(
-        bottomNavigationBar: contents != null
+        bottomNavigationBar: contents != null && !focusMode
             ? Padding(
                 padding: EdgeInsets.only(
                   bottom: MediaQuery.viewInsetsOf(context).bottom,
@@ -1640,7 +1655,7 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
                 child: editorPanel(),
               )
             : null,
-        appBar: toolsExpanded
+        appBar: toolsExpanded || focusMode
             ? null
             : AppBar(
                 toolbarHeight: (MediaQuery.textScalerOf(context).scale(31) + 12)
@@ -1658,9 +1673,8 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
                 actions: [
                   EditorFileMenu(
                     commands: [
-                      EditorCommand(
+                      EditorCommand.open(
                         kind.openLabel,
-                        Icons.folder_open_outlined,
                         available && !busy ? open : null,
                       ),
                       if (!widget.djvu) EditorCommand(
@@ -1677,9 +1691,7 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
                             ? _exportText
                             : null,
                       ),
-                      if (!widget.djvu) EditorCommand(
-                        'Новый файл',
-                        Icons.note_add_outlined,
+                      if (!widget.djvu) EditorCommand.create(
                         available && !busy ? create : null,
                       ),
                     ],
@@ -1687,7 +1699,7 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
                 ],
               ),
         body: SafeArea(
-          bottom: false,
+          bottom: focusMode,
           child: !available
               ? const Center(child: UiText('PDFCraft Rust недоступен'))
               : contents == null && widget.djvu
@@ -1710,8 +1722,14 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
                 )
               : Column(
                   children: [
-                    Expanded(child: pageCanvas()),
-                    if (showThumbnails && !toolsExpanded && placement == null)
+                    Expanded(
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.translucent,
+                        onTap: focusMode ? () => setState(() => focusMode = false) : null,
+                        child: pageCanvas(),
+                      ),
+                    ),
+                    if (!focusMode && showThumbnails && !toolsExpanded && placement == null)
                       SizedBox(
                         height: 136,
                         child: ListView.builder(
@@ -1720,6 +1738,7 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
                           itemBuilder: (c, i) => pageThumb(i),
                         ),
                       ),
+                    if (!focusMode) ...[
                     if (_findHit != null && !toolsExpanded && placement == null)
                       _findBar()
                     else
@@ -1735,6 +1754,12 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
                                 style: Theme.of(context).textTheme.bodySmall,
                               ),
                             ),
+                            if (placement == null && !toolsExpanded)
+                              IconButton(
+                                tooltip: tr(context, 'Скрыть панели'),
+                                onPressed: busy ? null : () => setState(() => focusMode = true),
+                                icon: const Icon(Icons.fullscreen),
+                              ),
                             if (placement != null)
                               IconButton(
                                 tooltip: tr(context, 'Отмена'),
@@ -1754,6 +1779,7 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
                           ],
                         ),
                       ),
+                    ],
                     if (busy) const LinearProgressIndicator(),
                   ],
                 ),

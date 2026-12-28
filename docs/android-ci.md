@@ -2,12 +2,15 @@
 
 The `Android 16 emulator and editor scenarios` job runs on a GitHub-hosted
 Ubuntu 24.04 machine. It does not need a contributor's PC, a self-hosted runner,
-an attached phone, or the preview signing key. A release tag or a manual full check starts this job.
+an attached phone, or the preview signing key. A release tag, a `checks/full/**`
+branch or a manual full check starts this job.
 Pull requests use fast checks. A merge into main starts no emulator.
-Publication requires a successful emulator job, ARM64 package and desktop builds.
+Every publication requires a successful emulator job and ARM64 package.
+Only [multiplatform releases](CI_AND_SIGNING.md#release-without-a-contributor-pc)
+also require Windows and Linux builds.
 
 The ARM64 job runs the host Rust tests once. The emulator job stages the
-same four upstream source pins and compiles
+same five upstream source pins and compiles
 the Rust core for x86_64 with 16-KiB ELF alignment. Flutter/Java/NDK match the
 ordinary build. A pinned emulator-runner action starts an API 36 Google APIs
 x86_64 image with the Pixel 7 hardware profile and KVM acceleration.
@@ -56,7 +59,7 @@ The script rejects physical-device serials. A failed suite stops before ordinary
 app checks and cannot satisfy the publication dependency.
 
 References: [emulator runner source](https://github.com/ReactiveCircus/android-emulator-runner/tree/a421e43855164a8197daf9d8d40fe71c6996bb0d)
-and [Flutter integration screenshot driver](https://github.com/flutter/flutter/blob/c197ca5199e9ee5661e865596c9c07294dfab51c/packages/integration_test/lib/integration_test_driver_extended.dart).
+and [Flutter integration screenshot driver](https://github.com/flutter/flutter/blob/fd84ba6db81a704a5cc59ea539c3ecc244c930b3/packages/integration_test/lib/integration_test_driver_extended.dart).
 
 The ordinary-app recent-copy scenario also checks clear cancellation, long-press
 selection, batch removal, Undo, persistence after force-stop, favorite retention,

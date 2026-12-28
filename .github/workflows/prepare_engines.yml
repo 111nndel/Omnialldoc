@@ -32,9 +32,7 @@ jobs:
           persist-credentials: false
       - name: Install pinned Rust
         if: github.event_name != 'schedule'
-        run: |
-          rustup toolchain install 1.99.1 --profile minimal
-          rustup override set 1.99.1
+        run: rustc --version
       - name: Report upstream engine and model changes without modifying pins
         id: upstream
         # Keep building adapter tests when a metadata service is down.

@@ -7,8 +7,7 @@ import 'native/pdf_page_renderer.dart';
 import 'dart:async';
 import 'dart:io';
 
-import 'package:flutter/material.dart';
-import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'l10n/app_strings.dart';
 import 'l10n/language_settings.dart';

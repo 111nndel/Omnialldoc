@@ -7,7 +7,7 @@ import 'package:artofficecraft_mobile/main.dart';
 import 'package:artofficecraft_mobile/ui/office_theme.dart';
 import 'package:artofficecraft_mobile/workspace/draft_store.dart';
 import 'package:artofficecraft_mobile/workspace/workspace_store.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -124,16 +124,16 @@ void main() {
       tester.view.resetDevicePixelRatio();
     });
     await tester.pumpWidget(MaterialApp(home: const HomeScreen()));
-    expect(find.text('Создать файл'), findsOneWidget);
+    expect(find.text('Быстрый доступ'), findsOneWidget);
     expect(find.byTooltip('Шаблоны'), findsNothing);
     await tester.tap(find.byTooltip('Настройки'));
     await tester.pumpAndSettle();
     expect(find.text('Обновления приложения'), findsOneWidget);
-    expect(find.text('Создать файл'), findsNothing);
+    expect(find.text('Быстрый доступ'), findsNothing);
     expect(find.byType(TextField), findsNothing);
     await tester.tap(find.byTooltip('Главная'));
     await tester.pumpAndSettle();
-    expect(find.text('Создать файл'), findsOneWidget);
+    expect(find.text('Быстрый доступ'), findsOneWidget);
     expect(find.text('Шаблоны'), findsNothing);
     await tester.tap(find.byTooltip('Файлы'));
     await tester.pumpAndSettle();

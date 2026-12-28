@@ -1,7 +1,7 @@
 import 'open_files.dart';
 import '../l10n/app_strings.dart';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'document_color_settings.dart';
 import 'office_theme.dart';
@@ -17,8 +17,15 @@ const officeColors = [
   ('Фиолетовый', '#7B45A0'),
 ];
 
+enum _FileAction { open, create }
+
 class EditorCommand {
-  const EditorCommand(this.label, this.icon, this.onPressed);
+  const EditorCommand(this.label, this.icon, this.onPressed) : _action = null;
+  const EditorCommand.open(this.label, this.onPressed)
+      : icon = Icons.folder_open_outlined, _action = _FileAction.open;
+  const EditorCommand.create(this.onPressed)
+      : label = 'Новый файл', icon = Icons.note_add_outlined, _action = _FileAction.create;
+  final _FileAction? _action;
   final String label;
   final IconData icon;
   final VoidCallback? onPressed;
@@ -418,9 +425,9 @@ class EditorFileMenu extends StatelessWidget {
       icon: const Icon(Icons.more_horiz),
       onSelected: (i) async {
         if (i < commands.length) {
-          if (tabs!=null && commands[i].icon==Icons.folder_open_outlined) {
+          if (tabs!=null && commands[i]._action == _FileAction.open) {
             tabs.pick();
-          } else if (tabs!=null && commands[i].icon==Icons.note_add_outlined) {
+          } else if (tabs!=null && commands[i]._action == _FileAction.create) {
             tabs.create();
           } else {
             commands[i].onPressed?.call();

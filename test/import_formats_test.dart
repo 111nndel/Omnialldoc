@@ -10,7 +10,7 @@ import 'package:artofficecraft_mobile/platform/incoming_documents.dart';
 import 'package:artofficecraft_mobile/ui/editor_tools.dart';
 import 'package:artofficecraft_mobile/workspace/editor_kind.dart';
 import 'package:artofficecraft_mobile/workspace/editor_launch.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'pdf_session_lifetime_test.dart' show MemoryPdfRenderer;
@@ -145,6 +145,17 @@ void main() {
       );
       expect(panel.readOnly, isTrue);
       expect(panel.sections.map((s) => s.label), ['Чтение', 'Экспорт']);
+      expect(panel.sections.last.tools.map((tool) => tool.label),
+          ['Скан и OCR', 'Конвертация']);
+      expect(panel.sections.expand((s) => s.tools).where((tool) => tool.pending), isEmpty);
+      await tester.tap(find.byTooltip('Скрыть панели'));
+      await tester.pumpAndSettle();
+      expect(find.byType(AppBar), findsNothing);
+      expect(find.byType(EditorToolPanel), findsNothing);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.byType(EditorToolPanel), findsOneWidget);
+      expect(renderer.opened, 1);
       await tester.tap(find.byKey(const Key('tool-section-caption')));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Чтение').last);

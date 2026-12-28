@@ -6,12 +6,13 @@ import re
 import shutil
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from verify_android_apk import verify, verify_release_manifest, verify_update_permissions
 from offline_models import LOCK as OFFLINE_MODELS_LOCK, export_packs, verify_apk as verify_models
-
+from rewrite_release_metadata import DESKTOP, render
 
 from structured_ocr import (
     BUILD as OCR_BUILD, MODEL_LOCK, RDOCS_PORT_COMMIT, RDOCS_REFERENCE_COMMIT,
@@ -31,6 +32,13 @@ def release_tag(ref, version):
     if not re.fullmatch('v' + re.escape(version) + r'-alpha\.[0-9]+', tag):
         raise ValueError('Release ref must match the application version')
     return tag
+
+
+def release_assets(repo, version, tag, *, include_desktop):
+    assets = [f'{repo.split("/")[-1]}-{version}-arm64-preview.apk', 'SHA256SUMS.txt']
+    if tag and include_desktop:
+        assets.extend(filename for _, filename in DESKTOP)
+    return assets
 
 
 def main():
@@ -73,6 +81,8 @@ def main():
     pins = json.loads(Path('upstream/engines.lock.json').read_text())
     models = json.loads(Path(OFFLINE_MODELS_LOCK).read_bytes())
     structured = json.loads((OCR_BUILD / 'russian-docs-reference' / MODEL_LOCK).read_bytes())
+    sdk = json.loads(Path('tools/ci/flutter.json').read_text())
+    rust = tomllib.loads(Path('rust-toolchain.toml').read_text())['toolchain']['channel']
     metadata = dict(sourceCommit=os.environ['GITHUB_SHA'], version=name,
                     versionCode=2000 + int(base), workflowRun=os.environ['GITHUB_RUN_ID'],
                     sha256BeforeSigning=file_sha256(apk),
@@ -82,15 +92,13 @@ def main():
                     onnxRuntime=models['onnxRuntime'],
                     checks=report, updatePermissionsVerified=True,
                     documentProcessing='on-device image OCR and dictation; bundled models',
-                    flutter='3.47.9', dart='3.13.7', rust='1.99.1', ndk='28.2.13676358')
+                    flutter=sdk['flutter'], dart=sdk['dart'], rust=rust, ndk='28.2.13676358')
     (dest / 'build-info.json').write_text(json.dumps(metadata, indent=2) + '\n')
     (dest / 'verification.json').write_text(json.dumps(report, indent=2) + '\n')
     (dest / 'permissions.txt').write_text(permissions)
-    from rewrite_release_metadata import DESKTOP, render
     current_tag = tag or f'v{name}-alpha.1'
     repo = os.environ['GITHUB_REPOSITORY']
-    assets = [f'{repo.split("/")[-1]}-{name}-arm64-preview.apk', 'SHA256SUMS.txt',
-              *(filename for _, filename in DESKTOP)]
+    assets = release_assets(repo, name, tag, include_desktop=os.getenv('INCLUDE_DESKTOP') == 'true')
     notes = render(repo, current_tag, assets,
                    os.environ['GITHUB_SHA'], os.environ['GITHUB_RUN_ID'])
     (dest / 'release-notes.md').write_text(notes, encoding='utf-8')

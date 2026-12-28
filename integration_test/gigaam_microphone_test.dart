@@ -8,7 +8,7 @@ import 'package:artofficecraft_mobile/dictation/gigaam_dictation.dart';
 import 'package:artofficecraft_mobile/platform/application_storage.dart';
 import 'package:artofficecraft_mobile/platform/bundled_pdf_image_ocr.dart';
 import 'package:artofficecraft_mobile/main.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 

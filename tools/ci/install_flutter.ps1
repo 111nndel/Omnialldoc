@@ -5,8 +5,9 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
-$version = '3.47.9'
-$revision = 'c197ca5199e9ee5661e865596c9c07294dfab51c'
+$pins = Get-Content -Raw (Join-Path $PSScriptRoot flutter.json) | ConvertFrom-Json
+$version = $pins.flutter
+$revision = $pins.revision
 $sdk = Join-Path $env:RUNNER_TEMP flutter
 
 if (!(Test-Path (Join-Path $sdk .git))) {

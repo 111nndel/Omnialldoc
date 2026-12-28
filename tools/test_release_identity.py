@@ -1,5 +1,6 @@
 import importlib.util
 from pathlib import Path
+import re
 import tempfile
 import unittest
 
@@ -7,10 +8,17 @@ spec = importlib.util.spec_from_file_location('candidate', Path(__file__).parent
 candidate = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(candidate)
 
-from rewrite_release_metadata import prepare, render
+from rewrite_release_metadata import notes_for, prepare, render
 
 
 class ReleaseIdentityTests(unittest.TestCase):
+    def test_current_candidate_has_valid_english_notes(self):
+        manifest = (Path(__file__).resolve().parents[1] / 'pubspec.yaml').read_text(encoding='utf-8')
+        version = re.search(r'^version: ([0-9]+[.][0-9]+[.][0-9]+)[+]', manifest, re.M)
+        self.assertIsNotNone(version)
+        name, _ = notes_for(f'v{version[1]}-alpha.1')
+        self.assertEqual(name, f'release-{version[1]}-alpha.1.md')
+
     def test_compact_notes_use_uploaded_assets_and_preserve_provenance(self):
         tag = 'v0.83.0-alpha.2'
         old = 'ArtOfficeCraft-Mobile-0.83.0-arm64-preview.apk'
@@ -47,6 +55,24 @@ class ReleaseIdentityTests(unittest.TestCase):
             self.assertEqual(candidate.release_tag(prefix + 'v0.24.0-alpha.2', '0.24.0'), '')
         self.assertEqual(candidate.release_tag('refs/heads/codex/editor-fix', '0.24.0'), '')
         self.assertEqual(candidate.release_tag('refs/pull/2/merge', '0.24.0'), '')
+
+    def test_only_explicit_multiplatform_releases_link_desktop_builds(self):
+        repo = '111nndel/Omnialldoc'
+        tag = 'v0.90.0-alpha.1'
+        for ref, requested, desktop in [
+                ('refs/heads/checks/full/qa', False, False),
+                ('refs/heads/main', True, False),
+                ('refs/tags/' + tag, False, False),
+                ('refs/tags/' + tag, True, True)]:
+            with self.subTest(ref=ref, requested=requested):
+                actual_tag = candidate.release_tag(ref, '0.90.0')
+                assets = candidate.release_assets(repo, '0.90.0', actual_tag, include_desktop=requested)
+                notes = render(repo, actual_tag or tag, assets)
+                self.assertIn('Omnialldoc-0.90.0-arm64-preview.apk', notes)
+                self.assertIn('SHA256SUMS.txt', notes)
+                for archive in ('Omnialldoc-Windows-x64.zip', 'Omnialldoc-Linux-x64.tar.gz'):
+                    self.assertEqual(archive in notes, desktop)
+
     def test_mismatched_or_malformed_release_request_fails_closed(self):
         for suffix in ('v0.23.0-alpha.1', 'v0.24.0', 'v0.24.0-alpha.1/x', 'v0.24.0-alpha.1\n'):
             with self.assertRaises(ValueError):

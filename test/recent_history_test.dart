@@ -8,8 +8,7 @@ import 'package:artofficecraft_mobile/ui/office_theme.dart';
 import 'package:artofficecraft_mobile/workspace/draft_store.dart';
 import 'package:artofficecraft_mobile/workspace/editor_kind.dart';
 import 'package:artofficecraft_mobile/workspace/workspace_store.dart';
-import 'package:flutter/material.dart';
-import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'draft_test_io.dart';
@@ -209,7 +208,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('Убрано из недавних'), findsOneWidget);
         expect(tester.takeException(), isNull);
-        await tester.pump(const Duration(seconds: 4));
+        await tester.pump(const Duration(seconds: 7));
         expect(find.text('Убрано из недавних'), findsOneWidget);
         await tester.pump(const Duration(seconds: 2));
         await tester.pumpAndSettle();

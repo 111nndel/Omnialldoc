@@ -26,7 +26,7 @@ import '../workspace/editor_launch.dart';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'imported_filename.dart';
 import 'office_import.dart';
@@ -1439,9 +1439,8 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
                     ),
                   EditorFileMenu(
                     commands: [
-                      EditorCommand(
+                      EditorCommand.open(
                         EditorKind.word.openLabel,
-                        Icons.folder_open_outlined,
                         enabled && !busy ? openDocument : null,
                       ),
                       EditorCommand(
@@ -1449,9 +1448,7 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
                         Icons.save_outlined,
                         document != null && !busy ? saveAs : null,
                       ),
-                      EditorCommand(
-                        'Новый файл',
-                        Icons.note_add_outlined,
+                      EditorCommand.create(
                         enabled && !busy ? createNew : null,
                       ),
                     ],

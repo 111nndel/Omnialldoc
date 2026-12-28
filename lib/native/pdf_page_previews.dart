@@ -7,27 +7,60 @@ import 'pdf_page_renderer.dart';
 
 typedef _Page = ({int index, bool thumbnail});
 
-/// A session's page previews share one render slot. Only mounted consumers
-/// keep queued renders alive, and visible pages take priority over thumbnails.
+/// One render at a time. Visible pages take precedence over thumbnails.
+/// After navigation settles, use an idle slot for one adjacent page.
 class PdfPagePreviews {
-  PdfPagePreviews(this._renderer, this._session);
+  PdfPagePreviews(this._renderer, this._session, {this.prefetch = true});
+
+  final bool prefetch;
 
   final PdfPageRenderer _renderer;
   final int _session;
   final _pending = <_Page, _Preview>{};
-  final _pages = <int, Future<Uint8List?>>{};
-  final _thumbnails = <int, Future<Uint8List?>>{};
+  final _pages = _ImageCache(6, 20 * 1024 * 1024);
+  final _thumbnails = _ImageCache(24, 2 * 1024 * 1024);
+  Timer? _timer;
+  int? _ahead;
+
+  void scheduleAhead(int page, int count) {
+    _timer?.cancel();
+    _ahead = null;
+    if (!prefetch ||
+        _closed ||
+        page < 0 ||
+        page >= count ||
+        _pages.contains(page)) {
+      return;
+    }
+    _timer = Timer(const Duration(milliseconds: 160), () {
+      _ahead = page;
+      _warm();
+    });
+  }
+
+  void _warm() {
+    final page = _ahead;
+    if (page == null || _closed || _rendering) return;
+    _ahead = null;
+    if (_pages.contains(page)) return;
+    final request = _request((index: page, thumbnail: false));
+    // A speculative failure must not stop navigation or poison a later retry.
+    unawaited(
+      request.image
+          .then<void>((_) {}, onError: (Object _) {})
+          .whenComplete(request.release),
+    );
+  }
+
   bool _rendering = false;
   bool _closed = false;
 
   _Reservation _request(_Page page) {
     if (_closed) return (image: SynchronousFuture(null), release: () {});
-    final cache = page.thumbnail ? _thumbnails : _pages;
-    final ready = cache.remove(page.index);
-    if (ready != null) {
-      cache[page.index] = ready;
-      return (image: ready, release: () {});
-    }
+    final ready =
+        (page.thumbnail ? _thumbnails : _pages).get(page.index) ??
+        (page.thumbnail ? _pages.get(page.index) : null);
+    if (ready != null) return (image: ready, release: () {});
     final preview = _pending.putIfAbsent(page, _Preview.new);
     preview.users++;
     if (!_rendering) {
@@ -62,10 +95,7 @@ class PdfPagePreviews {
         );
         if (!_closed) {
           final cache = page.thumbnail ? _thumbnails : _pages;
-          cache[page.index] = SynchronousFuture(png);
-          if (cache.length > (page.thumbnail ? 24 : 6)) {
-            cache.remove(cache.keys.first);
-          }
+          cache.put(page.index, png);
         }
         preview.result.complete(png);
       } catch (error, stack) {
@@ -75,16 +105,52 @@ class PdfPagePreviews {
       }
     }
     _rendering = false;
+    _warm();
   }
 
   void close() {
     _closed = true;
+    _timer?.cancel();
+    _ahead = null;
     for (final preview in _pending.values) {
       if (!preview.started) preview.result.complete(null);
     }
     _pending.clear();
     _pages.clear();
     _thumbnails.clear();
+  }
+}
+
+// Keep the Future identity stable on cache hits, even during pinch and pan.
+class _ImageCache {
+  _ImageCache(this.maxEntries, this.maxBytes);
+  final int maxEntries, maxBytes;
+  final _entries = <int, ({int bytes, Future<Uint8List?> image})>{};
+  int _bytes = 0;
+
+  bool contains(int index) => _entries.containsKey(index);
+
+  Future<Uint8List?>? get(int index) {
+    final entry = _entries.remove(index);
+    if (entry == null) return null;
+    _entries[index] = entry;
+    return entry.image;
+  }
+
+  void put(int index, Uint8List png) {
+    final size = png.lengthInBytes;
+    if (size > maxBytes) return;
+    _bytes -= _entries.remove(index)?.bytes ?? 0;
+    _entries[index] = (bytes: size, image: SynchronousFuture(png));
+    _bytes += size;
+    while (_entries.length > maxEntries || _bytes > maxBytes) {
+      _bytes -= _entries.remove(_entries.keys.first)!.bytes;
+    }
+  }
+
+  void clear() {
+    _entries.clear();
+    _bytes = 0;
   }
 }
 
