@@ -1071,8 +1071,8 @@ void main() {
           storage: const AndroidApplicationStorage(),
           openFile: (kind, bytes, _) async => output[kind] = bytes,
           saveData: ({required bytes, required name, required mimeType}) async {
-            expect(name, endsWith('.txt'));
-            expect(mimeType, 'text/plain');
+            expectSync(name, endsWith('.txt'));
+            expectSync(mimeType, 'text/plain');
             exportedText = utf8.decode(bytes);
             return name;
           },

@@ -19,22 +19,24 @@ void captureExports(
     messenger.setMockMethodCallHandler(documentChannel, null);
     return;
   }
+  // A platform callback can run in the live test zone during a guarded pump.
+  // expectSync still validates the payload without starting another test API.
   messenger.setMockMethodCallHandler(dialog, (call) async {
     if (call.method == 'pickFile' && pick != null) return pick;
-    expect(call.method, 'saveFile');
+    expectSync(call.method, 'saveFile');
     await capture((call.arguments as Map)['data'] as Uint8List);
     return '/test/export';
   });
   const uri = 'content://test.documents/exports/1';
   messenger.setMockMethodCallHandler(documentChannel, (call) async {
     if (call.method == 'createUri') {
-      expect((call.arguments as Map)['name'], isNotEmpty);
-      expect((call.arguments as Map)['mime'], isNotEmpty);
+      expectSync((call.arguments as Map)['name'], isNotEmpty);
+      expectSync((call.arguments as Map)['mime'], isNotEmpty);
       return uri;
     }
-    expect(call.method, 'replaceUri');
-    expect((call.arguments as Map)['uri'], uri);
-    expect((call.arguments as Map)['expected'], isNull);
+    expectSync(call.method, 'replaceUri');
+    expectSync((call.arguments as Map)['uri'], uri);
+    expectSync((call.arguments as Map)['expected'], isNull);
     await capture(
       await File((call.arguments as Map)['path'] as String).readAsBytes(),
     );

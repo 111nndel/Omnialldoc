@@ -1,6 +1,6 @@
 # Omnialldoc 0.91.0
 
-## What's new
+## What's New
 
 - Open a DJVU or DJV book directly from the fifth Home card. Compact cards keep long titles on one line. Recent file filters wrap on small screens.
 - The tab switcher has a neutral counter and one file picker. Mark favorites in place and search by filename when more than five tabs are open.
@@ -9,7 +9,7 @@
 - Large scans of up to 67,108,864 pixels per page can now open with bounded output sizes. The decoder shares its 64 MiB render cache between active books.
 - The reader reuses previews, loads an adjacent page after navigation settles, and uses embedded DjVu thumbnails when available. PDF and DjVu share the same bounded preview cache and zoom controls.
 
-## Limits
+## Known Limitations
 
 - DjVu is read-only. Files must be self-contained and within 64 MiB. Search uses the existing text layer and shows up to 512 results. Without coordinates it can jump to a matching page. OCR runs on demand and does not change the book.
 - Saving legacy Office imports still uses editable DOCX, XLSX or PPTX copies. Original DOC, XLS and PPT files are preserved.

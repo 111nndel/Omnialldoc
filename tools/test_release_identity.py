@@ -1,5 +1,6 @@
 import importlib.util
 from pathlib import Path
+import re
 import tempfile
 import unittest
 
@@ -7,10 +8,17 @@ spec = importlib.util.spec_from_file_location('candidate', Path(__file__).parent
 candidate = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(candidate)
 
-from rewrite_release_metadata import prepare, render
+from rewrite_release_metadata import notes_for, prepare, render
 
 
 class ReleaseIdentityTests(unittest.TestCase):
+    def test_current_candidate_has_valid_english_notes(self):
+        manifest = (Path(__file__).resolve().parents[1] / 'pubspec.yaml').read_text(encoding='utf-8')
+        version = re.search(r'^version: ([0-9]+[.][0-9]+[.][0-9]+)[+]', manifest, re.M)
+        self.assertIsNotNone(version)
+        name, _ = notes_for(f'v{version[1]}-alpha.1')
+        self.assertEqual(name, f'release-{version[1]}-alpha.1.md')
+
     def test_compact_notes_use_uploaded_assets_and_preserve_provenance(self):
         tag = 'v0.83.0-alpha.2'
         old = 'ArtOfficeCraft-Mobile-0.83.0-arm64-preview.apk'

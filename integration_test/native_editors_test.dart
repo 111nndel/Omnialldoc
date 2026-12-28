@@ -35,6 +35,15 @@ import 'document_dialogs.dart';
 
 void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  // Frame settlement alone does not guarantee completion of staged file IO.
+  Future<void> waitForExport(WidgetTester tester, bool Function() ready) async {
+    for (var i = 0; i < 240 && !ready(); i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    expect(ready(), isTrue, reason: 'Missing output from Save As');
+    await tester.pumpAndSettle();
+  }
+
   Future<void> capture(WidgetTester tester, String name) async {
     await tester.pumpAndSettle();
     await binding.takeScreenshot('native_editors-$name');
@@ -155,8 +164,10 @@ void main() {
         'aoc-inline-save-',
       );
       final savedFile = File('${saveDirectory.path}/edited.docx');
+      var written = false;
       captureExports((data) async {
         await savedFile.writeAsBytes(data, flush: true);
+        written = true;
       });
       try {
         await tester.tap(find.byTooltip('Свернуть инструменты'));
@@ -166,7 +177,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(field.controller!.text, finalText, reason: 'after file menu');
         await tester.tap(find.text('Сохранить как DOCX'));
-        await tester.pumpAndSettle();
+        await waitForExport(tester, () => written);
         final saved = await word.inspect(await savedFile.readAsBytes());
         expect(saved['paragraphs'], contains(finalText));
         expect((saved['blocks'] as List).first['runs'][0]['italic'], isTrue);
@@ -272,7 +283,7 @@ void main() {
         await tester.tap(find.byTooltip('Меню файла'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('Сохранить копию'));
-        await tester.pumpAndSettle();
+        await waitForExport(tester, () => gridExport != null);
         final reread = await grid.inspect(gridExport!);
         final c = reread['sheets'][0]['cells']['A1'];
         expect(c['input'], '0.75');
@@ -959,7 +970,7 @@ void main() {
         await tester.tap(find.byTooltip('Меню файла'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('Сохранить копию'));
-        await tester.pumpAndSettle();
+        await waitForExport(tester, () => exported != null);
         final reread = await backend.inspectGrid(exported!, window, 'AA1000');
         expect(reread['selection']['input'], '=A1*4');
         expect(reread['selection']['display'], '60');
@@ -1079,7 +1090,7 @@ void main() {
         await tester.tap(find.byTooltip('Меню файла'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('Сохранить копию'));
-        await tester.pumpAndSettle();
+        await waitForExport(tester, () => exported != null);
         final saved = await backend.inspectGrid(
           exported!,
           const GridWindow(0, 0, 0),
@@ -1195,7 +1206,7 @@ void main() {
         await tester.tap(find.byTooltip('Меню файла'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('Сохранить копию'));
-        await tester.pumpAndSettle();
+        await waitForExport(tester, () => exported != null);
         final reopened = await backend.inspectGrid(
           exported!,
           const GridWindow(0, 0, 0),
@@ -1304,7 +1315,7 @@ void main() {
         await tester.tap(find.byTooltip('Меню файла'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('Сохранить копию'));
-        await tester.pumpAndSettle();
+        await waitForExport(tester, () => exported != null);
         final selected = await backend.inspectGrid(
           exported!,
           const GridWindow(0, 200, 2),
