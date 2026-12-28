@@ -13,6 +13,8 @@ import '../native/grid_layout.dart';
 import '../native/grid_window.dart';
 import '../native/grid_selection.dart';
 
+typedef SheetView = ({double zoom, double x, double y});
+
 /// Document geometry is zoomed; editor controls remain outside this viewport.
 class SheetViewport extends StatefulWidget {
   const SheetViewport({
@@ -22,7 +24,8 @@ class SheetViewport extends StatefulWidget {
     required this.rowBuilder,
     required this.header,
     this.rowExtent = 56,
-  }) : columnCount = null,
+  }) : initialView = null,
+       columnCount = null,
        cellBuilder = null,
        columnHeaderBuilder = null,
        rowHeaderBuilder = null,
@@ -48,6 +51,7 @@ class SheetViewport extends StatefulWidget {
     required this.columnHeaderBuilder,
     required this.rowHeaderBuilder,
     required this.corner,
+    this.initialView,
     this.onWindowChanged,
     this.layout,
     this.onResize,
@@ -66,6 +70,7 @@ class SheetViewport extends StatefulWidget {
        width = rowHeaderExtent + columnCount * columnExtent,
        rowBuilder = null,
        header = null;
+  final SheetView? initialView;
   final double width,
       rowExtent,
       columnExtent,
@@ -277,10 +282,20 @@ class SheetViewportState extends State<SheetViewport>
     transform.value = Matrix4.identity();
   }
 
-  void restoreView(double scale, double x, double y) {
-    if(!scale.isFinite || !x.isFinite || !y.isFinite || scale<=0)return;
-    _inertia.stop();
-    _matrix(scale,x,y);
+  // Apply the stored transform before constructing any cells or reporting
+  // a visible window. The first layout has the bounds needed for clamping.
+  bool _firstLayout = true;
+  void _restoreInitialView() {
+    _firstLayout = false;
+    final view = widget.initialView;
+    if (view == null ||
+        !view.zoom.isFinite ||
+        view.zoom <= 0 ||
+        !view.x.isFinite ||
+        !view.y.isFinite) {
+      return;
+    }
+    _matrix(view.zoom.clamp(minimumZoom, 5.0), view.x, view.y);
   }
 
   void goToCell(int row, int column) {
@@ -918,6 +933,7 @@ class SheetViewportState extends State<SheetViewport>
     builder: (context, box) {
       final cellMode = widget.cellBuilder != null;
       _size = box.biggest;
+      if (_firstLayout) _restoreInitialView();
       return ClipRect(
         child: ColoredBox(
           color: DocumentColors.of(context).paper,

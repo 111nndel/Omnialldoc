@@ -4,19 +4,26 @@ import 'open_files.dart';
 
 import 'package:material_ui/material_ui.dart';
 
-/// Readable document identity shared by all four native format screens.
+double editorToolbarHeight(BuildContext context) =>
+    (MediaQuery.textScalerOf(context).scale(31) + 12)
+        .clamp(72.0, 144.0)
+        .toDouble();
+
+/// Readable document identity shared by all editors.
 class EditorFileTitle extends StatelessWidget {
   const EditorFileTitle({
     super.key,
     required this.filename,
     required this.status,
     required this.color,
+    this.showSaveStatus = true,
   });
   final String filename, status;
   final Color color;
+  final bool showSaveStatus;
   @override
   Widget build(BuildContext context) {
-    final session = EditorWorkspace.of(context)?.draft;
+    final session = showSaveStatus ? EditorWorkspace.of(context)?.draft : null;
     final label = session != null && session.status.isNotEmpty
         ? '${session.kind.format}${tr(context, session.status)}'
         : status;

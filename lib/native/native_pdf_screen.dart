@@ -18,6 +18,8 @@ import '../ui/editor_tools.dart';
 import 'document_backend.dart';
 import 'document_history.dart';
 import '../ui/editor_file_title.dart';
+import '../ui/editor_startup.dart';
+import '../workspace/bookmarks.dart';
 import '../workspace/editor_launch.dart';
 
 import 'dart:async';
@@ -71,7 +73,8 @@ class NativePdfScreen extends StatefulWidget {
   State<NativePdfScreen> createState() => _NativePdfScreenState();
 }
 
-class _NativePdfScreenState extends State<NativePdfScreen> {
+class _NativePdfScreenState extends State<NativePdfScreen>
+    with EditorStartup<NativePdfScreen> {
   bool restoringDraft = false, draftQueued = false;
   void draftStatusChanged() {
     if (mounted) setState(() {});
@@ -354,6 +357,29 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
     setState(() => selected = page);
     _previews?.scheduleAhead(selected + direction, pages.length);
     queueDraft();
+  }
+
+  DocumentPlace _bookmarkPlace() {
+    final cursor = widget.draft?.live?.position;
+    final fraction =
+        reading.value == ReadingMode.continuous && cursor?['page'] == selected
+        ? (cursor?['fraction'] as num?)?.toDouble() ?? 0.0
+        : 0.0;
+    return documentPlace(selected, offset: fraction);
+  }
+
+  void _jumpToBookmark(DocumentPlace place) {
+    if (busy) return;
+    if (place.index < 0 ||
+        place.index >= pages.length ||
+        !place.offset.isFinite) {
+      tip('Эта позиция больше недоступна');
+      return;
+    }
+    setState(_resetFind);
+    if (place.index == selected) pdfViewport.currentState?.fitPage();
+    jumpToPage(place.index);
+    stripViewport.currentState?.revealBookmark(place.offset);
   }
 
   void jumpToPage(int page) {
@@ -1207,25 +1233,22 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
     unawaited(reading.load());
     restoringDraft = widget.launch?.recovery != null;
     widget.draft?.addListener(draftStatusChanged);
-    final request = widget.launch;
-    if (request != null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
+    startEditor(
+      widget.launch,
+      create: widget.djvu ? null : create,
+      open: (request) => execute(() async {
+        final bytes = await request.readDocument();
         if (!mounted) return;
-        if (request.hasDocument) {
-          execute(() async {
-            final bytes = await request.readDocument();
-            if (!mounted) return;
-            await load(bytes, name: request.name,
-                page: widget.draft?.live?.position['page'] as int? ?? 0);
-            if (!mounted) return;
-            restoreDraft(request.recovery);
-            if (request.recovery == null) await rememberCurrent();
-          });
-        } else if (request.create && !widget.djvu) {
-          create();
-        }
-      });
-    }
+        await load(
+          bytes,
+          name: request.name,
+          page: widget.draft?.live?.position['page'] as int? ?? 0,
+        );
+        if (!mounted) return;
+        restoreDraft(request.recovery);
+        if (request.recovery == null) await rememberCurrent();
+      }),
+    );
   }
 
   void restoreDraft(Map<String, dynamic>? state) {
@@ -1634,6 +1657,8 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
   @override
   Widget build(BuildContext context) {
     final available = widget.djvu || engine != null;
+    final opening = startupView(kind, loaded: contents != null);
+    if (opening != null) return opening;
     return UnsavedChangesGuard(
       interceptBack: focusMode || toolsExpanded,
       onInterceptBack: () {
@@ -1658,9 +1683,7 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
         appBar: toolsExpanded || focusMode
             ? null
             : AppBar(
-                toolbarHeight: (MediaQuery.textScalerOf(context).scale(31) + 12)
-                    .clamp(72.0, 144.0)
-                    .toDouble(),
+                toolbarHeight: editorToolbarHeight(context),
                 title: EditorFileTitle(
                   filename: filename,
                   status: widget.djvu ? 'DjVu · только чтение' : available
@@ -1672,6 +1695,9 @@ class _NativePdfScreenState extends State<NativePdfScreen> {
                 ),
                 actions: [
                   EditorFileMenu(
+                    bookmarks: contents != null && !busy && placement == null
+                        ? (current: _bookmarkPlace, jump: _jumpToBookmark)
+                        : null,
                     commands: [
                       EditorCommand.open(
                         kind.openLabel,

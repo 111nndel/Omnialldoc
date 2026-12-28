@@ -423,6 +423,15 @@ class ContinuousPagesState extends State<ContinuousPages> {
     if (widget.enabled && !oldWidget.enabled) _positionChanged();
   }
 
+  double? _bookmarkFraction;
+
+  // Also honor jumps within the current page. Coalesce them with the page
+  // change so the automatic fit never overrides the bookmark's offset.
+  void revealBookmark(double fraction) {
+    _bookmarkFraction = fraction.clamp(0.0, 1.0);
+    _queueJump();
+  }
+
   void _queueJump() {
     if (_jumpQueued) return;
     _jumpQueued = true;
@@ -430,8 +439,9 @@ class ContinuousPagesState extends State<ContinuousPages> {
       _jumpQueued = false;
       if (!mounted) return;
       final reveal = widget.reveal;
-      final fraction=_firstJump ? widget.initialFraction : 0.0;
-      _firstJump=false;
+      final fraction = _bookmarkFraction ?? (_firstJump ? widget.initialFraction : 0.0);
+      _bookmarkFraction = null;
+      _firstJump = false;
       fitWidth(fraction: reveal?.page == widget.page ? reveal!.fraction : 0,
         topFraction:fraction);
     });

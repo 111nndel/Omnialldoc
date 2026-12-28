@@ -17,6 +17,8 @@ import 'deck_search_panel.dart';
 import 'document_history.dart';
 import 'document_range_panel.dart';
 import '../ui/editor_file_title.dart';
+import '../ui/editor_startup.dart';
+import '../workspace/bookmarks.dart';
 import '../workspace/editor_launch.dart';
 
 import 'dart:io';
@@ -50,7 +52,8 @@ class NativeDeckScreen extends StatefulWidget {
   State<NativeDeckScreen> createState() => _NativeDeckScreenState();
 }
 
-class _NativeDeckScreenState extends State<NativeDeckScreen> {
+class _NativeDeckScreenState extends State<NativeDeckScreen>
+    with EditorStartup<NativeDeckScreen> {
   bool restoringDraft = false, draftQueued = false;
   void draftStatusChanged() {
     if (mounted) setState(() {});
@@ -378,6 +381,17 @@ class _NativeDeckScreenState extends State<NativeDeckScreen> {
     'slide': index,
     'shape': shape['id'],
   }, initial: shape['text']?.toString() ?? '');
+
+  DocumentPlace _bookmarkPlace() => documentPlace(index);
+
+  Future<void> _jumpToBookmark(DocumentPlace place) async {
+    if (place.index < 0 || place.index >= slides.length) {
+      message('Эта позиция больше недоступна');
+      return;
+    }
+    if (textEdit != null) await action(applyPendingText);
+    if (mounted && !busy && textEdit == null) jumpToSlide(place.index);
+  }
 
   void jumpToSlide(int slide) {
     FocusManager.instance.primaryFocus?.unfocus();
@@ -1043,29 +1057,28 @@ class _NativeDeckScreenState extends State<NativeDeckScreen> {
       if (mounted) setState(() {});
       queueDraft();
     });
-    final request = widget.launch;
-    if (request != null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
+    startEditor(
+      widget.launch,
+      create: create,
+      open: (request) => action(() async {
+        final copy = await prepareOfficeCopy(
+          EditorKind.slides,
+          await request.readDocument(),
+          request.name ?? filename,
+        );
         if (!mounted) return;
-        if (request.hasDocument) {
-          action(() async {
-            final copy = await prepareOfficeCopy(
-              EditorKind.slides, await request.readDocument(), request.name ?? filename,
-            );
-            if (!mounted) return;
-            await load(copy.bytes, name: copy.name,
-              selected: widget.draft?.live?.position['slide'] as int? ?? 0);
-            if (!mounted) return;
-            restoreDraft(request.recovery);
-            if (copy.converted) widget.draft?.live?.writable=false;
-            if (copy.converted) message(importNotice);
-            if (request.recovery == null) await rememberCurrent();
-          });
-        } else if (request.create) {
-          create();
-        }
-      });
-    }
+        await load(
+          copy.bytes,
+          name: copy.name,
+          selected: widget.draft?.live?.position['slide'] as int? ?? 0,
+        );
+        if (!mounted) return;
+        restoreDraft(request.recovery);
+        if (copy.converted) widget.draft?.live?.writable = false;
+        if (copy.converted) message(importNotice);
+        if (request.recovery == null) await rememberCurrent();
+      }),
+    );
   }
 
   void restoreDraft(Map<String, dynamic>? state) {
@@ -1424,6 +1437,8 @@ class _NativeDeckScreenState extends State<NativeDeckScreen> {
   Widget build(BuildContext context) {
     final enabled = engine != null;
     final compact = MediaQuery.sizeOf(context).height < 650;
+    final opening = startupView(EditorKind.slides, loaded: loaded);
+    if (opening != null) return opening;
     return UnsavedChangesGuard(
       interceptBack: toolsExpanded,
       onInterceptBack: () => toolPanel.currentState?.handleBack(),
@@ -1442,9 +1457,7 @@ class _NativeDeckScreenState extends State<NativeDeckScreen> {
         appBar: toolsExpanded
             ? null
             : AppBar(
-                toolbarHeight: (MediaQuery.textScalerOf(context).scale(31) + 12)
-                    .clamp(72.0, 144.0)
-                    .toDouble(),
+                toolbarHeight: editorToolbarHeight(context),
                 title: EditorFileTitle(
                   filename: filename,
                   status: enabled
@@ -1452,10 +1465,13 @@ class _NativeDeckScreenState extends State<NativeDeckScreen> {
                             ? 'PPTX · есть изменения${tr(context, widget.draft?.status ?? '')}'
                             : 'PPTX · на устройстве')
                       : 'Rust недоступен',
-                  color: const Color(0xffcc6243),
+                  color: EditorKind.slides.tint,
                 ),
                 actions: [
                   EditorFileMenu(
+                    bookmarks: loaded && slides.isNotEmpty && !busy
+                        ? (current: _bookmarkPlace, jump: _jumpToBookmark)
+                        : null,
                     commands: [
                       EditorCommand.open(
                         EditorKind.slides.openLabel,
