@@ -621,6 +621,7 @@ class _HomeScreenState extends State<HomeScreen> {
         final notice = messenger.showSnackBar(
           transientNotice(
             'Убрано из недавних',
+            duration: const Duration(seconds: 8),
             action: (label: 'Отменить', onPressed: () => _undoHistory(removed)),
           ),
         );
