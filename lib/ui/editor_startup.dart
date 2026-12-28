@@ -7,6 +7,7 @@ import '../native/unsaved_changes_guard.dart';
 import '../workspace/editor_kind.dart';
 import '../workspace/editor_launch.dart';
 import 'editor_file_title.dart';
+import 'office_theme.dart';
 import 'open_files.dart';
 
 /// Record the intent synchronously, before the first route frame. The actual
@@ -50,11 +51,14 @@ mixin EditorStartup<T extends StatefulWidget> on State<T> {
       child: Scaffold(
         appBar: AppBar(
           toolbarHeight: editorToolbarHeight(context),
-          // Reserve the toolbar slots so long names keep the same ellipsis.
+          // Reserve the normal actions, including Word dictation, so long
+          // names do not visibly reflow as the document becomes available.
           actions: [
+            if (kind == EditorKind.word)
+              const SizedBox(width: OfficeTheme.touch),
             if (EditorWorkspace.of(context) != null)
-              const SizedBox(width: kMinInteractiveDimension),
-            const SizedBox(width: kMinInteractiveDimension),
+              const SizedBox(width: OfficeTheme.touch),
+            const SizedBox(width: OfficeTheme.touch),
           ],
           title: EditorFileTitle(
             filename: name != null && name.isNotEmpty

@@ -8,6 +8,8 @@ import 'package:artofficecraft_mobile/native/native_word_screen.dart';
 import 'package:artofficecraft_mobile/native/native_grid_screen.dart';
 import 'package:artofficecraft_mobile/native/pdf_page_renderer.dart';
 import 'package:artofficecraft_mobile/ui/editor_tools.dart';
+import 'package:artofficecraft_mobile/ui/editor_file_title.dart';
+import 'package:artofficecraft_mobile/ui/office_theme.dart';
 import 'package:artofficecraft_mobile/ui/open_files.dart';
 import 'package:artofficecraft_mobile/ui/sheet_viewport.dart';
 import 'package:artofficecraft_mobile/workspace/bookmarks.dart';
@@ -269,6 +271,7 @@ void main() {
         addTearDown(tester.view.resetPhysicalSize);
         await tester.pumpWidget(
           MaterialApp(
+            theme: OfficeTheme.build(Brightness.dark),
             home: EditorWorkspace(
               store: store,
               draft: draft,
@@ -282,6 +285,8 @@ void main() {
           ),
         );
         expect(find.text(name), findsOneWidget);
+        final title = find.byType(EditorFileTitle);
+        final firstRect = tester.getRect(title);
         expect(find.byType(EditorWelcome), findsNothing);
         expect(find.text('Открыть DjVu'), findsNothing);
         expect(find.byType(CircularProgressIndicator), findsNothing);
@@ -292,6 +297,11 @@ void main() {
         await waitDraftIO(tester, () => loaded.future);
         await tester.pumpAndSettle();
         expect(live.ready, true);
+        expect(
+          tester.getRect(title),
+          firstRect,
+          reason: 'Keep space for toolbar actions',
+        );
         if (kind == EditorKind.word) {
           final v = tester
               .widgetList<CustomScrollView>(find.byType(CustomScrollView))
