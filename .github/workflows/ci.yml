@@ -5,6 +5,11 @@ on:
     branches: ['checks/full/**']
     tags: ['v*-alpha.*']
   workflow_dispatch:
+    inputs:
+      include_desktop:
+        description: Include Windows and Linux in a tagged release
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -94,6 +99,8 @@ jobs:
       - name: Build ARM64 release application
         run: flutter build apk --release --split-per-abi --target-platform android-arm64
       - name: Verify and package candidate
+        env:
+          INCLUDE_DESKTOP: ${{ inputs.include_desktop }}
         run: python tools/ci/package_candidate.py
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -178,13 +185,21 @@ jobs:
 
   desktop:
     name: Build portable archives
-    if: github.repository_id == '1443223281' && (startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/heads/checks/full/'))
+    # The Android package step validates the release tag against pubspec first.
+    needs: android
+    if: inputs.include_desktop && github.repository_id == '1443223281' && startsWith(github.ref, 'refs/tags/v')
     uses: ./.github/workflows/desktop.yml
 
   publish:
     name: Sign and publish verified preview
     needs: [android, emulator, desktop]
-    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && startsWith(github.ref, 'refs/tags/v') && github.repository_id == '1443223281'
+    # Allow a skipped dependency only for the Android-only release path.
+    if: >-
+      !cancelled() && github.repository_id == '1443223281' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+      startsWith(github.ref, 'refs/tags/v') &&
+      needs.android.result == 'success' && needs.emulator.result == 'success' &&
+      needs.desktop.result == (inputs.include_desktop && 'success' || 'skipped')
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     environment: android-preview
@@ -291,6 +306,7 @@ jobs:
           PY
           cp candidate/rust-licenses.json candidate/release-notes.md deliver/
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        if: needs.desktop.result == 'success'
         with:
           pattern: Omnialldoc-*-x64
           path: desktop/
@@ -300,8 +316,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           SOURCE_COMMIT: ${{ github.sha }}
+          INCLUDE_DESKTOP: ${{ needs.desktop.result == 'success' }}
         run: |
           set -euo pipefail
+          desktop_assets=()
+          if [[ "$INCLUDE_DESKTOP" == 'true' ]]; then
+            desktop_assets=(desktop/Omnialldoc-Windows-x64.zip desktop/Omnialldoc-Linux-x64.tar.gz)
+            (cd desktop && sha256sum "${desktop_assets[@]#desktop/}") >> deliver/SHA256SUMS.txt
+          fi
           tag_sha="$(gh api "repos/$GH_REPO/commits/$RELEASE_TAG" --jq .sha)"
           [[ "$tag_sha" == "$SOURCE_COMMIT" ]] || { echo 'Existing tag points to another commit'; exit 1; }
           if gh release view "$RELEASE_TAG" --json isDraft > "$RUNNER_TEMP/release-state.json" 2>/dev/null; then
@@ -309,7 +331,6 @@ jobs:
           else
             gh release create "$RELEASE_TAG" --verify-tag --target "$SOURCE_COMMIT" --draft --prerelease --title "Omnialldoc $RELEASE_TAG" --notes-file deliver/release-notes.md
           fi
-          (cd desktop && sha256sum Omnialldoc-Windows-x64.zip Omnialldoc-Linux-x64.tar.gz) >> deliver/SHA256SUMS.txt
-          gh release upload "$RELEASE_TAG" deliver/*.apk deliver/Omnialldoc-*-model.zip deliver/SHA256SUMS.txt deliver/build-info.json deliver/rust-licenses.json deliver/signature.txt desktop/Omnialldoc-Windows-x64.zip desktop/Omnialldoc-Linux-x64.tar.gz --clobber
+          gh release upload "$RELEASE_TAG" deliver/*.apk deliver/Omnialldoc-*-model.zip deliver/SHA256SUMS.txt deliver/build-info.json deliver/rust-licenses.json deliver/signature.txt "${desktop_assets[@]}" --clobber
           gh release edit "$RELEASE_TAG" --draft=false
           gh release view "$RELEASE_TAG" --json url,assets

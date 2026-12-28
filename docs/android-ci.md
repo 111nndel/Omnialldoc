@@ -2,12 +2,15 @@
 
 The `Android 16 emulator and editor scenarios` job runs on a GitHub-hosted
 Ubuntu 24.04 machine. It does not need a contributor's PC, a self-hosted runner,
-an attached phone, or the preview signing key. A release tag or a manual full check starts this job.
+an attached phone, or the preview signing key. A release tag, a `checks/full/**`
+branch or a manual full check starts this job.
 Pull requests use fast checks. A merge into main starts no emulator.
-Publication requires a successful emulator job, ARM64 package and desktop builds.
+Every publication requires a successful emulator job and ARM64 package.
+Only [multiplatform releases](CI_AND_SIGNING.md#release-without-a-contributor-pc)
+also require Windows and Linux builds.
 
 The ARM64 job runs the host Rust tests once. The emulator job stages the
-same four upstream source pins and compiles
+same five upstream source pins and compiles
 the Rust core for x86_64 with 16-KiB ELF alignment. Flutter/Java/NDK match the
 ordinary build. A pinned emulator-runner action starts an API 36 Google APIs
 x86_64 image with the Pixel 7 hardware profile and KVM acceleration.

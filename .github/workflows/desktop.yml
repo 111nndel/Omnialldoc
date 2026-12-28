@@ -1,7 +1,6 @@
 name: Desktop portable builds
 
 on:
-  workflow_dispatch:
   workflow_call:
 
 permissions:

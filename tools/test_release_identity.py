@@ -55,6 +55,24 @@ class ReleaseIdentityTests(unittest.TestCase):
             self.assertEqual(candidate.release_tag(prefix + 'v0.24.0-alpha.2', '0.24.0'), '')
         self.assertEqual(candidate.release_tag('refs/heads/codex/editor-fix', '0.24.0'), '')
         self.assertEqual(candidate.release_tag('refs/pull/2/merge', '0.24.0'), '')
+
+    def test_only_explicit_multiplatform_releases_link_desktop_builds(self):
+        repo = '111nndel/Omnialldoc'
+        tag = 'v0.90.0-alpha.1'
+        for ref, requested, desktop in [
+                ('refs/heads/checks/full/qa', False, False),
+                ('refs/heads/main', True, False),
+                ('refs/tags/' + tag, False, False),
+                ('refs/tags/' + tag, True, True)]:
+            with self.subTest(ref=ref, requested=requested):
+                actual_tag = candidate.release_tag(ref, '0.90.0')
+                assets = candidate.release_assets(repo, '0.90.0', actual_tag, include_desktop=requested)
+                notes = render(repo, actual_tag or tag, assets)
+                self.assertIn('Omnialldoc-0.90.0-arm64-preview.apk', notes)
+                self.assertIn('SHA256SUMS.txt', notes)
+                for archive in ('Omnialldoc-Windows-x64.zip', 'Omnialldoc-Linux-x64.tar.gz'):
+                    self.assertEqual(archive in notes, desktop)
+
     def test_mismatched_or_malformed_release_request_fails_closed(self):
         for suffix in ('v0.23.0-alpha.1', 'v0.24.0', 'v0.24.0-alpha.1/x', 'v0.24.0-alpha.1\n'):
             with self.assertRaises(ValueError):
