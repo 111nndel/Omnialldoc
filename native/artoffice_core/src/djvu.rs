@@ -9,7 +9,10 @@ use std::collections::BTreeMap;
 use std::sync::{LazyLock, Mutex};
 
 const MAX_PAGES: usize = 10_000;
-const CACHE_BYTES: usize = 32 * 1024 * 1024;
+// A single detailed color scan can require >40 MiB of reusable layers.
+// Keep the original aggregate budget (formerly two independent 32 MiB caches).
+const TOTAL_CACHE_BYTES: usize = 64 * 1024 * 1024;
+const MAX_SOURCE_PIXELS: u64 = 64 * 1024 * 1024;
 const MAX_PIXELS: u64 = 4_200_000;
 #[derive(Default)]
 struct Sessions {
@@ -106,8 +109,10 @@ fn open(data: &[u8], sessions: &mut Sessions) -> Result<Vec<u8>, String> {
         .with_max_file_bytes(Some(MAX_INPUT_BYTES as u64))
         .with_max_pages(Some(MAX_PAGES as u64))
         .with_max_components(Some(20_000))
-        .with_max_page_pixels(Some(64 * 1024 * 1024))
-        .with_max_decoded_bytes(Some(192 * 1024 * 1024))
+        // The decoder's input estimate is four bytes per source pixel. Limit
+        // actual output separately so even a 64 MP scan uses small viewports.
+        .with_max_page_pixels(Some(MAX_SOURCE_PIXELS))
+        .with_max_decoded_bytes(Some(4 * MAX_SOURCE_PIXELS))
         .with_max_render_pixels(Some(MAX_PIXELS));
     let doc = Document::from_bytes_with_options(
         data.to_vec(),
@@ -142,6 +147,11 @@ fn open(data: &[u8], sessions: &mut Sessions) -> Result<Vec<u8>, String> {
     let result=serde_json::to_vec(&json!({"session":id,"pageCount":count,"summary":{
         "type":"djvu","engine":"djvu-rs","canCopy":true,"pages":pages,"bookmarks":bookmarks,"outlineLimited":limited
     }})).map_err(|e|e.to_string())?;
+    for previous in sessions.books.values() {
+        previous
+            .inner()
+            .enforce_cache_budget(TOTAL_CACHE_BYTES / (sessions.books.len() + 1), &[]);
+    }
     sessions.books.insert(id, doc);
     sessions.next = id;
     Ok(result)
@@ -284,7 +294,6 @@ fn find(doc: &Document, req: &Value) -> Result<Vec<u8>, String> {
             break;
         }
     }
-    doc.inner().enforce_cache_budget(CACHE_BYTES, &[]);
     serde_json::to_vec(
         &json!({"next":next,"hits":hits,"incomplete":incomplete,"capped":hits.len()==limit}),
     )
@@ -313,7 +322,8 @@ fn command(bytes: &[u8], req: &Value, sessions: &mut Sessions) -> Result<Vec<u8>
     match op {
         "page" | "tile" => {
             let result = raster(&page, req, op == "tile");
-            doc.inner().enforce_cache_budget(CACHE_BYTES, &[]);
+            doc.inner()
+                .enforce_cache_budget(TOTAL_CACHE_BYTES / sessions.books.len(), &[]);
             result
         }
         "text" => {
@@ -361,21 +371,47 @@ mod tests {
         assert_eq!(links.resolve("https://example.org/#1"), None);
     }
 
-    #[test]
-    fn book_lifecycle_and_bounds() {
-        let mut s = Sessions::default();
-        let open = json!({"op":"open"});
-        assert!(command(b"not djvu", &open, &mut s).is_err());
+    fn fixture(name: &str) -> Vec<u8> {
         let root =
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../upstream/staged/djvu-rs");
         let pins: Value =
             serde_json::from_str(include_str!("../../../upstream/engines.lock.json")).unwrap();
         let commit = pins["engines"]["djvu-rs"]["commit"].as_str().unwrap();
-        let book = std::fs::read(root.join(format!(
-            "main-{}/tests/fixtures/DjVu3Spec_bundled.djvu",
-            &commit[..12]
-        )))
+        std::fs::read(root.join(format!("main-{}/tests/fixtures/{name}.djvu", &commit[..12])))
+            .unwrap()
+    }
+
+    #[test]
+    fn large_scans_use_bounded_previews_and_share_the_cache_during_switches() {
+        let mut s = Sessions::default();
+        let open = json!({"op":"open"});
+        let book = fixture("big-scanned-page");
+        let info: Value = serde_json::from_slice(&command(&book, &open, &mut s).unwrap()).unwrap();
+        let page = &info["summary"]["pages"][0];
+        let pixels = page["width"].as_u64().unwrap() * page["height"].as_u64().unwrap();
+        assert!(pixels > 48 * 1024 * 1024 && pixels <= MAX_SOURCE_PIXELS);
+        let token = info["session"].as_u64().unwrap();
+        let png = command(
+            &[],
+            &json!({"op":"page","session":token,"page":0,"width":1000}),
+            &mut s,
+        )
         .unwrap();
+        let w = u32::from_be_bytes(png[16..20].try_into().unwrap());
+        let h = u32::from_be_bytes(png[20..24].try_into().unwrap());
+        assert_eq!(w, 1000);
+        assert!(u64::from(w) * u64::from(h) <= MAX_PIXELS);
+        command(&fixture("slow"), &open, &mut s).unwrap();
+        assert!(s.books[&token].inner().render_cache_bytes() <= TOTAL_CACHE_BYTES / 2);
+        assert!(command(&book, &open, &mut s).is_err());
+    }
+
+    #[test]
+    fn book_lifecycle_and_bounds() {
+        let mut s = Sessions::default();
+        let open = json!({"op":"open"});
+        assert!(command(b"not djvu", &open, &mut s).is_err());
+        let book = fixture("DjVu3Spec_bundled");
         let info: Value = serde_json::from_slice(&command(&book, &open, &mut s).unwrap()).unwrap();
         assert!(info["pageCount"].as_u64().unwrap() > 1);
         assert!(info["summary"]["pages"][0]["width"].as_u64().unwrap() > 0);
