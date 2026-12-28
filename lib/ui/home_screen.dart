@@ -293,19 +293,10 @@ class _HomeScreenState extends State<HomeScreen> {
           draft: session,
           files: widget.files,
         ),
-        EditorKind.djvu => NativePdfScreen(
-          djvu: true,
-          draft: session,
+        EditorKind.pdf || EditorKind.djvu => NativePdfScreen(
+          djvu: kind == EditorKind.djvu,
           storage: widget.storage,
-          launch: launch,
-          onRemember: remember,
-          onDocumentChanged: documentChanged,
-          files: widget.files,
-          saveData: widget.saveData,
-        ),
-        EditorKind.pdf => NativePdfScreen(
-          storage: widget.storage,
-          renderer: widget.pdfRenderer,
+          renderer: kind == EditorKind.pdf ? widget.pdfRenderer : null,
           launch: launch,
           onRemember: remember,
           onDocumentChanged: documentChanged,
@@ -343,6 +334,7 @@ class _HomeScreenState extends State<HomeScreen> {
       _switchActive=previousSwitch;
       await route.completed;
       await current.close();
+      session = null;
       if(closeTab && live.id!=null)await store.setTab(live.id!,open:false);
     } catch (_) {
       message(

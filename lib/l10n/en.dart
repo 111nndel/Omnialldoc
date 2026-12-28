@@ -1,5 +1,18 @@
 // English UI catalog. Placeholders preserve user data verbatim.
 const english = <String, String>{
+  "Мои закладки": "My bookmarks",
+  "Добавить закладку": "Add bookmark",
+  "Изменить закладку": "Edit bookmark",
+  "Название закладки": "Bookmark name",
+  "Здесь уже есть закладка": "Already bookmarked",
+  "Страница {0}": "Page {0}",
+  "Фрагмент {0}": "Block {0}",
+  "Не удалось прочитать закладки": "Could not read bookmarks",
+  "Не удалось сохранить закладки": "Could not save bookmarks",
+  "Эта позиция больше недоступна": "This location is no longer available",
+  "Восстановление черновика…": "Restoring draft…",
+  "Открытие файла…": "Opening file…",
+  "Создание файла…": "Creating file…",
   "Открытые файлы": "Open files",
   "Закрыть вкладку": "Close tab",
   "Не удалось закрыть вкладку": "Could not close the tab",

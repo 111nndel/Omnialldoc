@@ -23,6 +23,8 @@ If the provider only allows reading, the source changed elsewhere, or the docume
 
 Use **Open files** to switch tabs, star a file or close a tab without deleting its copy. A filename search appears above the list when more than five files are open. Inactive documents keep their place on disk and release the editor and its native renderer. Reopen a tab after restarting to resume reading, editing a sheet or reviewing slides.
 
+For more than one place in a file, choose **My bookmarks** from the file menu. Add a name or keep the suggested location. Tap a bookmark to return or use its pencil to rename or delete it. Bookmarks are local to the working copy. They point to positions, so moving or removing content can change what you see there.
+
 ## Opening other formats
 
 Choose a document type under **Open a file**. The app creates an editable working copy in the format shown below. The source stays untouched. Layout, macros, embedded objects and formulas may change or be lost.

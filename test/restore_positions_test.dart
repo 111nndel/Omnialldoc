@@ -7,7 +7,12 @@ import 'package:artofficecraft_mobile/native/native_pdf_screen.dart';
 import 'package:artofficecraft_mobile/native/native_word_screen.dart';
 import 'package:artofficecraft_mobile/native/native_grid_screen.dart';
 import 'package:artofficecraft_mobile/native/pdf_page_renderer.dart';
+import 'package:artofficecraft_mobile/ui/editor_tools.dart';
+import 'package:artofficecraft_mobile/ui/editor_file_title.dart';
+import 'package:artofficecraft_mobile/ui/office_theme.dart';
+import 'package:artofficecraft_mobile/ui/open_files.dart';
 import 'package:artofficecraft_mobile/ui/sheet_viewport.dart';
+import 'package:artofficecraft_mobile/workspace/bookmarks.dart';
 import 'package:artofficecraft_mobile/ui/page_reading.dart';
 import 'package:artofficecraft_mobile/platform/application_storage.dart';
 import 'package:artofficecraft_mobile/workspace/draft_store.dart';
@@ -21,6 +26,17 @@ import 'package:flutter_test/flutter_test.dart';
 import 'office_features_backend.dart';
 import 'pdf_session_lifetime_test.dart' show MemoryPdfRenderer;
 import 'draft_test_io.dart';
+
+class _CountingBackend extends FeaturesBackend {
+  _CountingBackend(super.initial);
+  int reads = 0;
+
+  @override
+  Future<Map<String, dynamic>> inspect(Uint8List bytes) {
+    reads++;
+    return super.inspect(bytes);
+  }
+}
 
 class _BookRenderer extends MemoryPdfRenderer
     implements PdfInspectingPageRenderer {
@@ -41,7 +57,74 @@ class _Storage implements ApplicationStorage {
   Future<void> writeReadingMode(String format, String mode) async {}
 }
 
+Future<void> waitForLabel(
+  WidgetTester tester,
+  String label, {
+  bool present = true,
+}) async {
+  for (
+    var i = 0;
+    i < 100 && find.text(label).evaluate().isNotEmpty != present;
+    i++
+  ) {
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 10)),
+    );
+    await tester.pump(const Duration(milliseconds: 30));
+  }
+  await tester.pumpAndSettle();
+  expect(find.text(label), present ? findsOneWidget : findsNothing);
+}
+
+Future<void> openBookmarks(WidgetTester tester) async {
+  await tester.tap(find.byTooltip('Меню файла'));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text('Мои закладки'));
+  await tester.pumpAndSettle();
+  await waitForLabel(tester, 'Проверка');
+}
+
 void main() {
+  testWidgets('Removed sheet falls back to the active visible sheet', (
+    tester,
+  ) async {
+    final backend = FeaturesBackend({
+      'activeSheet': 1,
+      'sheets': [
+        {'name': 'Hidden', 'cells': {}, 'visible': false},
+        {
+          'name': 'Remaining',
+          'cells': {
+            'A1': {'input': 'retained', 'display': 'retained'},
+          },
+        },
+      ],
+    });
+    final kind = EditorKind.excel;
+    final live = LiveDocument(WorkspaceStore(), kind)
+      ..position = {'sheet': 2, 'selected': 'F25'};
+    final draft = DraftSession(DraftStore(), kind, live: live);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: NativeGridScreen(
+          backend: backend,
+          draft: draft,
+          launch: EditorLaunch(
+            bytes: await backend.create(),
+            name: 'replaced.xlsx',
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('retained'), findsWidgets);
+    expect(find.text('A1'), findsWidgets);
+    expect(find.text('F25'), findsNothing);
+    expect(backend.requests, isEmpty);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await draft.close();
+  });
+
   for (final kind in EditorKind.values) {
     testWidgets(
       'Restores the saved position in the ${kind.name} editor after a restart',
@@ -58,7 +141,7 @@ void main() {
           EditorKind.slides => {'slide': 7},
           _ => {'page': 13, 'fraction': 0.35},
         };
-        final backend = FeaturesBackend(switch (kind) {
+        final backend = _CountingBackend(switch (kind) {
           EditorKind.word => {
             'paragraphs': [for (var i = 0; i < 100; i++) 'line $i'],
             'tables': 0,
@@ -120,7 +203,21 @@ void main() {
         await waitDraftIO(tester, () async {
           final old = WorkspaceStore(directory: dir);
           await old.load();
-          await old.remember(kind, bytes, name, open: true, position: pos);
+          final file = await old.remember(
+            kind,
+            bytes,
+            name,
+            open: true,
+            position: pos,
+          );
+          final place = switch (kind) {
+            EditorKind.word => documentPlace(4, offset: 12),
+            EditorKind.excel => documentPlace(0, sheet: 'Sheet A', cell: 'B8'),
+            EditorKind.slides => documentPlace(2),
+            _ => documentPlace(3, offset: .6),
+          };
+          final marks = await old.bookmarksFor(file.id);
+          await marks.write([(name: 'Проверка', place: place)]);
           await store.load();
         });
         final entry = store.files.single;
@@ -131,7 +228,8 @@ void main() {
           kind,
           live: live,
         );
-        final launch = EditorLaunch(name: name, bytes: bytes);
+        final read = Completer<Uint8List>();
+        final launch = EditorLaunch.file(name: name, read: () => read.future);
         final loaded = Completer<void>();
         Future<void> remember(Uint8List b, String n) async {
           await live.start(b, n, existing: entry);
@@ -171,10 +269,39 @@ void main() {
         tester.view.devicePixelRatio = 1;
         addTearDown(tester.view.resetDevicePixelRatio);
         addTearDown(tester.view.resetPhysicalSize);
-        await tester.pumpWidget(MaterialApp(home: screen));
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: OfficeTheme.build(Brightness.dark),
+            home: EditorWorkspace(
+              store: store,
+              draft: draft,
+              pick: () {},
+              pickAny: () {},
+              create: () {},
+              switchFile: (_) {},
+              closeFile: () {},
+              child: screen,
+            ),
+          ),
+        );
+        expect(find.text(name), findsOneWidget);
+        final title = find.byType(EditorFileTitle);
+        final firstRect = tester.getRect(title);
+        expect(find.byType(EditorWelcome), findsNothing);
+        expect(find.text('Открыть DjVu'), findsNothing);
+        expect(find.byType(CircularProgressIndicator), findsNothing);
+        await tester.pump(const Duration(milliseconds: 230));
+        expect(find.byType(EditorWelcome), findsNothing);
+        expect(find.byType(CircularProgressIndicator), findsOneWidget);
+        read.complete(bytes);
         await waitDraftIO(tester, () => loaded.future);
         await tester.pumpAndSettle();
         expect(live.ready, true);
+        expect(
+          tester.getRect(title),
+          firstRect,
+          reason: 'Keep space for toolbar actions',
+        );
         if (kind == EditorKind.word) {
           final v = tester
               .widgetList<CustomScrollView>(find.byType(CustomScrollView))
@@ -182,6 +309,11 @@ void main() {
           expect(v.controller!.offset, closeTo(100, 1));
           expect(find.text('line 60'), findsOneWidget);
         } else if (kind == EditorKind.excel) {
+          expect(
+            backend.reads,
+            1,
+            reason: 'Open the saved cell without loading A1 first',
+          );
           expect(find.text('F25'), findsWidgets);
           final view = tester.state<SheetViewportState>(
             find.byType(SheetViewport),
@@ -203,8 +335,92 @@ void main() {
           );
           expect(live.position['fraction'], closeTo(.35, .01));
         }
+        await openBookmarks(tester);
+        await tester.tap(find.byKey(const Key('bookmark-add')));
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const Key('bookmark-name')),
+          'Возврат',
+        );
+        await tester.tap(find.widgetWithText(FilledButton, 'Готово'));
+        await tester.pumpAndSettle();
+        await waitForLabel(tester, 'Возврат');
+        expect(find.text('Здесь уже есть закладка'), findsOneWidget);
+        await tester.tap(find.text('Проверка'));
+        await tester.pumpAndSettle();
+        switch (kind) {
+          case EditorKind.word:
+            expect(find.text('line 4'), findsOneWidget);
+          case EditorKind.excel:
+            expect(find.text('B8'), findsWidgets);
+          case EditorKind.slides:
+            expect(find.text('Слайд 3 из 12'), findsOneWidget);
+          case EditorKind.pdf:
+          case EditorKind.djvu:
+            expect(find.text('Страница 4 из 40'), findsOneWidget);
+            expect(live.position['fraction'], closeTo(.6, .01));
+        }
+        await openBookmarks(tester);
+        await tester.tap(find.text('Возврат'));
+        await tester.pumpAndSettle();
+        switch (kind) {
+          case EditorKind.word:
+            expect(find.text('line 60'), findsOneWidget);
+          case EditorKind.excel:
+            expect(find.text('F25'), findsWidgets);
+          case EditorKind.slides:
+            expect(find.text('Слайд 8 из 12'), findsOneWidget);
+          case EditorKind.pdf:
+          case EditorKind.djvu:
+            expect(find.text('Страница 14 из 40'), findsOneWidget);
+            expect(live.position['fraction'], closeTo(.35, .01));
+        }
+        if (kind == EditorKind.pdf || kind == EditorKind.djvu) {
+          // A bookmark on the current page must still scroll to its position.
+          final strip = tester.state<ContinuousPagesState>(
+            find.byType(ContinuousPages),
+          );
+          strip.fitWidth(topFraction: .1);
+          await tester.pumpAndSettle();
+          expect(live.position['fraction'], closeTo(.1, .01));
+          await openBookmarks(tester);
+          await tester.tap(find.text('Возврат'));
+          await tester.pumpAndSettle();
+          expect(live.position['fraction'], closeTo(.35, .01));
+        }
+        if (kind == EditorKind.slides) {
+          await openBookmarks(tester);
+          await tester.tap(find.byTooltip('Изменить закладку').last);
+          await tester.pumpAndSettle();
+          await tester.enterText(
+            find.byKey(const Key('bookmark-name')),
+            'Введение',
+          );
+          await tester.tap(find.widgetWithText(FilledButton, 'Готово'));
+          await tester.pumpAndSettle();
+          await waitForLabel(tester, 'Введение');
+          expect(find.text('Проверка'), findsNothing);
+          await tester.tap(find.byTooltip('Изменить закладку').last);
+          await tester.pumpAndSettle();
+          await tester.tap(find.widgetWithText(TextButton, 'Удалить'));
+          await tester.pumpAndSettle();
+          await waitForLabel(tester, 'Введение', present: false);
+          expect(find.text('Возврат'), findsOneWidget);
+        }
+        expect(backend.requests, isEmpty);
+        expect(tester.takeException(), isNull);
         await tester.pumpWidget(const SizedBox.shrink());
         await waitDraftIO(tester, draft.close);
+        await tester.runAsync(() async {
+          final reopened = WorkspaceStore(directory: dir);
+          await reopened.load();
+          final marks = await reopened.bookmarksFor(entry.id);
+          expect((await marks.read()).map((b) => b.name), [
+            'Возврат',
+            if (kind != EditorKind.slides) 'Проверка',
+          ]);
+          expect(await reopened.read(entry), bytes);
+        });
       },
     );
   }

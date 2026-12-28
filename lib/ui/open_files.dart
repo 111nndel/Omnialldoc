@@ -243,8 +243,8 @@ class OpenFilesButton extends StatelessWidget {
                 value: '$count',
                 excludeSemantics: true,
                 child: Container(
-                  width: 26,
-                  height: 26,
+                  width: 24,
+                  height: 24,
                   alignment: Alignment.center,
                   padding: const EdgeInsets.symmetric(horizontal: 2),
                   decoration: BoxDecoration(

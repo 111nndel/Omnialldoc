@@ -21,6 +21,56 @@ import 'draft_test_io.dart';
 import 'loaded_editors_test.dart' show FakeDocumentBackend;
 
 void main() {
+  testWidgets(
+    'A failed initial read shows the error and releases the welcome screen',
+    (tester) async {
+      var calls = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: NativeWordScreen(
+            backend: FakeDocumentBackend(NativeDocumentKind.word),
+            launch: EditorLaunch.file(
+              name: 'gone.docx',
+              read: () async {
+                calls++;
+                throw StateError('missing source');
+              },
+            ),
+          ),
+        ),
+      );
+      expect(find.text('gone.docx'), findsOneWidget);
+      expect(find.byType(EditorWelcome), findsNothing);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('missing source'), findsOneWidget);
+      expect(find.byType(EditorWelcome), findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(calls, 1);
+      await tester.tap(find.text('Новый DOCX'));
+      await tester.pumpAndSettle();
+      expect(find.text('Новый документ.docx'), findsOneWidget);
+    },
+  );
+
+  testWidgets('Creating from Home bypasses the file picker screen', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: NativeWordScreen(
+          backend: FakeDocumentBackend(NativeDocumentKind.word),
+          launch: const EditorLaunch(create: true),
+        ),
+      ),
+    );
+    expect(find.text('Создание файла…'), findsOneWidget);
+    expect(find.byType(EditorWelcome), findsNothing);
+    await tester.pumpAndSettle();
+    expect(find.text('Новый документ.docx'), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+  });
+
   for (final kind in editableKinds) {
     testWidgets(
       '${kind.name}: successful file replacement creates a distinct recent record',
@@ -103,7 +153,13 @@ void main() {
         addTearDown(tester.view.resetPhysicalSize);
         addTearDown(tester.view.resetDevicePixelRatio);
         await tester.pumpWidget(MaterialApp(home: screen));
-        await tester.pump();
+        expect(find.byType(EditorWelcome), findsNothing);
+        expect(find.text('first.${kind.extension}'), findsOneWidget);
+        expect(find.text('Открытие файла…'), findsOneWidget);
+        await tester.pump(const Duration(milliseconds: 150));
+        expect(find.byType(CircularProgressIndicator), findsNothing);
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(find.byType(EditorWelcome), findsNothing);
         expect(find.byType(CircularProgressIndicator), findsOneWidget);
         expect(calls, isEmpty);
         read.complete(backend.bytes());

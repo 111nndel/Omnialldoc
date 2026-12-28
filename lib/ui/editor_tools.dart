@@ -1,3 +1,4 @@
+import 'document_bookmarks.dart';
 import 'open_files.dart';
 import '../l10n/app_strings.dart';
 
@@ -414,12 +415,24 @@ class EditorToolPanelState extends State<EditorToolPanel> {
 
 /// File commands are separate from document tools; no duplicate Save row.
 class EditorFileMenu extends StatelessWidget {
-  const EditorFileMenu({super.key, required this.commands});
+  const EditorFileMenu({super.key, required this.commands, this.bookmarks});
+  final BookmarkNavigation? bookmarks;
   final List<EditorCommand> commands;
   @override
   Widget build(BuildContext context) {
     final colors = DocumentColorScope.maybeOf(context);
-    final tabs=EditorWorkspace.of(context);
+    final tabs = EditorWorkspace.of(context);
+    final live = tabs?.draft.live;
+    final navigation = bookmarks;
+    final commands = [
+      ...this.commands,
+      if (live != null && live.ready && navigation != null)
+        EditorCommand(
+          'Мои закладки',
+          Icons.bookmarks_outlined,
+          () => showDocumentBookmarks(context, live, navigation),
+        ),
+    ];
     final menu=PopupMenuButton<int>(
       tooltip: tr(context, 'Меню файла'),
       icon: const Icon(Icons.more_horiz),

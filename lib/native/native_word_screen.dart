@@ -21,11 +21,14 @@ import 'word_navigation_panel.dart';
 import 'document_history.dart';
 import 'document_backend.dart';
 import '../ui/editor_file_title.dart';
+import '../ui/editor_startup.dart';
+import '../workspace/bookmarks.dart';
 import '../workspace/editor_launch.dart';
 
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/rendering.dart' show RenderAbstractViewport, RenderSliverMultiBoxAdaptor;
 import 'package:material_ui/material_ui.dart';
 
 import 'imported_filename.dart';
@@ -57,7 +60,8 @@ class NativeWordScreen extends StatefulWidget {
   State<NativeWordScreen> createState() => _NativeWordScreenState();
 }
 
-class _NativeWordScreenState extends State<NativeWordScreen> {
+class _NativeWordScreenState extends State<NativeWordScreen>
+    with EditorStartup<NativeWordScreen> {
   bool restoringDraft = false, draftQueued = false;
   void draftStatusChanged() {
     if (mounted) setState(() {});
@@ -96,18 +100,83 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
       replaceText = TextEditingController();
   static const _documentCenter = ValueKey('word-document-center');
   int _anchorBlock = 0, _scrollRevision = 0;
-  double _scrollOffset=0;
+  double _scrollOffset = 0;
   ScrollController? _restoredScroll;
-  void restorePosition() {
-    final position=widget.draft?.live?.position;
-    if(position==null || position.isEmpty || blocks.isEmpty)return;
-    _anchorBlock=(position['anchor'] as int? ?? 0).clamp(0,blocks.length-1);
-    _scrollOffset=(position['offset'] as num? ?? 0).toDouble();
-    _restoredScroll=ScrollController(initialScrollOffset:_scrollOffset,keepScrollOffset:false);
-    final block=position['block'];
-    if(block is int && textIndex.positionOf(block)!=null) selectedBlock=block;
-    _scrollRevision++;
+  final _before = GlobalKey(), _after = GlobalKey();
+  static const _pageGap = 14.0, _paperPadding = 32.0;
+
+  // Inspect only mounted paragraphs when the menu is opened. A remote search
+  // result may be the center of two slivers with negative scroll offsets.
+  DocumentPlace _bookmarkPlace() {
+    DocumentPlace? place;
+    double best = double.infinity;
+    for (final key in [_before, _after]) {
+      final list = key.currentContext?.findRenderObject();
+      if (list is! RenderSliverMultiBoxAdaptor || !list.attached) continue;
+      final viewport = RenderAbstractViewport.of(list);
+      for (
+        var child = list.firstChild;
+        child != null;
+        child = list.childAfter(child)
+      ) {
+        final y = child.localToGlobal(Offset.zero, ancestor: viewport).dy;
+        if (!y.isFinite || y >= best || y + child.size.height <= 0) continue;
+        final row = list.indexOf(child);
+        final index = key == _before
+            ? _anchorBlock - 1 - row
+            : _anchorBlock + row;
+        if (index < 0 || index >= blocks.length) continue;
+        best = y;
+        place = documentPlace(
+          index,
+          offset: (index == 0 ? _pageGap + _paperPadding : 0.0) - y,
+        );
+      }
+    }
+    return place ?? documentPlace(_anchorBlock, offset: _scrollOffset);
   }
+
+  Future<void> _jumpToBookmark(DocumentPlace place) => guarded(() async {
+    if (place.index < 0 ||
+        place.index >= blocks.length ||
+        !place.offset.isFinite) {
+      inform('Эта позиция больше недоступна');
+      return;
+    }
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() {
+      navigationTarget = selectedBlock = blocks[place.index]['block'] as int;
+      _positionAt(place.index, place.offset);
+    });
+  });
+
+  void _positionAt(int anchor, double offset) {
+    final old = _restoredScroll;
+    _anchorBlock = anchor;
+    _scrollOffset = offset;
+    _restoredScroll = ScrollController(
+      initialScrollOffset: offset,
+      keepScrollOffset: false,
+    );
+    _scrollRevision++;
+    if (old != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => old.dispose());
+    }
+  }
+
+  void restorePosition() {
+    final position = widget.draft?.live?.position;
+    if (position == null || position.isEmpty || blocks.isEmpty) return;
+    _positionAt(
+      (position['anchor'] as int? ?? 0).clamp(0, blocks.length - 1),
+      (position['offset'] as num? ?? 0).toDouble(),
+    );
+    final block = position['block'];
+    if (block is int && textIndex.positionOf(block) != null) {
+      selectedBlock = block;
+    }
+  }
+
   int findCursor = -1;
   WordDocumentIndex textIndex = WordDocumentIndex(const []);
   int? navigationTarget;
@@ -750,33 +819,29 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
     restoringDraft = widget.launch?.recovery != null;
     widget.draft?.addListener(draftStatusChanged);
     inline.addListener(selectionChanged);
-    final request = widget.launch;
-    if (request != null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
+    startEditor(
+      widget.launch,
+      create: createNew,
+      open: (request) => guarded(() async {
+        final copy = await prepareOfficeCopy(
+          EditorKind.word,
+          await request.readDocument(),
+          request.name ?? filename,
+        );
         if (!mounted) return;
-        if (request.hasDocument) {
-          guarded(() async {
-            final copy = await prepareOfficeCopy(
-              EditorKind.word, await request.readDocument(), request.name ?? filename,
-            );
-            if (!mounted) return;
-            await updatePreview(copy.bytes, newDocument: true);
-            if (!mounted) return;
-            setState(() {
-              filename = copy.name;
-              changed = false;
-            });
-            if(request.recovery==null)restorePosition();
-            restoreDraft(request.recovery);
-            if (copy.converted) widget.draft?.live?.writable=false;
-            if (copy.converted) inform(importNotice);
-            if (request.recovery == null) await rememberCurrent();
-          });
-        } else if (request.create) {
-          createNew();
-        }
-      });
-    }
+        await updatePreview(copy.bytes, newDocument: true);
+        if (!mounted) return;
+        setState(() {
+          filename = copy.name;
+          changed = false;
+        });
+        if (request.recovery == null) restorePosition();
+        restoreDraft(request.recovery);
+        if (copy.converted) widget.draft?.live?.writable = false;
+        if (copy.converted) inform(importNotice);
+        if (request.recovery == null) await rememberCurrent();
+      }),
+    );
   }
 
   void restoreDraft(Map<String, dynamic>? state) {
@@ -1176,14 +1241,7 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
   void revealBlock(int id) {
     final position = textIndex.positionOf(id);
     if (position == null) return;
-    setState(() {
-      _anchorBlock = position;
-      _scrollOffset=0;
-      final previous=_restoredScroll;
-      _restoredScroll=null;
-      WidgetsBinding.instance.addPostFrameCallback((_)=>previous?.dispose());
-      _scrollRevision++;
-    });
+    setState(() => _positionAt(position, 0));
   }
 
   Widget documentViewport() {
@@ -1221,7 +1279,7 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
     key: before ? null : _documentCenter,
     padding: EdgeInsets.fromLTRB(
       14,
-      before || _anchorBlock == 0 ? 14 : 0,
+      before || _anchorBlock == 0 ? _pageGap : 0,
       14,
       0,
     ),
@@ -1230,11 +1288,12 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
       sliver: SliverPadding(
         padding: EdgeInsets.fromLTRB(
           26,
-          before || _anchorBlock == 0 ? 32 : 0,
+          before || _anchorBlock == 0 ? _paperPadding : 0,
           26,
           before ? 0 : 32,
         ),
         sliver: SliverList.builder(
+          key: before ? _before : _after,
           itemCount: before ? _anchorBlock : blocks.length - _anchorBlock,
           itemBuilder: (_, offset) => paragraph(
             before ? _anchorBlock - 1 - offset : _anchorBlock + offset,
@@ -1400,6 +1459,8 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
   @override
   Widget build(BuildContext context) {
     final enabled = engine != null;
+    final opening = startupView(EditorKind.word, loaded: document != null);
+    if (opening != null) return opening;
     return UnsavedChangesGuard(
       interceptBack: toolsExpanded,
       onInterceptBack: () => toolPanel.currentState?.handleBack(),
@@ -1418,9 +1479,7 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
         appBar: toolsExpanded
             ? null
             : AppBar(
-                toolbarHeight: (MediaQuery.textScalerOf(context).scale(31) + 12)
-                    .clamp(72.0, 144.0)
-                    .toDouble(),
+                toolbarHeight: editorToolbarHeight(context),
                 title: EditorFileTitle(
                   filename: filename,
                   status: enabled
@@ -1428,7 +1487,7 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
                             ? 'DOCX · есть изменения${tr(context, widget.draft?.status ?? '')}'
                             : 'DOCX · на устройстве')
                       : 'Rust недоступен',
-                  color: const Color(0xff3565ca),
+                  color: EditorKind.word.tint,
                 ),
                 actions: [
                   if (_dictationTarget != null)
@@ -1438,6 +1497,9 @@ class _NativeWordScreenState extends State<NativeWordScreen> {
                       icon: const Icon(Icons.mic_none),
                     ),
                   EditorFileMenu(
+                    bookmarks: document != null && !busy && !operationPending
+                        ? (current: _bookmarkPlace, jump: _jumpToBookmark)
+                        : null,
                     commands: [
                       EditorCommand.open(
                         EditorKind.word.openLabel,

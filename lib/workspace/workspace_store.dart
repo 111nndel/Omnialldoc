@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import 'bookmarks.dart';
 import 'editor_kind.dart';
 import '../platform/application_storage.dart';
 
@@ -212,6 +213,16 @@ class WorkspaceStore extends ChangeNotifier {
   WorkspaceFile? bySource(String? source, EditorKind kind) => source == null
       ? null
       : _files.where((f) => f.kind == kind && f.source == source).firstOrNull;
+
+  Future<BookmarkStore> bookmarksFor(String id) async {
+    final entry = find(id);
+    if (entry == null) throw StateError('Unknown workspace file');
+    return BookmarkStore(
+      File('${(await _root()).path}/${entry.id}.bookmarks.json'),
+      entry.kind,
+      _serialize,
+    );
+  }
 
   Future<File> copyOf(WorkspaceFile entry) async =>
       File('${(await _root()).path}/${entry.id}.${entry.kind.extension}');
