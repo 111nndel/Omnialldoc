@@ -14,6 +14,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
+import 'document_dialogs.dart';
 import 'editor_actions.dart';
 
 void main() {
@@ -72,14 +73,7 @@ void main() {
 
   Future<Uint8List> save(WidgetTester tester, String label) async {
     Uint8List? output;
-    const channel = MethodChannel('flutter_file_dialog');
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(channel, (call) async {
-          output = Uint8List.fromList(
-            (call.arguments as Map)['data'] as Uint8List,
-          );
-          return '/test/Office-feature-copy';
-        });
+    captureExports((data) { output = data; });
     try {
       await collapse(tester);
       await tester.tap(find.byTooltip('Меню файла'));
@@ -89,8 +83,7 @@ void main() {
       await tester.pumpAndSettle();
       return output!;
     } finally {
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(channel, null);
+      captureExports(null);
     }
   }
 

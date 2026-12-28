@@ -32,6 +32,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
+import 'document_dialogs.dart';
+
 void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   Future<void> capture(WidgetTester tester, String name) async {
@@ -154,16 +156,9 @@ void main() {
         'aoc-inline-save-',
       );
       final savedFile = File('${saveDirectory.path}/edited.docx');
-      const files = MethodChannel('flutter_file_dialog');
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(files, (call) async {
-            expect(call.method, 'saveFile');
-            await savedFile.writeAsBytes(
-              (call.arguments as Map)['data'] as Uint8List,
-              flush: true,
-            );
-            return savedFile.path;
-          });
+      captureExports((data) async {
+        await savedFile.writeAsBytes(data, flush: true);
+      });
       try {
         await tester.tap(find.byTooltip('Свернуть инструменты'));
         await tester.pumpAndSettle();
@@ -177,8 +172,7 @@ void main() {
         expect(saved['paragraphs'], contains(finalText));
         expect((saved['blocks'] as List).first['runs'][0]['italic'], isTrue);
       } finally {
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-            .setMockMethodCallHandler(files, null);
+        captureExports(null);
         await saveDirectory.delete(recursive: true);
       }
       expect(find.text(finalText), findsWidgets);
@@ -274,11 +268,7 @@ void main() {
       );
       await tester.pump();
       Uint8List? gridExport;
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(files, (call) async {
-            gridExport = (call.arguments as Map)['data'] as Uint8List;
-            return '/test/saved.xlsx';
-          });
+      captureExports((data) { gridExport = data; });
       try {
         await tester.tap(find.byTooltip('Меню файла'));
         await tester.pumpAndSettle();
@@ -291,8 +281,7 @@ void main() {
         expect(c['style']['bold'], isTrue);
         expect(c['style']['numFmt'], '0.00%');
       } finally {
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-            .setMockMethodCallHandler(files, null);
+        captureExports(null);
       }
       await tester.tap(find.byTooltip('Отменить'));
       await tester.pumpAndSettle();
@@ -962,12 +951,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.widget<TextField>(formula).controller!.text, '=A1*4');
       Uint8List? exported;
-      const files = MethodChannel('flutter_file_dialog');
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(files, (call) async {
-            exported = (call.arguments as Map)['data'] as Uint8List;
-            return '/test/distant.xlsx';
-          });
+      captureExports((data) { exported = data; });
       try {
         await tester.tap(find.byTooltip('Меню файла'));
         await tester.pumpAndSettle();
@@ -985,8 +969,7 @@ void main() {
           '42',
         );
       } finally {
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-            .setMockMethodCallHandler(files, null);
+        captureExports(null);
       }
       expect(backend.workerStarts, 1);
       expect(tester.takeException(), isNull);
@@ -1088,12 +1071,7 @@ void main() {
         closeTo(oldHeight - 20, 1),
       );
       Uint8List? exported;
-      const files = MethodChannel('flutter_file_dialog');
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(files, (call) async {
-            exported = (call.arguments as Map)['data'] as Uint8List;
-            return '/test/imported-layout.xlsx';
-          });
+      captureExports((data) { exported = data; });
       try {
         await tester.tap(find.byTooltip('Меню файла'));
         await tester.pumpAndSettle();
@@ -1125,8 +1103,7 @@ void main() {
           'Imported merged title',
         );
       } finally {
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-            .setMockMethodCallHandler(files, null);
+        captureExports(null);
       }
       await capture(tester, 'imported-grid-resized');
       expect(tester.takeException(), isNull);
@@ -1209,13 +1186,8 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Свернуть инструменты'));
       await tester.pumpAndSettle();
-      const files = MethodChannel('flutter_file_dialog');
       Uint8List? exported;
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(files, (call) async {
-            exported = (call.arguments as Map)['data'] as Uint8List;
-            return '/test/Formulas.xlsx';
-          });
+      captureExports((data) { exported = data; });
       try {
         await tester.tap(find.byTooltip('Меню файла'));
         await tester.pumpAndSettle();
@@ -1238,8 +1210,7 @@ void main() {
           '',
         );
       } finally {
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-            .setMockMethodCallHandler(files, null);
+        captureExports(null);
       }
       await binding.convertFlutterSurfaceToImage();
       await tester.pumpAndSettle();
@@ -1324,13 +1295,8 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Применить'));
       await tester.pumpAndSettle();
-      const files = MethodChannel('flutter_file_dialog');
       Uint8List? exported;
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(files, (call) async {
-            exported = (call.arguments as Map)['data'] as Uint8List;
-            return '/test/Overview.xlsx';
-          });
+      captureExports((data) { exported = data; });
       try {
         await tester.tap(find.byTooltip('Меню файла'));
         await tester.pumpAndSettle();
@@ -1359,8 +1325,7 @@ void main() {
           'Imported merged title',
         );
       } finally {
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-            .setMockMethodCallHandler(files, null);
+        captureExports(null);
       }
       await binding.convertFlutterSurfaceToImage();
       await tester.pumpAndSettle();
