@@ -58,6 +58,87 @@ Future<void> historyAction(WidgetTester tester, bool undo) async {
 }
 
 void main() {
+  testWidgets('Command search opens Word page options and view changes stay local', (tester) async {
+    final backend = FeaturesBackend({
+      'paragraphs': ['Text'], 'tables': 0,
+      'blocks': [{'block': 0, 'text': 'Text', 'editable': true}],
+    });
+    await setup(tester, const Size(393, 873), 1, NativeWordScreen(
+      backend: backend, launch: EditorLaunch(bytes: await backend.create()),
+    ));
+    await tool(tester, 'Вид', 'Все функции');
+    await tester.enterText(find.byKey(const Key('tool-search')), 'ориент');
+    await tester.pumpAndSettle();
+    await press(tester, 'Ориентация');
+    await press(tester, 'Альбомная');
+    expect(backend.requests.single, {'action':'page_setup','option':'orientation','value':true});
+    await historyAction(tester,true);
+    await tool(tester, 'Вид', 'Страница / чтение');
+    await press(tester, 'Чтение');
+    expect(find.byType(SelectionArea), findsOneWidget);
+    await tool(tester, 'Вид', 'Масштаб');
+    await press(tester, '150%');
+    await tester.tap(find.byKey(const ValueKey(('word-paragraph', 0))));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('word-inline-input')), findsNothing);
+    expect(backend.requests,hasLength(1));
+  });
+
+  testWidgets('Cell notes use the selection and validation rejects reversed limits', (tester) async {
+    final backend = FeaturesBackend({
+      'sheets': [{'name': 'Бюджет', 'cells': <String, dynamic>{}}],
+    });
+    await setup(tester, const Size(393, 873), 1, NativeGridScreen(
+      backend: backend, launch: EditorLaunch(bytes: await backend.create()),
+    ));
+    await tool(tester,'Рецензирование','Комментарий');
+    await tester.enterText(find.byKey(const Key('cell-note')), 'Итог');
+    await tester.pumpAndSettle();
+    await press(tester, 'Применить');
+    expect(backend.requests.single, {'sheet':0,'address':'A1','action':'cell_note','text':'Итог'});
+    await tool(tester,'Данные','Проверка данных');
+    await tester.enterText(find.byKey(const Key('integer-min')), '10');
+    await tester.enterText(find.byKey(const Key('integer-max')), '3');
+    await tester.pumpAndSettle();
+    expect(find.text('Проверьте границы целых чисел'), findsOneWidget);
+    await tester.enterText(find.byKey(const Key('integer-max')), '12');
+    await tester.pumpAndSettle();
+    await press(tester, 'Применить');
+    expect(backend.requests.last, {'sheet':0,'address':'A1','action':'validation',
+      'range':'A1:A1','min':10,'max':12});
+  });
+
+  testWidgets('PDF strokes normalize the visible page and apply as one edit', (tester) async {
+    final backend = FeaturesBackend({
+      'pages': [{'index': 0, 'width': 842, 'height': 595, 'rotation': 90}],
+    });
+    await setup(tester, const Size(393, 873), 1, NativePdfScreen(
+      backend: backend, renderer: MemoryPdfRenderer(),
+      launch: EditorLaunch(bytes: await backend.create(), name: 'Book.pdf'),
+    ));
+    final panel = tester.widget<EditorToolPanel>(find.byType(EditorToolPanel));
+    panel.sections.firstWhere((s) => s.label == 'Комментарии').tools
+        .firstWhere((t) => t.label == 'Рисование').onPressed!();
+    await tester.pumpAndSettle();
+    final canvas = find.byKey(const Key('pdf-drawing-canvas'));
+    await tester.drag(canvas,const Offset(85,10));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Отменить').last);
+    await tester.pumpAndSettle();
+    await tester.drag(canvas,const Offset(-75,17));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('pdf-drawing-apply')));
+    await tester.pumpAndSettle();
+    final request = backend.requests.single;
+    expect(request['action'],'draw');
+    expect(request['drawing']['pen'],'ink');
+    final stroke = (request['drawing']['strokes'] as List).single as List;
+    expect(stroke.first[0],closeTo(.5,.001));
+    expect(stroke.last[0],lessThan(.5));
+    await historyAction(tester,true);
+  });
+
+
   testWidgets('Slide show skips hidden slides, handles swipes and exits to the editor', (tester) async {
     final backend = FeaturesBackend({
       'width': 960, 'height': 540,

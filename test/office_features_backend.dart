@@ -38,6 +38,14 @@ class FeaturesBackend implements DocumentBackend {
     if (failEdit) throw StateError('Edit failed');
     final data = decode(bytes);
     switch (request['action']) {
+      case 'page_setup':
+        data['pageSetup'] = {request['option'] as String: request['value']};
+      case 'cell_note':
+        data['sheets'][request['sheet']]['cells'][request['address']] = {
+          'comment': request['text'], 'input':'', 'display':'',
+        };
+      case 'draw':
+        data['pages'][request['page']]['drawing'] = request['drawing'];
       case 'split_paragraph':
       case 'join_next':
       case 'paragraph_down':

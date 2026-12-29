@@ -1,5 +1,10 @@
 // English UI catalog. Placeholders preserve user data verbatim.
 const english = <String, String>{
+  "Рукописная подпись": "Handwritten signature",
+  "Подпись рисунком без сертификата": "Drawn signature without a certificate",
+  "Рисунок добавлен на страницу": "Drawing added to page",
+  "Не удалось загрузить страницу": "Could not load page",
+  "Достигнут предел. Примените рисунок или отмените штрих.": "Limit reached. Apply the drawing or undo a stroke.",
   "Параметры применены ко всем разделам документа.": "Settings applied to all document sections.",
   "Книжная": "Portrait",
   "Альбомная": "Landscape",

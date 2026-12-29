@@ -8,6 +8,7 @@ import '../ui/document_colors.dart';
 import '../ui/pdf_viewport.dart';
 import '../ui/page_reading.dart';
 import 'pdf_ocr_panel.dart';
+import 'pdf_drawing.dart';
 import 'pdf_outline_panel.dart';
 import 'document_range_panel.dart';
 import 'pdf_text_panel.dart';
@@ -340,7 +341,7 @@ class _NativePdfScreenState extends State<NativePdfScreen>
   late final PdfPageRenderer _pageRenderer =
       widget.renderer ?? createPdfPageRenderer(storage: widget.storage, djvu: widget.djvu);
   int? _session;
-  bool canCopy = false;
+  bool canCopy = false, canAnnotate = false;
   PdfPagePreviews? _previews;
 
   void selectPage(int page) {
@@ -526,6 +527,7 @@ class _NativePdfScreenState extends State<NativePdfScreen>
       setState(() {
         _session = session;
         canCopy = summary['canCopy'] == true;
+        canAnnotate = !widget.djvu && summary['canAnnotate'] != false;
         _previews = PdfPagePreviews(renderer, session, prefetch: renderer is PdfInspectingPageRenderer);
         contents = data;
         _resetFind();
@@ -734,6 +736,19 @@ class _NativePdfScreenState extends State<NativePdfScreen>
     await edit('delete', range: order == null ? target : null, order: order);
   }
 
+  Future<void> draw(PdfPen pen) async {
+    final session = _session, page = selected;
+    if (busy || session == null || !canAnnotate) return;
+    final drawing = await Navigator.of(context).push<Map<String,dynamic>>(
+      MaterialPageRoute(builder: (_) => PdfDrawing(
+        pen: pen, page: pageSizes[page],
+        render: () => _pageRenderer.render(session, page, width: 1440),
+      )),
+    );
+    if (!mounted || drawing == null || session != _session || page != selected) return;
+    await edit('draw', drawing: drawing);
+  }
+
   Future<void> edit(
     String action, {
     int? to,
@@ -745,6 +760,7 @@ class _NativePdfScreenState extends State<NativePdfScreen>
     _PdfNote? note,
     ({int page, Offset at, int size})? insertion,
     List<PdfOcrWord>? ocrWords,
+    Map<String,dynamic>? drawing,
   }) => execute(() async {
     final previous = contents, previousPage = selected;
     if (previous == null) return;
@@ -753,6 +769,7 @@ class _NativePdfScreenState extends State<NativePdfScreen>
     final request = <String, dynamic>{
       'action': action,
       'page': operationPage,
+      'drawing': ?drawing,
       'to': ?to,
       'reverseBacks': ?reverseBacks,
       'through': ?range?.last,
@@ -803,13 +820,15 @@ class _NativePdfScreenState extends State<NativePdfScreen>
       preview: preview,
       page: next,
       edited: true,
-      retainViewport: note != null || insertion != null || ocrWords != null,
+      retainViewport: drawing != null || note != null || insertion != null || ocrWords != null,
     );
     if (!mounted) return;
     history.push(previous, position: previousPage);
     if (action == 'add_note') {
       noteText.clear();
       tip('Заметка добавлена');
+    } else if (drawing != null) {
+      tip('Рисунок добавлен на страницу');
     } else if (action == 'edit_note') {
       tip('Заметка изменена');
     } else if (action == 'delete_note') {
@@ -1351,6 +1370,13 @@ class _NativePdfScreenState extends State<NativePdfScreen>
           Icons.text_fields,
           builder: (_) => pageTextPanel(),
         ),
+        for (final (label, icon, pen) in const [
+          ('Рисование', Icons.draw_outlined, PdfPen.ink),
+          ('Выделить', Icons.border_color, PdfPen.highlight),
+          ('Подпись', Icons.gesture, PdfPen.signature),
+          ('Отметка', Icons.done, PdfPen.mark),
+        ])
+          label: EditorTool(label, icon, onPressed: busy || !canAnnotate ? null : () => draw(pen)),
         'Комментарий': EditorTool(
           'Комментарий',
           Icons.add_comment_outlined,
