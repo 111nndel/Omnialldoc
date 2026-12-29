@@ -1,6 +1,7 @@
 //! Pinned PDFCraft page structure, annotations and text edits.
 //! Navigation reads the upstream outline without executing bookmark actions.
 mod marks;
+mod pictures;
 use std::{fmt::Write as _, sync::Arc};
 use pdfcraft_annot::{
     Meta, NewAnnotation, NoteIcon, Shape, Style, add_annotation, delete_annotation, set_contents,
@@ -331,6 +332,14 @@ pub extern "C" fn ac_pdf_find(data: *const u8, len: usize, query: *const u8, que
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn ac_pdf_page_images(data: *const u8, len: usize, page: usize) -> AcResult {
+    protect(|| {
+        let doc = parse(decode(data, len, MAX_INPUT_BYTES)?)?;
+        pictures::list(&doc, page)
+    })
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn ac_pdf_text_blocks(data: *const u8, len: usize, page: usize) -> AcResult {
     protect(|| {
         let doc = parse(decode(data, len, MAX_INPUT_BYTES)?)?;
@@ -380,6 +389,7 @@ pub(super) fn summary(doc: &Document, all: &[Page]) -> J {
     })).collect();
     json!({
         "type": "pdf", "engine": "pdfcraft-cos-model", "pageCount": meta.len(),
+        "canModify": doc.permissions().is_none_or(|permission| permission.modify()),
         "canAnnotate": can_annotate(doc),
         "canCopy": doc.permissions().is_none_or(|permissions| permissions.copy()),
         "pages": meta,
@@ -484,6 +494,7 @@ pub extern "C" fn ac_pdf_edit(data:*const u8,n:usize,req:*const u8,req_len:usize
             return Err("This PDF restricts page organization".into());
         }
         match action {
+            "insert_picture" | "edit_picture" => pictures::edit(&mut doc, &all[index], index, &j)?,
             "draw" => marks::draw(&mut doc, &all[index], index, &j["drawing"])?,
             "add_ocr_layer" => add_ocr_layer(&mut doc, &all[index], index, &j)?,
             "insert_text" => insert_text(&mut doc, &all[index], index, &j)?,
@@ -664,6 +675,26 @@ mod tests{
     }
     fn edit(input:&[u8],action:&str,page:usize)->Vec<u8>{
         apply(input, json!({"action":action,"page":page})).unwrap()
+    }
+    #[test]
+    fn placed_image_can_be_turned_replaced_and_removed_on_a_rotated_page() {
+        let raw = result(ac_pdf_create(std::ptr::null(),0)).unwrap();
+        let mut request = crate::pictures::sample();
+        request["page"] = json!(0);
+        let mut bytes = apply(&edit(&raw,"rotate_cw",0), request.clone()).unwrap();
+        let list = |input: &[u8]| -> J {
+            let bytes = result(ac_pdf_page_images(input.as_ptr(),input.len(),0)).unwrap();
+            serde_json::from_slice(&bytes).unwrap()
+        };
+        assert_eq!(list(&bytes)["images"][0]["width"], 2);
+        request["image"] = json!(0);
+        request["action"] = json!("edit_picture");
+        for operation in ["turn","replace","delete"] {
+            request["operation"] = json!(operation);
+            bytes = apply(&bytes,request.clone()).unwrap();
+        }
+        assert_eq!(list(&bytes)["images"],json!([]));
+        assert!(apply(&bytes,request).is_err());
     }
     #[test]
     fn ink_on_rotated_pages_is_saved_with_appearance_and_bounds_checked() {

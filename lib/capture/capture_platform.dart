@@ -10,7 +10,7 @@ import '../platform/desktop_bundle.dart';
 
 const _captureChannel = MethodChannel('omni/capture');
 
-Future<Uint8List?> pickCapturePhoto() async {
+Future<Uint8List?> pickCapturePhoto({int maxPixels = 4000000}) async {
   final selected = isDesktopBundle
       ? await FileSelectorPlatform.instance.openFile(
           acceptedTypeGroups: const [
@@ -23,7 +23,7 @@ Future<Uint8List?> pickCapturePhoto() async {
           maxHeight: 2800,
           imageQuality: 94,
         );
-  return selected == null ? null : readCapturePhoto(selected);
+  return selected == null ? null : readCapturePhoto(selected, maxPixels: maxPixels);
 }
 
 Future<Uint8List?> recoverCapturePhoto() async {
@@ -35,7 +35,7 @@ Future<Uint8List?> recoverCapturePhoto() async {
 
 Future<Uint8List> readCameraPhoto(String path) => readCapturePhoto(XFile(path));
 
-Future<Uint8List> readCapturePhoto(XFile file) async {
+Future<Uint8List> readCapturePhoto(XFile file, {int maxPixels = 4000000}) async {
   try {
     if (await file.length() > 24 * 1024 * 1024) {
       throw const FormatException('Выберите фото размером до 24 МБ.');
@@ -56,7 +56,7 @@ Future<Uint8List> readCapturePhoto(XFile file) async {
           1.0,
           math.min(
             2800 / math.max(width, height),
-            math.sqrt(4000000 / (width * height)),
+            math.sqrt(maxPixels / (width * height)),
           ),
         );
         final codec = await descriptor.instantiateCodec(

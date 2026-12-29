@@ -19,6 +19,7 @@ import 'word_table.dart';
 import 'word_navigation_panel.dart';
 import 'document_history.dart';
 import 'document_backend.dart';
+import 'picture_panel.dart';
 import '../ui/editor_file_title.dart';
 import '../ui/editor_startup.dart';
 import '../workspace/bookmarks.dart';
@@ -182,6 +183,7 @@ class _NativeWordScreenState extends State<NativeWordScreen>
 
   int findCursor = -1;
   bool wholeWords = false;
+  Map<String,Uint8List> pictures = const {};
   WordDocumentIndex textIndex = WordDocumentIndex(const []);
   int? navigationTarget;
   List<WordFindMatch> get findMatches => textIndex.find(
@@ -615,6 +617,7 @@ class _NativeWordScreenState extends State<NativeWordScreen>
     setState(() {
       document = bytes;
       textIndex = index;
+      pictures = (summary['pictures'] as Map? ?? const {}).cast<String,Uint8List>();
       pageEditable = summary['pageSetup']?['editable'] != false;
       blocks = textIndex.blocks;
       if (newDocument) navigationTarget = null;
@@ -699,6 +702,20 @@ class _NativeWordScreenState extends State<NativeWordScreen>
       selection: caret == null ? null : TextSelection.collapsed(offset: caret),
     );
     toolPanel.currentState?.setExpanded(false);
+  });
+
+  Future<void> insertPicture(int id, Map<String,dynamic> request) => guarded(() async {
+    final previous = document!;
+    final result = await engine!.editAndInspect(previous, {...request, 'block':id});
+    await updatePreview(result.bytes,preview:result.preview);
+    if (!mounted) return;
+    history.push(previous);
+    setState(() {
+      changed = true;
+      selectedBlock = id;
+    });
+    toolPanel.currentState?.setExpanded(false);
+    revealBlock(id+1);
   });
 
   Future<void> editTable(int id, Map<String,dynamic> command) => guarded(() async {
@@ -990,6 +1007,13 @@ class _NativeWordScreenState extends State<NativeWordScreen>
           ],
         },
         overrides: {
+          'Изображение': EditorTool('Изображение', Icons.image_outlined,
+            builder: (_) => PicturePanel(
+              key: ValueKey((document,anchor)),
+              apply: canEditAnchor && blocks[at]['sectionEnd'] != true
+                  ? (request) => insertPicture(anchor!,request) : null,
+            ),
+          ),
           'Поля страницы': EditorTool('Поля страницы', Icons.margin_outlined,
             children: [
               for (final mm in [10, 15, 20, 25, 30])
@@ -1360,6 +1384,22 @@ class _NativeWordScreenState extends State<NativeWordScreen>
         block: block,
         edit: busy || reading ? null : (cmd) => editTable(block['block'] as int, cmd),
       );
+    }
+    if (block['picture'] case {'key': String key, 'w': num w, 'h': num h}) {
+      final image = pictures[key];
+      if (image != null && w > 0 && h > 0) {
+        return KeyedSubtree(
+          key: ValueKey(('word-paragraph', block['block'] as int)),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Center(child: Image.memory(image,
+              width: w * 4 / 3 * zoom / 100, fit: BoxFit.contain,
+              cacheWidth: (w * 4).round().clamp(64, 1440),
+              errorBuilder: (_, _, _) => const Icon(Icons.broken_image_outlined),
+            )),
+          ),
+        );
+      }
     }
     final highlighted = navigationTarget == block['block'];
     final alignment = switch (block['align']) {

@@ -1,7 +1,6 @@
 //! Local image OCR. The app supplies pinned models and its bundled ONNX Runtime.
 use std::{
     f32::consts::FRAC_PI_4,
-    io::Cursor,
     path::{Path, PathBuf},
     sync::Mutex,
 };
@@ -303,47 +302,7 @@ fn unwarp_photo(image: &Image, directory: &Path) -> Result<Image, String> {
 }
 
 fn pixels(bytes: &[u8]) -> Result<Image, String> {
-    if !bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
-        return Err("Expected OCR PNG".into());
-    }
-    let mut decoder = png::Decoder::new_with_limits(
-        Cursor::new(bytes),
-        png::Limits {
-            bytes: 32 * 1024 * 1024,
-        },
-    );
-    decoder.set_ignore_text_chunk(true);
-    decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
-    let mut reader = decoder
-        .read_info()
-        .map_err(|e| format!("Invalid OCR PNG: {e}"))?;
-    let (w, h) = (reader.info().width, reader.info().height);
-    if w == 0 || h == 0 || w > 2880 || h > 2880 || u64::from(w) * u64::from(h) > 4_200_000 {
-        return Err("OCR image exceeds memory limit".into());
-    }
-    let size = reader
-        .output_buffer_size()
-        .filter(|s| *s <= 4_200_000 * 4)
-        .ok_or("OCR image exceeds memory limit")?;
-    let mut buffer = vec![0; size];
-    let info = reader
-        .next_frame(&mut buffer)
-        .map_err(|e| format!("Invalid OCR pixels: {e}"))?;
-    buffer.truncate(info.buffer_size());
-    let channels = match info.color_type {
-        png::ColorType::Grayscale => 1,
-        png::ColorType::Rgb => 3,
-        png::ColorType::GrayscaleAlpha => 2,
-        png::ColorType::Rgba => 4,
-        _ => return Err("Unsupported OCR PNG colour".into()),
-    };
-    if info.width != w
-        || info.height != h
-        || info.bit_depth != png::BitDepth::Eight
-        || buffer.len() != w as usize * h as usize * channels
-    {
-        return Err("OCR PNG frame geometry does not match its pixel buffer".into());
-    }
+    let crate::pictures::Raster { w, h, channels, buffer } = crate::pictures::decode_png(bytes)?;
     if channels == 1 || channels == 3 {
         return Ok(Image {
             pixels: buffer,

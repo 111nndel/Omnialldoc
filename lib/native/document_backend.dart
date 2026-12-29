@@ -1,5 +1,6 @@
 import 'page_search.dart';
 import 'dart:isolate';
+import 'dart:convert';
 import 'dart:io';
 
 export 'page_search.dart' show PdfFindBatch, PdfFindHit;
@@ -60,6 +61,7 @@ Object? _freeze(Object? value, [int depth = 0]) {
       value.map((k, v) => MapEntry(k as String, _freeze(v, depth + 1))),
     );
   }
+  if (value is Uint8List) return immutableDocumentBytes(value);
   if (value is List) {
     return List<dynamic>.unmodifiable(value.map((v) => _freeze(v, depth + 1)));
   }
@@ -89,6 +91,10 @@ abstract interface class DocumentImages {
 
 typedef PdfTextBlock = ({int id, String text});
 typedef PdfTextPage = ({List<PdfTextBlock> blocks, bool limited});
+
+abstract interface class PdfImageDocuments {
+  Future<Map<String, dynamic>> pdfImages(Uint8List bytes, int page);
+}
 
 abstract interface class PdfTextDocuments {
   Future<PdfTextPage> pdfTextBlocks(Uint8List bytes, int page);
@@ -267,6 +273,7 @@ final class NativeDocumentBackend
         DocumentBackendLifetime,
         DocumentImages,
         PdfTextDocuments,
+        PdfImageDocuments,
         PdfSearchDocuments,
         PdfMergeDocuments,
         GridDocuments,
@@ -357,6 +364,10 @@ final class NativeDocumentBackend
   @override
   Future<Uint8List> image(Uint8List bytes, int slide, int media) async =>
       _bytes(await _call('image', bytes, {'slide': slide, 'media': media}));
+  @override
+  Future<Map<String, dynamic>> pdfImages(Uint8List bytes, int page) async =>
+      await _call('pdfImages', bytes, {'page': page}) as Map<String, dynamic>;
+
   @override
   Future<PdfTextPage> pdfTextBlocks(Uint8List bytes, int page) async {
     final result = await _call('pdfTextBlocks', bytes, {'page': page}) as Map;
@@ -509,6 +520,9 @@ void _documentWorkerMain((SendPort, Map<String, Object?>) bootstrap) {
     }
     final bytes = token == null ? null : currentBytes;
     final request = Map<String, dynamic>.from(payload['request'] as Map);
+    if (request['png'] case Uint8List image) {
+      request['png'] = base64Encode(image);
+    }
     if (operation == 'pdfMerge') {
       final source = (payload['source'] as TransferableTypedData)
           .materialize()
@@ -709,6 +723,9 @@ class _NativeEngine {
         if (operation == 'create') return engine.create();
         if (operation == 'inspect') return engine.inspect(bytes!);
         if (operation == 'pdfFind') return engine.find(bytes!, request);
+        if (operation == 'pdfImages') {
+          return engine.pageImages(bytes!, request['page'] as int);
+        }
         if (operation == 'pdfTextBlocks') {
           return engine.textBlocks(bytes!, request['page'] as int);
         }

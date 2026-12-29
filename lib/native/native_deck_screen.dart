@@ -12,6 +12,7 @@ import '../ui/office_tool_sections.dart';
 import '../ui/editor_tools.dart';
 import '../ui/page_reading.dart';
 import 'document_backend.dart';
+import 'picture_panel.dart';
 import 'deck_search_panel.dart';
 import 'document_history.dart';
 import 'document_range_panel.dart';
@@ -289,15 +290,17 @@ class _NativeDeckScreenState extends State<NativeDeckScreen>
   void insertText() =>
       beginText('Новый текстовый блок', {'action': 'add_text', 'slide': index});
 
-  Future<void> insertShape({String? preset, int? source}) => action(() async {
+  Future<void> insertShape({String? preset, int? source, Map<String,dynamic>? picture}) => action(() async {
     if (data == null) return;
     await applyPendingText();
     if (!mounted) return;
     final previous = data!, slide = index;
     final update = await engine!.editAndInspect(previous, {
-      'action': source == null ? 'add_shape' : 'duplicate_shape',
       'slide': slide,
-      if (source == null) 'preset': preset else 'shape': source,
+      if (picture != null) ...picture else ...{
+        'action': source == null ? 'add_shape' : 'duplicate_shape',
+        if (source == null) 'preset': preset else 'shape': source,
+      },
     });
     final shapes = (update.preview['slides'] as List)[slide]['shapes'] as List;
     final id = shapes.last['id'] as int;
@@ -1186,6 +1189,13 @@ class _NativeDeckScreenState extends State<NativeDeckScreen>
       },
       exclude: {'Текст'},
       overrides: {
+        'Изображение': EditorTool('Изображение', Icons.image_outlined,
+          builder: (_) => PicturePanel(
+            key: ValueKey((data,index)),
+            apply: busy || slides.isEmpty || slides[index]['canAddShape'] == false
+                ? null : (request) => insertShape(picture: request),
+          ),
+        ),
         'Макет': EditorTool(
           'Макет', Icons.dashboard_outlined,
           builder: (_) => Column(children: [

@@ -1,5 +1,16 @@
 // English UI catalog. Placeholders preserve user data verbatim.
 const english = <String, String>{
+  "Не удалось подготовить изображение": "Could not prepare image",
+  "Ширина изображения": "Image width",
+  "Вставить изображение": "Insert image",
+  "Изображения на странице": "Images on page",
+  "Не удалось получить изображения": "Could not load images",
+  "Нет отдельных растровых изображений": "No individual bitmap images",
+  "Удалить изображение?": "Delete image?",
+  "Повернуть на 90°": "Rotate 90°",
+  "Заменить изображение": "Replace image",
+  "Показаны первые 128 изображений": "Showing the first 128 images",
+  "Изменение PDF запрещено": "This PDF restricts editing",
   "Рукописная подпись": "Handwritten signature",
   "Подпись рисунком без сертификата": "Drawn signature without a certificate",
   "Рисунок добавлен на страницу": "Drawing added to page",

@@ -17,6 +17,7 @@ import '../workspace/draft_store.dart';
 import '../ui/office_tool_sections.dart';
 import '../ui/editor_tools.dart';
 import 'document_backend.dart';
+import 'picture_panel.dart';
 import 'document_history.dart';
 import '../ui/editor_file_title.dart';
 import '../ui/editor_startup.dart';
@@ -341,7 +342,7 @@ class _NativePdfScreenState extends State<NativePdfScreen>
   late final PdfPageRenderer _pageRenderer =
       widget.renderer ?? createPdfPageRenderer(storage: widget.storage, djvu: widget.djvu);
   int? _session;
-  bool canCopy = false, canAnnotate = false;
+  bool canCopy = false, canAnnotate = false, canModify = false;
   PdfPagePreviews? _previews;
 
   void selectPage(int page) {
@@ -527,6 +528,7 @@ class _NativePdfScreenState extends State<NativePdfScreen>
       setState(() {
         _session = session;
         canCopy = summary['canCopy'] == true;
+        canModify = !widget.djvu && summary['canModify'] != false;
         canAnnotate = !widget.djvu && summary['canAnnotate'] != false;
         _previews = PdfPagePreviews(renderer, session, prefetch: renderer is PdfInspectingPageRenderer);
         contents = data;
@@ -761,6 +763,7 @@ class _NativePdfScreenState extends State<NativePdfScreen>
     ({int page, Offset at, int size})? insertion,
     List<PdfOcrWord>? ocrWords,
     Map<String,dynamic>? drawing,
+    Map<String,dynamic>? picture,
   }) => execute(() async {
     final previous = contents, previousPage = selected;
     if (previous == null) return;
@@ -770,6 +773,7 @@ class _NativePdfScreenState extends State<NativePdfScreen>
       'action': action,
       'page': operationPage,
       'drawing': ?drawing,
+      ...?picture,
       'to': ?to,
       'reverseBacks': ?reverseBacks,
       'through': ?range?.last,
@@ -820,13 +824,15 @@ class _NativePdfScreenState extends State<NativePdfScreen>
       preview: preview,
       page: next,
       edited: true,
-      retainViewport: drawing != null || note != null || insertion != null || ocrWords != null,
+      retainViewport: picture != null || drawing != null || note != null || insertion != null || ocrWords != null,
     );
     if (!mounted) return;
     history.push(previous, position: previousPage);
     if (action == 'add_note') {
       noteText.clear();
       tip('Заметка добавлена');
+    } else if (picture != null) {
+      tip('Изменения применены');
     } else if (drawing != null) {
       tip('Рисунок добавлен на страницу');
     } else if (action == 'edit_note') {
@@ -1364,6 +1370,21 @@ class _NativePdfScreenState extends State<NativePdfScreen>
           'Скан и OCR',
           Icons.document_scanner_outlined,
           builder: (_) => ocrPanel(),
+        ),
+        'Изображения PDF': EditorTool('Изображения PDF', Icons.image_outlined,
+          builder: (_) {
+            final document = contents, page = selected, backend = engine;
+            if (document == null || !canModify) return const UiText('Изменение PDF запрещено');
+            return PicturePanel(
+              key: ValueKey((document,page)),
+              apply: busy ? null : (request) async {
+                if (contents != document || selected != page) return;
+                await edit(request['action'] as String,picture:request);
+              },
+              listImages: backend is PdfImageDocuments
+                ? () => (backend as PdfImageDocuments).pdfImages(document,page) : null,
+            );
+          },
         ),
         'Текст PDF': EditorTool(
           'Текст PDF',

@@ -247,6 +247,24 @@ pub extern "C" fn ac_pptx_edit(data:*const u8,n:usize, request:*const u8, req_le
                 if text.trim().is_empty() {return Err("Text must not be empty".into())}
                 add_text(&mut p,index,text,false)?;
             },
+            "insert_picture" => {
+                let slide = p.slides.get(index).ok_or("Missing slide")?;
+                if slide.shapes.len() >= MAX_PREVIEW_SHAPES { return Err("Slide is full".into()); }
+                let picture = crate::pictures::Picture::from_request(&value)?;
+                let (w,h) = (p.slide_size.width, p.slide_size.height);
+                let (sw,sh) = picture.fit(w,h)?;
+                let media = p.add_media("picture.png", "image/png", picture.data).ok_or("Missing media id")?;
+                let id = ShapeId(p.alloc_id().ok_or("No free shape identifier")?);
+                let shape = Shape {
+                    id, name: format!("Picture {}", id.0),
+                    kind: ShapeKind::Picture { fill: deckcraft_model::style::PictureFill {
+                        media, ..Default::default()
+                    }},
+                    xfrm: Some(Xfrm::new((w-sw)/2.0, (h-sh)/2.0, sw, sh)),
+                    ..Default::default()
+                };
+                Arc::make_mut(&mut p.slides[index]).shapes.push(shape);
+            },
             "add_shape" => {
                 let (preset, name) = match value["preset"].as_str() {
                     Some("rect") => ("rect", "Rectangle"),
@@ -499,6 +517,20 @@ mod tests {
     fn edit(data:&[u8],v:J)->Vec<u8>{
         let j=v.to_string();
         bytes(ac_pptx_edit(data.as_ptr(),data.len(),j.as_ptr(),j.len()))
+    }
+    #[test]
+    fn inserted_picture_keeps_ratio_and_media_through_export() {
+        let mut request = crate::pictures::sample();
+        request["slide"] = json!(0);
+        let doc = bytes(ac_pptx_create(std::ptr::null(),0));
+        let result = edit(&doc,request);
+        let deck = load(&result).unwrap();
+        let shape = deck.slides[0].shapes.last().unwrap();
+        let item = deck.media(media::picture_id(shape).unwrap()).unwrap();
+        assert!(media::previewable(item));
+        let rect = shape.xfrm.unwrap();
+        assert!((rect.w - rect.h * 2.0).abs() < 0.01);
+        assert!(movable(shape));
     }
     #[test]
     fn insert_slide_uses_the_decks_own_placeholders() {
