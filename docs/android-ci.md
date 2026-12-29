@@ -1,17 +1,19 @@
 # Android editor checks on GitHub Actions
 
-The `Android 16 emulator and editor scenarios` job runs on a GitHub-hosted
-Ubuntu 24.04 machine. It does not need a contributor's PC, a self-hosted runner,
+The two Android 16 checks run on separate GitHub-hosted Ubuntu 24.04
+machines. Each does not need a contributor's PC, a self-hosted runner,
 an attached phone, or the preview signing key. A release tag, a `checks/full/**`
-branch or a manual full check starts this job.
+branch or a manual full check starts both jobs.
 Pull requests use fast checks. A merge into main starts no emulator.
-Every publication requires a successful emulator job and ARM64 package.
+Every publication requires both emulator jobs and ARM64 package.
 Only [multiplatform releases](CI_AND_SIGNING.md#release-without-a-contributor-pc)
 also require Windows and Linux builds.
 
-The ARM64 job runs the host Rust tests once. The emulator job stages the
-same five upstream source pins and compiles
-the Rust core for x86_64 with 16-KiB ELF alignment. Flutter/Java/NDK match the
+A separate job runs the Rust tests, benchmarks and worker checks. Two parallel
+jobs build the ARM64 and x86_64 cores with 16-KiB ELF alignment. Both emulators
+use the same x86_64 artifact. Full check branches can reuse an exact cache hit
+for each ABI. Each job verifies the checksums and engine pins. Release tags
+always rebuild both cores. Flutter/Java/NDK match the
 ordinary build. A pinned emulator-runner action starts an API 36 Google APIs
 x86_64 image with the Pixel 7 hardware profile and KVM acceleration.
 
@@ -44,7 +46,7 @@ recreated with version 0.33.0 for x86_64. The ADB checks import two files in the
 profile build, install the release APK over it and reopen both recent copies.
 They also check DocumentsUI filters, touch resizing and undo on the release APK.
 
-The `android-16-qa` artifact retains logs, logcat, screenshots, permission/package
+The `android-16-qa-editors` and `android-16-qa-app` artifacts retain logs, logcat, screenshots, permission/package
 reports and `summary.json` for seven days, including partial evidence on failure.
 Test/QA APKs are excluded from that upload. The separate publication job consumes
 only the ordinary ARM64 candidate, holds the signing secret and verifies the
@@ -69,3 +71,5 @@ The ordinary-app recent-copy scenario also checks clear cancellation, long-press
 selection, batch removal, Undo, persistence after force-stop, favorite retention,
 reopening a hidden copy from Files, and removing the single reactivated record.
 History cleanup never deletes the stored document bytes or recovery drafts.
+
+Use `--suite editors` or `--suite app` to reproduce a single job. The default runs both in order.

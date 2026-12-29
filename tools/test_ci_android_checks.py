@@ -15,6 +15,35 @@ spec.loader.exec_module(qa)
 
 
 class AndroidChecksTests(unittest.TestCase):
+    def run_phase(self, suite, output):
+        with patch.dict(os.environ, {'ANDROID_HOME': str(output), 'EXPECTED_ANDROID_API': '36',
+                                      'GITHUB_STEP_SUMMARY': ''}), \
+                patch.object(qa, 'capture', side_effect=['36', 'x86_64', '4096']), \
+                patch.object(qa.subprocess, 'Popen'), patch.object(qa.subprocess, 'run'), \
+                patch.object(qa, 'test_manifest', return_value=nullcontext()), \
+                patch.object(qa, 'emulator_onnx_runtime', return_value=nullcontext()):
+            qa.checks('emulator-5554', output, suite=suite)
+
+    def test_editors_validate_screenshots_and_stop_before_ordinary_build(self):
+        names = [name + '-1.png' for name in qa.SUITES]
+        with tempfile.TemporaryDirectory() as tmp, patch.object(qa, 'integration_check') as drive, \
+                patch.object(qa, 'screenshot_names', return_value=names), patch.object(qa, 'run') as run:
+            self.run_phase('editors', Path(tmp))
+            drive.assert_called_once()
+            run.assert_not_called()
+            result = json.loads((Path(tmp) / 'summary.json').read_text())
+            self.assertTrue(result['passed'])
+            self.assertEqual([item['name'] for item in result['suites']], list(qa.SUITES))
+
+    def test_app_starts_with_ordinary_build(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(qa, 'integration_check') as drive, \
+                patch.object(qa, 'run', side_effect=RuntimeError('build stopped')) as run:
+            with self.assertRaisesRegex(RuntimeError, 'build stopped'):
+                self.run_phase('app', Path(tmp))
+            drive.assert_not_called()
+            self.assertIn('--target=lib/main.dart', run.call_args.args[0])
+            self.assertFalse(json.loads((Path(tmp) / 'summary.json').read_text())['passed'])
+
     def test_offline_cleanup_preserves_the_original_failure(self):
         adb = ['adb', '-s', 'emulator-5554']
         disconnected = subprocess.CalledProcessError(1, adb)

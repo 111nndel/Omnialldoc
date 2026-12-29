@@ -11,8 +11,8 @@ rustc --version
 rustup target add "$target"
 python tools/engine_updater.py stage
 python tools/sync_native_pins.py
-# Cargo tests run on the host, so both Android targets would run the same suite.
-if [[ "$target" == aarch64-linux-android ]]; then
+# Host tests run once in the independent verification job.
+if [[ "$target" == aarch64-linux-android && "${HOST_CHECKS_SEPARATE:-}" != true ]]; then
   cargo test --locked --manifest-path native/artoffice_core/Cargo.toml
 fi
 
