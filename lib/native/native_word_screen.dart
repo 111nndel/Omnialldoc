@@ -20,6 +20,7 @@ import 'word_navigation_panel.dart';
 import 'document_history.dart';
 import 'document_backend.dart';
 import 'picture_panel.dart';
+import 'word_references.dart';
 import '../ui/editor_file_title.dart';
 import '../ui/editor_startup.dart';
 import '../workspace/bookmarks.dart';
@@ -183,6 +184,7 @@ class _NativeWordScreenState extends State<NativeWordScreen>
 
   int findCursor = -1;
   bool wholeWords = false;
+  Map<String,dynamic> review = const {};
   Map<String,Uint8List> pictures = const {};
   WordDocumentIndex textIndex = WordDocumentIndex(const []);
   int? navigationTarget;
@@ -617,6 +619,7 @@ class _NativeWordScreenState extends State<NativeWordScreen>
     setState(() {
       document = bytes;
       textIndex = index;
+      review = (summary['review'] as Map? ?? const {}).cast<String,dynamic>();
       pictures = (summary['pictures'] as Map? ?? const {}).cast<String,Uint8List>();
       pageEditable = summary['pageSetup']?['editable'] != false;
       blocks = textIndex.blocks;
@@ -704,18 +707,22 @@ class _NativeWordScreenState extends State<NativeWordScreen>
     toolPanel.currentState?.setExpanded(false);
   });
 
-  Future<void> insertPicture(int id, Map<String,dynamic> request) => guarded(() async {
+  Future<void> editReference(int? id, Map<String,dynamic> request) => guarded(() async {
     final previous = document!;
-    final result = await engine!.editAndInspect(previous, {...request, 'block':id});
+    final result = await engine!.editAndInspect(previous, {...request, 'block':?id});
     await updatePreview(result.bytes,preview:result.preview);
     if (!mounted) return;
     history.push(previous);
     setState(() {
       changed = true;
-      selectedBlock = id;
+      if (id!=null) selectedBlock = id;
     });
     toolPanel.currentState?.setExpanded(false);
-    revealBlock(id+1);
+    if(request['action']=='insert_toc') {
+      revealBlock(0);
+    } else if(id!=null) {
+      revealBlock(request['action']=='insert_picture'? id+1 : id);
+    }
   });
 
   Future<void> editTable(int id, Map<String,dynamic> command) => guarded(() async {
@@ -1007,11 +1014,35 @@ class _NativeWordScreenState extends State<NativeWordScreen>
           ],
         },
         overrides: {
+          for (final (label, mode, icon) in [
+            ('Комментарий','add_comment', Icons.add_comment_outlined),
+            ('Сноска','footnote', Icons.format_list_numbered),
+            ('Комментарии','comments', Icons.forum_outlined),
+          ])
+            label: EditorTool(label, icon, builder: (_) => WordReferences(
+              key: ValueKey((document,anchor,mode)),
+              mode: mode,
+              review: review,
+              selection: editing ? cursor : null,
+              onJump: (block) => jumpToBlock(textIndex.positionOf(block) ?? -1),
+              apply: (mode=='comments' ? pageEditable && !busy : canEditAnchor)
+                  ? (request)=>editReference(mode=='comments'?null:anchor,request)
+                  : null,
+            )),
+          'Оглавление': EditorTool('Оглавление', Icons.format_list_bulleted,
+            builder: (_) {
+              final hasHeadings = textIndex.headings.any((h)=>h.level<3);
+              if(review['hasToc']==true) return const UiText('Оглавление уже есть в документе');
+              if(!hasHeadings) return const UiText('Нет заголовков уровней 1–3');
+              return FilledButton(onPressed: busy || !pageEditable ? null
+                  : ()=>editReference(null,{'action':'insert_toc','text':tr(context,'Оглавление')}),
+                child: const UiText('Вставить оглавление в начало'));
+            }),
           'Изображение': EditorTool('Изображение', Icons.image_outlined,
             builder: (_) => PicturePanel(
               key: ValueKey((document,anchor)),
               apply: canEditAnchor && blocks[at]['sectionEnd'] != true
-                  ? (request) => insertPicture(anchor!,request) : null,
+                  ? (request) => editReference(anchor,request) : null,
             ),
           ),
           'Поля страницы': EditorTool('Поля страницы', Icons.margin_outlined,

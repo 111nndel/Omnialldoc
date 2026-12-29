@@ -1,5 +1,18 @@
 // English UI catalog. Placeholders preserve user data verbatim.
 const english = <String, String>{
+  "Вставить сноску": "Insert footnote",
+  "Добавить комментарий": "Add comment",
+  "Выберите редактируемый абзац": "Select an editable paragraph",
+  "Нет комментариев": "No comments",
+  "Список ограничен первыми 256 записями": "Showing the first 256 entries",
+  "Обсуждение завершено": "Thread resolved",
+  "Ответить": "Reply",
+  "Возобновить": "Reopen",
+  "Завершить обсуждение": "Resolve thread",
+  "Отправить ответ": "Send reply",
+  "Оглавление уже есть в документе": "A table of contents already exists",
+  "Нет заголовков уровней 1–3": "No level 1–3 headings",
+  "Вставить оглавление в начало": "Insert contents at the start",
   "Не удалось подготовить изображение": "Could not prepare image",
   "Ширина изображения": "Image width",
   "Вставить изображение": "Insert image",

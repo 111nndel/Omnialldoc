@@ -117,6 +117,7 @@ pub extern "C" fn ac_docx_inspect(data:*const u8,len:usize)->AcResult {
         if !doc.media.is_empty() {
             summary["pictures"] = word_edit::pictures::attach(&doc, &mut blocks);
         }
+        summary["review"] = word_edit::references::summary(&doc);
         summary["blocks"] = serde_json::Value::Array(blocks);
         serde_json::to_vec(&summary).map_err(|e|e.to_string())
     })

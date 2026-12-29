@@ -2,6 +2,7 @@
 mod tables;
 mod page_setup;
 pub(crate) mod pictures;
+pub(crate) mod references;
 use std::{borrow::Cow, collections::HashMap, sync::Arc};
 use serde_json::{json, Value as J};
 use wordcraft_doc::{Block, CharProps, Document, ListKind, Paragraph};
@@ -234,6 +235,10 @@ pub extern "C" fn ac_docx_edit(data:*const u8,len:usize,req:*const u8,req_len:us
         let mut doc=wordcraft_docx::read(decode(data,len,MAX_INPUT_BYTES)?).map_err(|e|e.to_string())?;
         if doc.settings.protection.is_some() || doc.settings.protect_formatting {return Err("Protected DOCX cannot be edited".into())}
         if doc.settings.track_changes {return Err("Track changes must be resolved in a full editor first".into())}
+        if matches!(action, "add_comment" | "reply_comment" | "resolve_comment" | "footnote" | "insert_toc") {
+            references::edit(&mut doc, &j, action)?;
+            return wordcraft_docx::write(&doc).map_err(|e| e.to_string());
+        }
         if action == "insert_picture" {
             pictures::insert(&mut doc, &j)?;
             return wordcraft_docx::write(&doc).map_err(|e| e.to_string());
@@ -375,9 +380,25 @@ pub fn preview(doc:&Document)->Vec<J>{
             }
         };
         let mut off=0usize;
+        let mut objects = p.objects.iter();
         let runs:Vec<J>=p.runs.iter().map(|r|{let start=off;off=off.saturating_add(r.len).min(p.text.len());
             let mut run = char_preview(&r.props);
-            run["text"] = json!(p.text.get(start..off).unwrap_or(""));
+            let raw = p.text.get(start..off).unwrap_or("");
+            run["text"] = if raw.contains(wordcraft_doc::para::OBJ) {
+                let mut parts = raw.split(wordcraft_doc::para::OBJ);
+                let mut shown = parts.next().unwrap_or_default().to_owned();
+                for tail in parts {
+                    match objects.next() {
+                        Some(wordcraft_doc::InlineObject::NoteRef { .. }) => shown.push('⁎'),
+                        Some(object) => shown.push_str(object.plain_text()),
+                        None => {}
+                    }
+                    shown.push_str(tail);
+                }
+                J::String(shown)
+            } else {
+                json!(raw)
+            };
             run
         }).collect();
         let editable = writable && editable(p);
