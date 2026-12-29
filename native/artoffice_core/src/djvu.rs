@@ -210,10 +210,20 @@ fn raster(page: &djvu_rs::Page<'_>, request: &Value, detail: bool) -> Result<Vec
 }
 
 fn fold(text: &str) -> String {
-    text.split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-        .to_lowercase()
+    // A word zone is the common case. Skip allocating a vector of slices
+    // and a joined copy for every word on a matching page.
+    let text = text.trim();
+    if !text.contains(char::is_whitespace) {
+        return text.to_lowercase();
+    }
+    let mut line = String::with_capacity(text.len());
+    for part in text.split_whitespace() {
+        if !line.is_empty() {
+            line.push(' ');
+        }
+        line.push_str(part);
+    }
+    line.to_lowercase()
 }
 
 // The layer uses unrotated, top-left page coordinates. Prefer word bounds,
@@ -357,6 +367,14 @@ pub extern "C" fn ac_djvu_render(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn normalized_search_matches_words_and_multiline_text() {
+        for text in ["  КНИГА  ", "строка\t\nДВА", "ΑΒΣ", "a\u{a0}b", " \t"] {
+            let expected = text.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
+            assert_eq!(fold(text), expected);
+        }
+    }
+
     #[test]
     fn internal_links_prefer_named_pages_and_ignore_external_destinations() {
         let links = PageLinks {

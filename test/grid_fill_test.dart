@@ -61,7 +61,9 @@ void main() {
     await tester.enterText(find.byKey(const Key('batch-replace')), 'Б');
     FocusManager.instance.primaryFocus?.unfocus();
     await tester.pumpAndSettle();
+    await press(tester, 'Только целые слова');
     await press(tester, 'Заменить в диапазоне');
+    expect(backend.requests.last['wholeWords'], isTrue);
     expect(backend.requests.last['action'], 'replace_text');
     expect(backend.requests.last['find'], 'А');
     expect(backend.requests.last['replacement'], 'Б');

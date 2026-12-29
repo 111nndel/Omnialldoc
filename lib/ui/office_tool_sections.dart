@@ -139,6 +139,21 @@ const officeToolLabels = <String, Map<String, List<String>>>{
 const _pageExport = ['Извлечь текст', 'Скан и OCR', 'Конвертация'];
 
 /// Shared literal replacement form for a selected range or a presentation.
+class WholeWordsOption extends StatelessWidget {
+  const WholeWordsOption({super.key, required this.value, required this.onChanged});
+
+  final bool value;
+  final ValueChanged<bool>? onChanged;
+
+  @override
+  Widget build(BuildContext context) => CheckboxListTile(
+    contentPadding: EdgeInsets.zero,
+    title: const UiText('Только целые слова'),
+    value: value,
+    onChanged: onChanged == null ? null : (next) => onChanged!(next!),
+  );
+}
+
 class BatchReplacePanel extends StatefulWidget {
   const BatchReplacePanel({super.key, this.range, required this.onApply});
 
@@ -151,7 +166,7 @@ class BatchReplacePanel extends StatefulWidget {
 
 class _BatchReplacePanelState extends State<BatchReplacePanel> {
   String find = '', replacement = '';
-  bool notes = false, allSlides = false;
+  bool notes = false, allSlides = false, wholeWords = false;
 
   @override
   Widget build(BuildContext context) {
@@ -181,6 +196,10 @@ class _BatchReplacePanelState extends State<BatchReplacePanel> {
           decoration: InputDecoration(labelText: tr(context, 'Заменить на'), counterText: ''),
           onChanged: (value) => setState(() => replacement = value),
         ),
+        WholeWordsOption(
+          value: wholeWords,
+          onChanged: enabled ? (value) => setState(() => wholeWords = value) : null,
+        ),
         if (deck) ...[
           CheckboxListTile(
             contentPadding: EdgeInsets.zero,
@@ -200,6 +219,7 @@ class _BatchReplacePanelState extends State<BatchReplacePanel> {
             FocusManager.instance.primaryFocus?.unfocus();
             widget.onApply!({
               'find': find, 'replacement': replacement,
+              if (wholeWords) 'wholeWords': true,
               if (deck) ...{'notes': notes, 'allSlides': allSlides},
             });
           },

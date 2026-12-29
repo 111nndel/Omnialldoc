@@ -680,6 +680,7 @@ class _NativeDeckScreenState extends State<NativeDeckScreen>
         'find': replacement['find'],
         'replacement': replacement['replacement'],
         'notes': replacement['notes'],
+        'wholeWords': ?replacement['wholeWords'],
       },
       'to': ?to,
     });

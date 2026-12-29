@@ -207,7 +207,7 @@ fn replace_matches(doc:&mut wordcraft_doc::Document,j:&J,all:bool)->Result<(),St
         let ranges=if all {plan.spans(&p.text)?} else {
             let a=offset(&p.text,units(j,"start",u64::MAX)?)?;
             let b=offset(&p.text,units(j,"end",u64::MAX)?)?;
-            if p.text.get(a..b)!=Some(find) {return Err("The selected match has changed; find it again".into())}
+            if p.text.get(a..b)!=Some(find) || !plan.accepts(&p.text,a,b) {return Err("The selected match has changed; find it again".into())}
             plan.count = 1;
             vec![(a,b)]
         };
@@ -694,6 +694,14 @@ mod tests{
   assert_eq!(preview(&wordcraft_docx::read(&one).unwrap())[0]["text"],"До X / cat 😀");
   assert_eq!(preview(&wordcraft_docx::read(&styled).unwrap())[0]["text"],text);
   assert!(edit(&styled,json!({"action":"replace_one","block":0,"start":3,"end":6,"find":"dog","replacement":"X"})).is_err());
+ }
+ #[test]fn whole_words_apply_to_both_single_and_bulk_replacements() {
+  let text="акт контракт акт2";
+  let raw=bytes(super::super::ac_docx_create(text.as_ptr(),text.len())).unwrap();
+  let out=edit(&raw,json!({"action":"replace_all","find":"акт","replacement":"отчёт","wholeWords":true})).unwrap();
+  assert_eq!(preview(&wordcraft_docx::read(&out).unwrap())[0]["text"],"отчёт контракт акт2");
+  assert!(edit(&raw,json!({"action":"replace_one","block":0,"start":9,"end":12,
+      "find":"акт","replacement":"x","wholeWords":true})).is_err());
  }
  #[test]fn replacement_limits_and_document_protection_are_atomic(){
   let text="a".repeat(10001);let original=bytes(super::super::ac_docx_create(text.as_ptr(),text.len())).unwrap();

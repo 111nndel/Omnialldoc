@@ -98,6 +98,7 @@ dependencies = [
  "pdfcraft-render",
  "png",
  "serde_json",
+ "unicode-ident",
  "wordcraft-doc",
  "wordcraft-docbin",
  "wordcraft-docx",

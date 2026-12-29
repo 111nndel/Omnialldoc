@@ -5,7 +5,9 @@ import 'dart:isolate';
 
 import 'package:flutter/services.dart';
 
+import '../native/imported_filename.dart';
 import '../workspace/editor_kind.dart';
+import 'document_origin.dart';
 
 class IncomingDocument {
   const IncomingDocument(
@@ -13,9 +15,10 @@ class IncomingDocument {
     this.name,
     this.bytes, {
     this.source,
+    this.digest,
     this.writable = false,
   });
-  final String? source;
+  final String? source, digest;
   final bool writable;
   final EditorKind kind;
   final String name;
@@ -34,8 +37,7 @@ abstract interface class IncomingDocuments {
 /// All routing and names are shared Dart logic; native engines validate content.
 class AndroidIncomingDocuments implements IncomingDocuments {
   AndroidIncomingDocuments({MethodChannel? channel})
-    : channel =
-          channel ?? const MethodChannel('artofficecraft/incoming_documents');
+    : channel = channel ?? documentChannel;
   final MethodChannel channel;
   bool _closed = false, _reading = false, _requested = false;
   late Future<void> Function(IncomingDocument) _receive;
@@ -113,48 +115,66 @@ class AndroidIncomingDocuments implements IncomingDocuments {
     if (!_reading) unawaited(_drain());
   }
 
+  /// Read and release the Android staging file before an editor takes over.
+  /// A picker supplies the editor explicitly, while shares require type detection.
+  static Future<IncomingDocument> readCopy(
+    Map item, {
+    EditorKind? selected,
+    MethodChannel channel = documentChannel,
+  }) async {
+    final path = item['path'] as String;
+    try {
+      final raw = item['name'] as String? ?? '';
+      final (kind, name) = selected == null
+          ? identify(raw, item['mime'] as String?)
+          : (selected, pickedFilename(raw, selected));
+      final file = File(path);
+      final length = await file.length();
+      if (length == 0 || length > 64 * 1024 * 1024) {
+        throw const FormatException('Document size is outside limits');
+      }
+      final bytes = await file.readAsBytes();
+      if (bytes.length != length) {
+        throw const FormatException('Incomplete document copy');
+      }
+      final editor = selected == null && name.toLowerCase().endsWith('.json')
+          ? await identifyJson(bytes)
+          : kind;
+      final digest = item['digest'];
+      return IncomingDocument(
+        editor,
+        name,
+        bytes,
+        source: item['uri'] as String?,
+        writable: item['writable'] == true && raw == name,
+        digest: digest is String && RegExp(r'^[0-9a-f]{64}$').hasMatch(digest)
+            ? digest
+            : null,
+      );
+    } finally {
+      await channel.invokeMethod<void>('release', {'path': path});
+    }
+  }
+
+  static Future<IncomingDocument?> pickUri(String uri, EditorKind kind) async {
+    final item = await documentChannel.invokeMapMethod<String, dynamic>(
+      'openUri',
+      {'uri': uri},
+    );
+    return item == null ? null : readCopy(item, selected: kind);
+  }
+
   Future<void> _drain() async {
     _reading = true;
     try {
       while (_requested && !_closed) {
         _requested = false;
         while (!_closed) {
-          Map? item;
           try {
-            item = await channel.invokeMapMethod('take');
+            final item = await channel.invokeMapMethod('take');
             if (item == null) break;
-            final path = item['path'] as String;
-            try {
-              final (kind, name) = identify(
-                item['name'] as String? ?? '',
-                item['mime'] as String?,
-              );
-              final file = File(path);
-              final length = await file.length();
-              if (length == 0 || length > 64 * 1024 * 1024) {
-                throw const FormatException('Document size is outside limits');
-              }
-              final bytes = await file.readAsBytes();
-              if (bytes.isEmpty || bytes.length > 64 * 1024 * 1024) {
-                throw const FormatException('Document size is outside limits');
-              }
-              final editor = name.toLowerCase().endsWith('.json')
-                  ? await identifyJson(bytes)
-                  : kind;
-              if (!_closed) {
-                await _receive(
-                  IncomingDocument(
-                    editor,
-                    name,
-                    bytes,
-                    source: item['uri'] as String?,
-                    writable: item['writable'] == true,
-                  ),
-                );
-              }
-            } finally {
-              await channel.invokeMethod<void>('release', {'path': path});
-            }
+            final document = await readCopy(item, channel: channel);
+            if (!_closed) await _receive(document);
           } on MissingPluginException {
             return;
           } catch (error) {

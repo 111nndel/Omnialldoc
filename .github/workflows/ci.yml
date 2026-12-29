@@ -55,7 +55,7 @@ jobs:
           build/host-smoke/word-index build/native-candidate/word-index-benchmark.json
           dart compile exe tools/benchmark_grid_merges.dart -o build/host-smoke/grid-merges
           build/host-smoke/grid-merges build/native-candidate/grid-merge-benchmark.json
-          runtime_dir="${PUB_CACHE:-$HOME/.pub-cache}/hosted/pub.dev/sherpa_onnx_linux-2.0.3/linux/x64"
+          runtime_dir="$(python tools/ci/pub_package.py sherpa_onnx_linux)/linux/x64"
           test -f "$runtime_dir/libonnxruntime.so"
           dart compile exe tools/smoke_image_ocr.dart -o build/host-smoke/image-ocr
           cd /tmp

@@ -119,6 +119,35 @@ void main() {
     expect(await tester.runAsync(() => store.read(store.files.single)), [42]);
   });
 
+  testWidgets('A page and its queued thumbnail share one render', (tester) async {
+    final calls = <int>[];
+    final cache = PdfPagePreviews(MemoryPdfRenderer(onRender: calls.add), 1);
+    var completed = 0;
+    await tester.pumpWidget(Column(
+      children: [
+        for (final thumbnail in [true, false])
+          PdfPreviewBuilder(
+            previews: cache,
+            page: 2,
+            thumbnail: thumbnail,
+            builder: (image) {
+              image.then((bytes) {
+                expect(bytes, isNotEmpty);
+                completed++;
+              });
+              return const SizedBox.shrink();
+            },
+          ),
+      ],
+    ));
+    await tester.pumpAndSettle();
+    expect(calls, [2]);
+    expect(completed, 2);
+    await tester.pumpWidget(const SizedBox.shrink());
+    cache.close();
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
     'Only the last settled neighbor is warmed. Reuse it for thumbnails and cancel on close',
     (tester) async {

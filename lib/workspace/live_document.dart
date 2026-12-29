@@ -35,6 +35,7 @@ class LiveDocument {
     Uint8List bytes,
     String name, {
     WorkspaceFile? existing,
+    String? sourceDigest,
   }) async {
     if (existing != null) {
       id = existing.id;
@@ -44,7 +45,9 @@ class LiveDocument {
       position = existing.position;
       await store.markOpened(existing, open: true);
     } else {
-      _expected = canWrite ? await byteDigest(bytes) : null;
+      // Android hashes the original while copying its stream. Avoid a second
+      // full buffer transfer for unchanged, writable documents.
+      _expected = canWrite ? sourceDigest ?? await byteDigest(bytes) : null;
       final file = await store.remember(
         kind,
         bytes,

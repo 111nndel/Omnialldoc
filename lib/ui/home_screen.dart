@@ -12,7 +12,6 @@ import '../workspace/draft_store.dart';
 import 'theme_settings.dart';
 import 'open_files.dart';
 import 'format_icon.dart';
-import '../platform/document_origin.dart';
 import '../workspace/live_document.dart';
 import 'workspace_settings.dart';
 import '../updates/app_updates.dart';
@@ -168,10 +167,7 @@ class _HomeScreenState extends State<HomeScreen> {
         (document) async {
           await ready;
           if (!mounted) return;
-          Future<void> incomingFile() => open(
-            document.kind,external:true,origin:document.source,writable:document.writable,
-            launch: EditorLaunch(bytes: document.bytes, name: document.name),
-          );
+          Future<void> incomingFile() => _openIncoming(document, external: true);
           if(_switchActive?.call(incomingFile)!=true) unawaited(incomingFile());
         },
         (_) => message(
@@ -210,6 +206,15 @@ class _HomeScreenState extends State<HomeScreen> {
     ScaffoldMessenger.of(context).removeCurrentSnackBar();
   }
 
+  Future<void> _openIncoming(IncomingDocument file, {bool external = false}) => open(
+    file.kind,
+    external: external,
+    origin: file.source,
+    writable: file.writable,
+    sourceDigest: file.digest,
+    launch: EditorLaunch(bytes: file.bytes, name: file.name),
+  );
+
   Future<void> open(
     EditorKind kind, {
     EditorLaunch? launch,
@@ -217,6 +222,7 @@ class _HomeScreenState extends State<HomeScreen> {
     DraftInfo? recovered,
     bool external = false,
     String? origin,
+    String? sourceDigest,
     bool writable = false,
   }) async {
     if (opening && !external) return;
@@ -258,7 +264,10 @@ class _HomeScreenState extends State<HomeScreen> {
         // A provider can give a binary Office file a modern extension.
         // Never send converted bytes back to the original container.
         if (launch?.name != name) live.writable=false;
-        await live.start(bytes,name,existing:entry);
+        await live.start(
+          bytes, name, existing: entry,
+          sourceDigest: identical(bytes, launch?.bytes) ? sourceDigest : null,
+        );
         session?.workspaceId=live.id;
       }
 
@@ -450,21 +459,12 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> pickFile(EditorKind kind) async {
     try {
-      final service=widget.files;
+      final service = widget.files;
       if (Platform.isAndroid && service is MobileDocumentFiles) {
-        final uri=await service.pick(kind,keepUri:true);
-        if(uri==null||!mounted)return;
-        final item=await documentChannel.invokeMapMethod<String,dynamic>('openUri',{'uri':uri});
-        if(item==null)return;
-        final path=item['path'] as String;
-        late final Uint8List bytes;
-        try { bytes=await File(path).readAsBytes(); }
-        finally {await documentChannel.invokeMethod<void>('release',{'path':path});}
-        if(!mounted)return;
-        final raw=item['name'] as String;
-        final name=pickedFilename(raw,kind);
-        await open(kind, origin: uri, writable: item['writable'] == true && raw == name,
-            launch: EditorLaunch(bytes: bytes, name: name));
+        final uri = await service.pick(kind, keepUri: true);
+        if (uri == null || !mounted) return;
+        final file = await AndroidIncomingDocuments.pickUri(uri, kind);
+        if (file != null && mounted) await _openIncoming(file);
         return;
       }
       final path = await pickDocument(kind, files: widget.files);

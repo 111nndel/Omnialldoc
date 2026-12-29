@@ -65,4 +65,77 @@ void main() {
       mimeType: 'text/plain',
     ));
   });
+
+  for (final djvu in [true, false]) {
+    testWidgets('Page list keeps order and reuses OCR (djvu=$djvu)', (
+      tester,
+    ) async {
+      final reads = <int>[], ocr = <int>[];
+      String? output, filename;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: PdfTextExportDialog(
+              djvu: djvu,
+              page: 2,
+              pageCount: 6,
+              filename: djvu ? 'Book.DJV' : 'Book.pdf',
+              readPage: (page) async {
+                reads.add(page);
+                if (page == 5) throw const FormatException('Damaged page');
+                return (text: page == 2 ? '' : 'P$page', truncated: false);
+              },
+              recognizePage: (page) async {
+                ocr.add(page);
+                return (text: 'scan$page', words: const <PdfOcrWord>[]);
+              },
+              saveData:
+                  ({required bytes, required name, required mimeType}) async {
+                    output = utf8.decode(bytes);
+                    filename = name;
+                    return name;
+                  },
+            ),
+          ),
+        ),
+      );
+      Future<void> tap(String label) async {
+        await tester.ensureVisible(find.text(label));
+        await tester.tap(find.text(label));
+        await tester.pumpAndSettle();
+      }
+
+      await tap('Получить текст');
+      await tap('Страницы по списку');
+      final field = find.byKey(const Key('pdf-export-list'));
+      await tester.enterText(field, '4, 4');
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<FilledButton>(
+              find.widgetWithText(FilledButton, 'Получить текст'),
+            )
+            .onPressed,
+        isNull,
+      );
+      await tester.enterText(field, '1, 5–3');
+      await tester.pumpAndSettle();
+      await tap('Получить текст');
+      await tap('Сохранить TXT');
+      expect(output, 'P0\n\nP4\n\nP3\n\nscan2');
+      expect(filename, 'Book-pages.txt');
+      expect(ocr, [2]);
+      expect(reads, [2, 0, 4, 3]);
+      await tester.enterText(field, '3, 6');
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('pdf-plain-text')), findsNothing);
+      await tap('Получить текст');
+      expect(
+        find.text('Не удалось извлечь текст со страницы 6.'),
+        findsOneWidget,
+      );
+      expect(ocr, [2]);
+      expect(reads, [2, 0, 4, 3, 5]);
+    });
+  }
 }

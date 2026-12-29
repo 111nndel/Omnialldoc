@@ -698,7 +698,7 @@ void main() {
     (tester) async {
       final backend = NativeDocumentBackend(NativeDocumentKind.word);
       addTearDown(backend.close);
-      final original = await backend.create('До cat 😀 cat');
+      final original = await backend.create('До cat 😀 cat catalog');
       await present(
         tester,
         NativeWordScreen(
@@ -712,6 +712,7 @@ void main() {
         find.byKey(const Key('word-replace-input')),
         'кот',
       );
+      await press(tester, 'Только целые слова');
       await press(tester, 'Заменить все');
       await until(
         tester,
@@ -721,24 +722,24 @@ void main() {
       final replaced = await save(tester, 'Сохранить как DOCX');
       expect(
         (await backend.inspect(replaced))['paragraphs'],
-        contains('До кот 😀 кот'),
+        contains('До кот 😀 кот catalog'),
       );
       await history(tester, true);
       final undone = await save(tester, 'Сохранить как DOCX');
       expect(
         (await backend.inspect(undone))['paragraphs'],
-        contains('До cat 😀 cat'),
+        contains('До cat 😀 cat catalog'),
       );
       await history(tester, false);
       expect(
         (await backend.inspect(
           await save(tester, 'Сохранить как DOCX'),
         ))['paragraphs'],
-        contains('До кот 😀 кот'),
+        contains('До кот 😀 кот catalog'),
       );
       expect(
         (await backend.inspect(original))['paragraphs'],
-        contains('До cat 😀 cat'),
+        contains('До cat 😀 cat catalog'),
       );
       await tool(tester, 'Рецензирование', 'Найти и заменить');
       await capture(tester, 'word-find-replace-022');

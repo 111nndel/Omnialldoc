@@ -606,7 +606,16 @@ mod tests {
         assert_eq!(changed.slides[0].notes_text(), "До");
         assert_eq!(changed.slides[1].shape(id).unwrap().text.as_ref().unwrap().text(), "😀 До после До");
         request["notes"] = json!(true);
+        request["wholeWords"] = json!(true);
         request["through"] = json!(1);
+        let mut words = deck;
+        Arc::make_mut(&mut words.slides[0]).notes = TextBody::from_text("До Договор");
+        let filtered = load(&edit(&save(&words).unwrap(), json!({
+            "action":"replace_text","slide":0,"notes":true,"find":"До",
+            "replacement":"X","wholeWords":true
+        }))).unwrap();
+        assert_eq!(filtered.slides[0].notes_text(), "X Договор");
+        assert_eq!(filtered.slides[0].shape(id).unwrap().text.as_ref().unwrap().text(), "😀 X после X");
         let both = load(&edit(&raw, request)).unwrap();
         assert!(both.slides.iter().all(|s| s.notes_text() == "Январь"));
     }

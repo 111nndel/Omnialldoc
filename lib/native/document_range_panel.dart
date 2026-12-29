@@ -42,10 +42,12 @@ class _DocumentRangePanelState extends State<DocumentRangePanel> {
       (
         label: widget.slides ? 'Переместить слайды' : 'Переместить страницы',
         icon: Icons.swap_vert,
-        onPressed: widget.disabled ? null : (int first, int last) {
-          final to = int.parse(destination.text) - 1;
-          if (first != to) move(first, last, to);
-        },
+        onPressed: widget.disabled
+            ? null
+            : (int first, int last) {
+                final to = int.parse(destination.text) - 1;
+                if (first != to) move(first, last, to);
+              },
       ),
     ];
   }
@@ -94,11 +96,15 @@ class _DocumentRangePanelState extends State<DocumentRangePanel> {
               page < (int.tryParse(first.text) ?? 0)) {
             return tr(
               context,
-              widget.slides ? 'Последний слайд должен быть не раньше первого' : 'Последняя страница должна быть не раньше первой',
+              widget.slides
+                  ? 'Последний слайд должен быть не раньше первого'
+                  : 'Последняя страница должна быть не раньше первой',
             );
           }
           if (identical(controller, destination)) {
-            final limit = widget.count - (int.tryParse(last.text) ?? 1) +
+            final limit =
+                widget.count -
+                (int.tryParse(last.text) ?? 1) +
                 (int.tryParse(first.text) ?? 1);
             if (limit > 0 && page > limit) {
               return tr(context, 'Введите число от 1 до $limit');
@@ -128,21 +134,33 @@ class _DocumentRangePanelState extends State<DocumentRangePanel> {
         children: [
           pageField(
             first,
-            widget.slides ? 'Первый слайд диапазона' : 'Первая страница диапазона',
-            widget.slides ? const Key('deck-range-first') : const Key('pdf-range-first'),
+            widget.slides
+                ? 'Первый слайд диапазона'
+                : 'Первая страница диапазона',
+            widget.slides
+                ? const Key('deck-range-first')
+                : const Key('pdf-range-first'),
           ),
           const SizedBox(height: 8),
           pageField(
             last,
-            widget.slides ? 'Последний слайд диапазона' : 'Последняя страница диапазона',
-            widget.slides ? const Key('deck-range-last') : const Key('pdf-range-last'),
+            widget.slides
+                ? 'Последний слайд диапазона'
+                : 'Последняя страница диапазона',
+            widget.slides
+                ? const Key('deck-range-last')
+                : const Key('pdf-range-last'),
           ),
           if (widget.move != null) ...[
             const SizedBox(height: 8),
             pageField(
               destination,
-              widget.slides ? 'Новая позиция первого слайда' : 'Новая позиция первой страницы',
-              widget.slides ? const Key('deck-target-slide') : const Key('pdf-target-page'),
+              widget.slides
+                  ? 'Новая позиция первого слайда'
+                  : 'Новая позиция первой страницы',
+              widget.slides
+                  ? const Key('deck-target-slide')
+                  : const Key('pdf-target-page'),
             ),
           ],
           const SizedBox(height: 12),
@@ -151,10 +169,7 @@ class _DocumentRangePanelState extends State<DocumentRangePanel> {
             runSpacing: 8,
             children: [
               for (var i = 0; i < choices.length; i++)
-                button(
-                  choices[i],
-                  primary: i == choices.length - 1,
-                ),
+                button(choices[i], primary: i == choices.length - 1),
             ],
           ),
         ],
@@ -187,10 +202,15 @@ List<int>? parsePageList(String input, int count) {
 }
 
 class PdfPageListPanel extends StatefulWidget {
-  const PdfPageListPanel({super.key, required this.count, required this.actions});
+  const PdfPageListPanel({
+    super.key,
+    required this.count,
+    required this.actions,
+  });
 
   final int count;
-  final List<({String label, IconData icon, ValueChanged<List<int>>? apply})> actions;
+  final List<({String label, IconData icon, ValueChanged<List<int>>? apply})>
+  actions;
 
   @override
   State<PdfPageListPanel> createState() => _PdfPageListPanelState();
@@ -206,36 +226,64 @@ class _PdfPageListPanelState extends State<PdfPageListPanel> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        TextField(
-          key: const Key('pdf-export-list'),
+        PageListInput(
+          count: widget.count,
           enabled: enabled,
-          autocorrect: false,
-          maxLines: 3,
-          minLines: 1,
-          maxLength: 4096,
-          decoration: InputDecoration(
-            labelText: tr(context, 'Страницы в нужном порядке'),
-            hintText: '1, 3-5, 9-7',
-            helperText: '1–${widget.count}',
-            errorMaxLines: 3,
-            errorText: input.isEmpty || selection != null ? null
-                : tr(context, 'Проверьте номера, границы диапазонов и повторы.'),
-            counterText: '',
-          ),
+          invalid: input.isNotEmpty && selection == null,
           onChanged: (value) => setState(() => input = value),
         ),
         const SizedBox(height: 8),
         if (selection != null) UiText('Выбрано страниц: ${selection.length}'),
         for (final action in widget.actions)
           FilledButton.tonalIcon(
-            onPressed: selection == null || action.apply == null ? null : () {
-              FocusManager.instance.primaryFocus?.unfocus();
-              action.apply!(selection);
-            },
+            onPressed: selection == null || action.apply == null
+                ? null
+                : () {
+                    FocusManager.instance.primaryFocus?.unfocus();
+                    action.apply!(selection);
+                  },
             icon: Icon(action.icon),
             label: UiText(action.label),
           ),
       ],
     );
   }
+}
+
+class PageListInput extends StatelessWidget {
+  const PageListInput({
+    super.key,
+    required this.count,
+    required this.enabled,
+    required this.invalid,
+    required this.onChanged,
+    this.controller,
+  });
+
+  final int count;
+  final bool enabled, invalid;
+  final ValueChanged<String> onChanged;
+  final TextEditingController? controller;
+
+  @override
+  Widget build(BuildContext context) => TextField(
+    key: const Key('pdf-export-list'),
+    controller: controller,
+    enabled: enabled,
+    autocorrect: false,
+    maxLines: 3,
+    minLines: 1,
+    maxLength: 4096,
+    decoration: InputDecoration(
+      labelText: tr(context, 'Страницы в нужном порядке'),
+      hintText: '1, 3-5, 9-7',
+      helperText: '1–$count',
+      errorMaxLines: 3,
+      errorText: !invalid
+          ? null
+          : tr(context, 'Проверьте номера, границы диапазонов и повторы.'),
+      counterText: '',
+    ),
+    onChanged: onChanged,
+  );
 }

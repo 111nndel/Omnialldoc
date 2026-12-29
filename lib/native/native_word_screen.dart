@@ -173,10 +173,12 @@ class _NativeWordScreenState extends State<NativeWordScreen>
   }
 
   int findCursor = -1;
+  bool wholeWords = false;
   WordDocumentIndex textIndex = WordDocumentIndex(const []);
   int? navigationTarget;
   List<WordFindMatch> get findMatches => textIndex.find(
     findText.text,
+    wholeWords: wholeWords,
     draftBlock: inlineDirty ? activeBlock : null,
     draft: inlineDirty ? inline.text : null,
   );
@@ -218,6 +220,7 @@ class _NativeWordScreenState extends State<NativeWordScreen>
       'action': all ? 'replace_all' : 'replace_one',
       'find': findText.text,
       'replacement': replacement,
+      if (wholeWords) 'wholeWords': true,
       if (!all) ...{
         'block': match.block,
         'start': match.start,
@@ -303,6 +306,13 @@ class _NativeWordScreenState extends State<NativeWordScreen>
           },
         ),
         Text(tr(context, 'Точное совпадение с учётом регистра')),
+        WholeWordsOption(
+          value: wholeWords,
+          onChanged: busy || operationPending ? null : (value) => setState(() {
+            wholeWords = value;
+            findCursor = -1;
+          }),
+        ),
         if (tables > 0)
           const UiText('Содержимое таблиц пока не участвует в поиске'),
         Text('${tr(context, 'Совпадений')}: ${matches.length}'),

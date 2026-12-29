@@ -253,12 +253,13 @@ void main() {
     FocusManager.instance.primaryFocus?.unfocus();
     await tester.pumpAndSettle();
     expect(find.text('Заменить на этом слайде'), findsOneWidget);
+    await press(tester, 'Только целые слова');
     await press(tester, 'На всех слайдах');
     await press(tester, 'Включить заметки докладчика');
     await press(tester, 'Заменить в презентации');
     expect(backend.requests.single, {
       'action':'replace_text', 'slide':0, 'through':2, 'notes':true,
-      'find':'До', 'replacement':'После',
+      'find':'До', 'replacement':'После', 'wholeWords':true,
     });
     expect(tester.takeException(), isNull);
   });
@@ -669,7 +670,9 @@ void main() {
         find.byKey(const Key('word-replace-input')),
         'кот',
       );
+      await press(tester, 'Только целые слова');
       await press(tester, 'Заменить все');
+      expect(backend.requests.last['wholeWords'], isTrue);
       expect(backend.requests.last['action'], 'replace_all');
       expect(backend.viewed!['paragraphs'], ['До кот 😀 кот']);
       await historyAction(tester, true);

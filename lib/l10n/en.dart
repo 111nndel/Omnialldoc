@@ -954,6 +954,7 @@ const english = <String, String>{
   "Номер страницы": "Page number",
   "Введите существующий номер страницы": "Enter an existing page number",
   "Найти текст": "Find text",
+  "Только целые слова": "Whole words only",
   "Точное совпадение с учётом регистра": "Exact, case-sensitive match",
   "Содержимое таблиц пока не участвует в поиске":
       "Table contents are not included in search yet",

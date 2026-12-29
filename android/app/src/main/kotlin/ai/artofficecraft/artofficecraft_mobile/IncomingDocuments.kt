@@ -2,14 +2,14 @@ package ai.artofficecraft.artofficecraft_mobile
 
 import android.app.Activity
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.OpenableColumns
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
-import java.util.concurrent.Executor
 import java.security.MessageDigest
-import android.content.pm.PackageManager
+import java.util.concurrent.Executor
 
 private const val CREATE_DOCUMENT = 31971
 private const val MAX_DOCUMENT_BYTES = 64L * 1024 * 1024
@@ -25,14 +25,7 @@ class IncomingDocuments(private val activity: Activity, messenger: BinaryMesseng
             when (call.method) {
                 "openUri" -> {
                     val uri = Uri.parse(requireNotNull(call.argument<String>("uri")))
-                    retain(uri)
-                    worker.execute {
-                        try {
-                            copyAndDeliver(uri, null, result)
-                        } catch (_: Exception) {
-                            activity.runOnUiThread { result.error("OPEN", "Cannot read file", null) }
-                        }
-                    }
+                    read(uri, null, result, retainGrant = true)
                 }
                 "createUri" -> {
                     if (creating != null) {
@@ -83,15 +76,7 @@ class IncomingDocuments(private val activity: Activity, messenger: BinaryMesseng
                 "take" -> {
                     val item = pending.removeFirstOrNull()
                     if (item == null) result.success(null)
-                    else worker.execute {
-                        try {
-                            copyAndDeliver(item.first, item.second, result)
-                        } catch (_: Exception) {
-                            activity.runOnUiThread {
-                                if (!closed) result.error("INCOMING_FILE", "Cannot read this document", null)
-                            }
-                        }
-                    }
+                    else read(item.first, item.second, result)
                 }
                 "release" -> {
                     val path = call.argument<String>("path")
@@ -126,6 +111,41 @@ class IncomingDocuments(private val activity: Activity, messenger: BinaryMesseng
         channel.invokeMethod("available", null)
     }
 
+    private fun read(uri: Uri, type: String?, result: MethodChannel.Result, retainGrant: Boolean = false) {
+        worker.execute {
+            try {
+                if (retainGrant) retain(uri)
+                copyAndDeliver(uri, type, result)
+            } catch (_: Exception) {
+                activity.runOnUiThread {
+                    if (!closed) result.error("INCOMING_FILE", "Cannot read this document", null)
+                }
+            }
+        }
+    }
+
+    // One bounded pass for both import and conflict detection. The provider
+    // may omit or under-report SIZE, so always enforce the limit while reading.
+    private fun stage(uri: Uri, target: File, hash: Boolean): String? {
+        val digest = if (hash) MessageDigest.getInstance("SHA-256") else null
+        requireNotNull(activity.contentResolver.openInputStream(uri)).use { input ->
+            target.outputStream().use { output ->
+                val buffer = ByteArray(65536)
+                var total = 0L
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    total += count
+                    require(total <= MAX_DOCUMENT_BYTES) { "Document too large" }
+                    digest?.update(buffer, 0, count)
+                    output.write(buffer, 0, count)
+                }
+                require(total > 0) { "Empty document" }
+            }
+        }
+        return digest?.digest()?.toHexString()
+    }
+
     private fun copyAndDeliver(uri: Uri, suppliedType: String?, result: MethodChannel.Result) {
         require(uri.scheme == "content" || uri.scheme == "file") { "Only local documents are supported" }
         if (uri.scheme == "file") {
@@ -144,33 +164,23 @@ class IncomingDocuments(private val activity: Activity, messenger: BinaryMesseng
             }
         }
         val type = suppliedType ?: resolver.getType(uri)
-        val file = File.createTempFile("incoming-", ".tmp", activity.cacheDir)
-        try {
-            requireNotNull(resolver.openInputStream(uri)).use { input ->
-                file.outputStream().use { output ->
-                    val buffer = ByteArray(32768)
-                    var total = 0L
-                    while (true) {
-                        val count = input.read(buffer)
-                        if (count < 0) break
-                        total += count
-                        require(total <= MAX_DOCUMENT_BYTES) { "Document too large" }
-                        output.write(buffer, 0, count)
-                    }
-                    require(total > 0) { "Empty document" }
-                }
-            }
-        } catch (error: Exception) {
-            file.delete()
-            throw error
-        }
         val writable = uri.scheme == "content" && activity.checkUriPermission(
             uri, android.os.Process.myPid(), android.os.Process.myUid(),
             Intent.FLAG_GRANT_WRITE_URI_PERMISSION
         ) == PackageManager.PERMISSION_GRANTED
+        val file = File.createTempFile("incoming-", ".tmp", activity.cacheDir)
+        val digest = try {
+            stage(uri, file, hash = writable)
+        } catch (error: Exception) {
+            file.delete()
+            throw error
+        }
         activity.runOnUiThread {
             if (closed) file.delete()
-            else result.success(mapOf("path" to file.absolutePath, "name" to name.take(255), "mime" to type, "uri" to uri.toString(), "writable" to writable))
+            else result.success(mapOf(
+                "path" to file.absolutePath, "name" to name.take(255), "mime" to type,
+                "uri" to uri.toString(), "writable" to writable, "digest" to digest
+            ))
         }
     }
 
@@ -202,22 +212,7 @@ class IncomingDocuments(private val activity: Activity, messenger: BinaryMesseng
         val backup = File.createTempFile("previous-", ".tmp", activity.cacheDir)
         try {
             if (expected != null) {
-                val digest = MessageDigest.getInstance("SHA-256")
-                requireNotNull(resolver.openInputStream(uri)).use { input ->
-                    backup.outputStream().use { out ->
-                        val buffer = ByteArray(65536)
-                        var size = 0L
-                        while (true) {
-                            val n = input.read(buffer)
-                            if (n < 0) break
-                            size += n
-                            require(size <= MAX_DOCUMENT_BYTES)
-                            digest.update(buffer, 0, n)
-                            out.write(buffer, 0, n)
-                        }
-                    }
-                }
-                require(digest.digest().joinToString("") { "%02x".format(it) } == expected)
+                require(stage(uri, backup, hash = true) == expected)
             }
             // SAF has no provider-independent atomic rename. Keep the prior
             // bytes until the output stream closes, including on short writes.
@@ -225,12 +220,12 @@ class IncomingDocuments(private val activity: Activity, messenger: BinaryMesseng
             try {
                 requireNotNull(resolver.openOutputStream(uri, "wt")).use { out ->
                     opened = true
-                    source.inputStream().use { it.copyTo(out) }
+                    source.inputStream().use { it.copyTo(out, 65536) }
                 }
             } catch (e: Exception) {
                 if (opened && backup.length() > 0) runCatching {
                     requireNotNull(resolver.openOutputStream(uri, "wt")).use { out ->
-                        backup.inputStream().use { it.copyTo(out) }
+                        backup.inputStream().use { it.copyTo(out, 65536) }
                     }
                 }
                 throw e
