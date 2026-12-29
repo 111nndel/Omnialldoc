@@ -144,6 +144,7 @@ class GridLayout {
     this.showGridlines = true,
     this.usedBounds,
     this.tables = const [],
+    this.integerRules = const {},
   }) : merges = List.unmodifiable(merges);
   factory GridLayout.fromJson(Map? json) {
     List<List<num>> runs(String key) => (json?[key] as List? ?? [])
@@ -166,6 +167,10 @@ class GridLayout {
                 GridMerge(v[0] as int, v[1] as int, v[2] as int, v[3] as int),
           )
           .toList(),
+      integerRules: {
+        for (final entry in (json?['integerRules'] as Map? ?? const {}).entries)
+          if (entry.value case [int lo, int hi]) entry.key as String: (lo, hi),
+      },
       showGridlines: json?['showGridlines'] != false,
       tables: (json?['tables'] as List? ?? [])
           .map(
@@ -187,6 +192,7 @@ class GridLayout {
   final GridAxis rows, columns;
   final List<GridMerge> merges;
   final List<GridBounds> tables;
+  final Map<String, (int, int)> integerRules;
   final bool showGridlines;
   final GridBounds? usedBounds;
 

@@ -8,6 +8,20 @@ fn limits(rule: &Validation) -> Option<(i32, i32)> {
     Some((rule.f1.parse().ok()?, rule.f2.as_ref()?.parse().ok()?))
 }
 
+// Build once with the layout rather than walking every rule for every cell.
+pub(super) fn range_limits(sheet: &gridcraft_model::Sheet) -> Json {
+    let mut result = serde_json::Map::new();
+    for rule in sheet.validations.iter().take(4096) {
+        if let [range] = rule.ranges.as_slice()
+            && range.count() <= 4096
+            && let Some(bounds) = limits(rule) {
+                let key = format!("{}:{}", range.start.a1(), range.end.a1());
+                result.insert(key, serde_json::json!(bounds));
+        }
+    }
+    Json::Object(result)
+}
+
 // Check literal bounds without cloning the workbook or evaluating imported formulas.
 pub(super) fn check_entry(sheet: &gridcraft_model::Sheet, at: CellRef, input: &str, text: bool)
     -> Result<(), String>
@@ -104,6 +118,7 @@ mod tests {
         let mut wb = workbook(&bytes).unwrap();
         let at = CellRef::parse("A1").unwrap();
         assert_eq!(wb.sheet(0).unwrap().comments[&at].text, "Счёт");
+        assert_eq!(range_limits(wb.sheet(0).unwrap())["A1:B2"], json!([-1, 5]));
         for bad in ["-2", "6", "1,5", "bad"] { assert!(put(&mut wb, 0, "B2", bad).is_err()); }
         put(&mut wb, 0, "A1", "-1").unwrap();
         let mut remove = json!({"action":"validation","remove":true,"range":"A1"});

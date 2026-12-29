@@ -9,10 +9,12 @@ class GridReview extends StatefulWidget {
     required this.onApply,
     this.note,
     this.blocked,
+    this.bounds,
   });
 
   final String address;
   final String? note, blocked;
+  final (int, int)? bounds;
   final ValueChanged<Map<String, dynamic>>? onApply;
 
   @override
@@ -21,7 +23,8 @@ class GridReview extends StatefulWidget {
 
 class _GridReviewState extends State<GridReview> {
   late String text = widget.note ?? '';
-  String min = '', max = '';
+  late String min = widget.bounds?.$1.toString() ?? '';
+  late String max = widget.bounds?.$2.toString() ?? '';
 
   int? limit(String value) {
     final n = int.tryParse(value.trim(), radix: 10);
@@ -57,7 +60,8 @@ class _GridReviewState extends State<GridReview> {
         else if (widget.blocked == null) ...[
           const UiText('Ввод целых чисел в диапазоне'),
           for (final first in [true, false])
-            TextField(
+            TextFormField(
+              initialValue: first ? min : max,
               key: Key(first ? 'integer-min' : 'integer-max'),
               enabled: enabled,
               keyboardType: const TextInputType.numberWithOptions(signed: true),
@@ -86,7 +90,10 @@ class _GridReviewState extends State<GridReview> {
                         ? text == widget.note ||
                               text.trim().isEmpty ||
                               text.length > 4096
-                        : lo == null || hi == null || lo > hi)
+                        : lo == null ||
+                              hi == null ||
+                              lo > hi ||
+                              (lo, hi) == widget.bounds)
                 ? null
                 : () => submit(
                     note
@@ -100,7 +107,7 @@ class _GridReviewState extends State<GridReview> {
                   ),
             child: const UiText('Применить'),
           ),
-          if (!note || widget.note!.isNotEmpty)
+          if (note ? widget.note!.isNotEmpty : widget.bounds != null)
             TextButton(
               onPressed: !enabled
                   ? null

@@ -87,6 +87,7 @@ void main() {
   testWidgets('Cell notes use the selection and validation rejects reversed limits', (tester) async {
     final backend = FeaturesBackend({
       'sheets': [{'name': 'Бюджет', 'cells': <String, dynamic>{}}],
+      'layout': {'integerRules': {'A1:A1':[2,9]}},
     });
     await setup(tester, const Size(393, 873), 1, NativeGridScreen(
       backend: backend, launch: EditorLaunch(bytes: await backend.create()),
@@ -97,6 +98,9 @@ void main() {
     await press(tester, 'Применить');
     expect(backend.requests.single, {'sheet':0,'address':'A1','action':'cell_note','text':'Итог'});
     await tool(tester,'Данные','Проверка данных');
+    expect(find.text('2'), findsWidgets);
+    expect(find.text('Удалить правило для диапазона'), findsOneWidget);
+    expect(tester.widget<FilledButton>(find.byKey(const Key('review-apply'))).onPressed, isNull);
     await tester.enterText(find.byKey(const Key('integer-min')), '10');
     await tester.enterText(find.byKey(const Key('integer-max')), '3');
     await tester.pumpAndSettle();

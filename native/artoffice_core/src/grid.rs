@@ -355,6 +355,7 @@ fn sheet_layout(sheet: &Sheet) -> Json {
         "columns":axis_runs(&sheet.cols,sheet.default_col_width),
         "merges":sheet.merges.iter().map(|m|[m.start.row,m.start.col,m.end.row,m.end.col]).collect::<Vec<_>>(),
         "tables":sheet.tables.iter().map(|t|[t.range.start.row,t.range.start.col,t.range.end.row,t.range.end.col]).collect::<Vec<_>>(),
+        "integerRules":review::range_limits(sheet),
         "showGridlines":sheet.show_gridlines,"usedRange":used})
 }
 

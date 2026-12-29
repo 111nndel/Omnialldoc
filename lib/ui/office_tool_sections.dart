@@ -245,7 +245,8 @@ List<EditorSection> officeSections(
         if (!exclude.contains(label))
           overrides[label] ??
               (label == 'Все функции'
-                  ? EditorTool(label, Icons.search, builder: (_) => const ToolDirectory())
+                  // A fresh widget picks up changed callbacks without discarding the query.
+                  ? EditorTool(label, Icons.search, builder: (_) => ToolDirectory())
                   : EditorTool(label, _icon(label), pending: true)),
     ]),
 ];

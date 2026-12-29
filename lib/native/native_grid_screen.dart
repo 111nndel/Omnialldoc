@@ -2383,12 +2383,17 @@ class _NativeGridScreenState extends State<NativeGridScreen>
             ),
           ),
           'Проверка данных': EditorTool('Проверка данных', Icons.rule,
-            builder: (_) => GridReview(
-              key: ValueKey((sheetIndex, selectedRange.address)),
-              address: selectedRange.address,
-              blocked: rangeBlockReason(selectedRange),
-              onApply: busy ? null : applyReview,
-            ),
+            builder: (_) {
+              final range = selectedRange;
+              final bounds = layout.integerRules[range.address];
+              return GridReview(
+                key: ValueKey((sheetIndex, range.address, bounds)),
+                address: range.address,
+                bounds: bounds,
+                blocked: rangeBlockReason(range),
+                onApply: busy ? null : applyReview,
+              );
+            },
           ),
           'Строки и столбцы': lineTool(),
           'Сортировать': sortTool(),
