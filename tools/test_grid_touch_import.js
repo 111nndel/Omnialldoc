@@ -40,21 +40,9 @@ async function dragHeld(n,dx,dy){
     command(['shell','input','touchscreen','motionevent','UP',String(x+dx),String(y+dy)]);
   }
 }
-async function openPicker(kind){
-  tap(await waitFor(/^Home(?:\n|$)/));
-  let button;
-  for(let i=0;i<5;i++) {
-    button=nodes().find(n=>n.label==='Open a file from this device');
-    if(button && rect(button).h>110)break;
-    command(['shell','input','swipe','540','1700','540','1100','350']);
-    await pause(250);
-  }
-  if(!button)throw Error('Open button missing');
-  tap(button);
-  await waitFor('Which file would you like to open?');
-  tap(await waitFor(new RegExp('^'+kind+'(?:\\n|$)')));
-  await pause(500);
-}
+const openPicker = require('./android_home_picker')({
+  pkg, waitFor, tap, nodes, rect, command, pause,
+});
 (async()=>{
   if(Number(command(['shell','getprop','ro.build.version.sdk']).trim())<36)throw Error('Use Android 16 or newer');
   command(['install','-r',path.resolve(apk)]);

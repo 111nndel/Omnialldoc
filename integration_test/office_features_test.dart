@@ -196,12 +196,7 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(theme: OfficeTheme.build(Brightness.light), home: screen),
     );
-    await until(
-      tester,
-      () => find.byType(EditorToolPanel).evaluate().isNotEmpty,
-      'native document loaded',
-    );
-    await tester.pumpAndSettle();
+    await waitForEditor(tester);
   }
 
   Future<void> press(WidgetTester tester, String label) async {

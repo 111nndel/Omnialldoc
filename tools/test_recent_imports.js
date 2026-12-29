@@ -41,21 +41,9 @@ async function waitFor(pattern,label=String(pattern)){
 function rect(n){const m=/\[(\d+),(\d+)\]\[(\d+),(\d+)\]/.exec(n.bounds||'');if(!m)throw Error('Missing bounds');return {x:+m[1],y:+m[2],w:+m[3]-m[1],h:+m[4]-m[2]};}
 function tap(n){const r=rect(n);command(['shell','input','tap',String(Math.round(r.x+r.w/2)),String(Math.round(r.y+r.h/2))]);}
 function shot(name){fs.writeFileSync(path.join(proof,name+'.png'),command(['exec-out','screencap','-p'],true));}
-async function openPicker(kind){
-  tap(await waitFor(/^Home(?:\n|$)/));
-  let button;
-  for(let i=0;i<5;i++) {
-    button=nodes().find(n=>n.label==='Open a file from this device');
-    if(button && rect(button).h>110)break;
-    command(['shell','input','swipe','540','1700','540','1100','350']);
-    await pause(250);
-  }
-  if(!button)throw Error('Open button missing');
-  tap(button);
-  await waitFor('Which file would you like to open?');
-  tap(await waitFor(new RegExp('^'+kind+'(?:\\n|$)')));
-  await pause(500);
-}
+const openPicker = require('./android_home_picker')({
+  pkg, waitFor, tap, nodes, rect, command, pause,
+});
 async function selectFixture(name) {
   if(!nodes().some(n=>n.label==='Open from')) tap(await waitFor(/^Show roots$|^Open navigation drawer$/));
   tap(await waitFor(n=>/^sdk_gphone/.test(n.label) && n['resource-id']==='android:id/title','Emulator storage'));

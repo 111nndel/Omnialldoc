@@ -1,9 +1,35 @@
+import 'package:artofficecraft_mobile/native/unsaved_changes_guard.dart';
 import 'package:artofficecraft_mobile/ui/editor_tools.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 EditorToolPanel panel(WidgetTester tester) =>
     tester.widget<EditorToolPanel>(find.byType(EditorToolPanel));
+
+/// Native reads can finish after the first idle frame. Wait for the loaded
+/// editor and its initial operation, including draft restoration, to settle.
+Future<void> waitForEditor(WidgetTester tester) async {
+  final panel = find.byType(EditorToolPanel);
+  final guard = find.ancestor(
+    of: panel,
+    matching: find.byType(UnsavedChangesGuard),
+  );
+  for (var i = 0; i < 240; i++) {
+    await tester.pump(const Duration(milliseconds: 50));
+    if (find.byType(EditorLoadError).evaluate().isNotEmpty) break;
+    if (guard.evaluate().isNotEmpty &&
+        !tester.widget<UnsavedChangesGuard>(guard).busy) {
+      await tester.pumpAndSettle();
+      return;
+    }
+  }
+  final labels = tester
+      .widgetList<Text>(find.byType(Text))
+      .take(12)
+      .map((text) => text.data ?? '')
+      .join(' | ');
+  fail('Editor did not become ready. Visible text: $labels');
+}
 
 Future<void> tool(
   WidgetTester tester,
@@ -23,10 +49,9 @@ Future<void> tool(
     expect(k, greaterThanOrEqualTo(0), reason: '$section → $name → $child');
     path.add(k);
   }
-  tester.state<EditorToolPanelState>(find.byType(EditorToolPanel)).openTool(
-    i,
-    path,
-  );
+  tester
+      .state<EditorToolPanelState>(find.byType(EditorToolPanel))
+      .openTool(i, path);
   await tester.pumpAndSettle();
 }
 
