@@ -18,20 +18,6 @@ const officeColors = [
   ('Фиолетовый', '#7B45A0'),
 ];
 
-enum _FileAction { open, create }
-
-class EditorCommand {
-  const EditorCommand(this.label, this.icon, this.onPressed) : _action = null;
-  const EditorCommand.open(this.label, this.onPressed)
-      : icon = Icons.folder_open_outlined, _action = _FileAction.open;
-  const EditorCommand.create(this.onPressed)
-      : label = 'Новый файл', icon = Icons.note_add_outlined, _action = _FileAction.create;
-  final _FileAction? _action;
-  final String label;
-  final IconData icon;
-  final VoidCallback? onPressed;
-}
-
 /// A leaf command, a nested list, or an inline form within the same tool slab.
 class EditorTool {
   const EditorTool(
@@ -67,6 +53,7 @@ class EditorToolPanel extends StatefulWidget {
     required this.color,
     this.onExpandedChanged,
     this.readOnly = false,
+    this.quickAction,
     this.undo,
     this.redo,
   });
@@ -74,6 +61,7 @@ class EditorToolPanel extends StatefulWidget {
   final Color color;
   final ValueChanged<bool>? onExpandedChanged;
   final bool readOnly;
+  final EditorTool? quickAction;
   final VoidCallback? undo, redo;
   @override
   State<EditorToolPanel> createState() => EditorToolPanelState();
@@ -370,7 +358,14 @@ class EditorToolPanelState extends State<EditorToolPanel> {
                             ),
                           ),
                         ),
-                        if (!widget.readOnly && (_path.isEmpty || !expanded)) ...[
+                        if (!widget.readOnly &&
+                            (_path.isEmpty || !expanded)) ...[
+                          if (widget.quickAction case final action?)
+                            _button(
+                              action.label,
+                              action.icon,
+                              action.onPressed,
+                            ),
                           _button('Отменить', Icons.undo, widget.undo),
                           _button('Повторить', Icons.redo, widget.redo),
                         ],
@@ -413,61 +408,81 @@ class EditorToolPanelState extends State<EditorToolPanel> {
   }
 }
 
-/// File commands are separate from document tools; no duplicate Save row.
+enum _FileAction { save, bookmarks, darkDocuments }
+
+/// Home owns opening and creation. Format-specific tools belong in the panel.
 class EditorFileMenu extends StatelessWidget {
-  const EditorFileMenu({super.key, required this.commands, this.bookmarks});
+  const EditorFileMenu({
+    super.key,
+    required this.busy,
+    this.copyLabel,
+    this.onSave,
+    this.bookmarks,
+  });
+  final bool busy;
+  final String? copyLabel;
+  final VoidCallback? onSave;
   final BookmarkNavigation? bookmarks;
-  final List<EditorCommand> commands;
+
   @override
   Widget build(BuildContext context) {
     final colors = DocumentColorScope.maybeOf(context);
     final tabs = EditorWorkspace.of(context);
     final live = tabs?.draft.live;
     final navigation = bookmarks;
-    final commands = [
-      ...this.commands,
-      if (live != null && live.ready && navigation != null)
-        EditorCommand(
-          'Мои закладки',
-          Icons.bookmarks_outlined,
-          () => showDocumentBookmarks(context, live, navigation),
-        ),
-    ];
-    final menu=PopupMenuButton<int>(
+    final hasMarks = live != null && live.ready && navigation != null;
+    final label = copyLabel;
+    PopupMenuItem<_FileAction> item(
+      _FileAction value,
+      IconData icon,
+      String name, {
+      bool enabled = true,
+    }) => PopupMenuItem(
+      value: value,
+      enabled: enabled,
+      height: 56,
+      child: Row(
+        children: [
+          Icon(icon),
+          const SizedBox(width: 12),
+          Expanded(child: UiText(name)),
+        ],
+      ),
+    );
+
+    final menu = PopupMenuButton<_FileAction>(
       tooltip: tr(context, 'Меню файла'),
       icon: const Icon(Icons.more_horiz),
-      onSelected: (i) async {
-        if (i < commands.length) {
-          if (tabs!=null && commands[i]._action == _FileAction.open) {
-            tabs.pick();
-          } else if (tabs!=null && commands[i]._action == _FileAction.create) {
-            tabs.create();
-          } else {
-            commands[i].onPressed?.call();
-          }
-        } else if (colors != null) {
-          await selectDarkDocuments(context, colors, !colors.value);
+      enabled: label != null || hasMarks || colors != null,
+      onSelected: (action) async {
+        switch (action) {
+          case _FileAction.save:
+            onSave?.call();
+          case _FileAction.bookmarks:
+            if (hasMarks) {
+              await showDocumentBookmarks(context, live, navigation);
+            }
+          case _FileAction.darkDocuments:
+            if (colors != null) {
+              await selectDarkDocuments(context, colors, !colors.value);
+            }
         }
       },
       itemBuilder: (_) => [
-        for (var i = 0; i < commands.length; i++)
-          PopupMenuItem(
-            value: i,
-            enabled: commands[i].onPressed != null,
-            height: 56,
-            child: Row(
-              children: [
-                Icon(commands[i].icon),
-                const SizedBox(width: 12),
-                Expanded(child: UiText(commands[i].label)),
-              ],
-            ),
+        if (label != null)
+          item(
+            _FileAction.save,
+            Icons.save_outlined,
+            live == null ? label : 'Сохранить как…',
+            enabled: onSave != null,
           ),
+        if (hasMarks)
+          item(_FileAction.bookmarks, Icons.bookmarks_outlined, 'Закладки'),
         if (colors != null) ...[
-          const PopupMenuDivider(),
-          CheckedPopupMenuItem<int>(
+          if (label != null || hasMarks) const PopupMenuDivider(),
+          CheckedPopupMenuItem<_FileAction>(
             key: const Key('editor-dark-documents'),
-            value: commands.length,
+            value: _FileAction.darkDocuments,
             checked: colors.value,
             height: 56,
             child: const UiText('Тёмные документы'),
@@ -475,63 +490,33 @@ class EditorFileMenu extends StatelessWidget {
         ],
       ],
     );
-    if(tabs==null)return menu;
-    return Row(mainAxisSize:MainAxisSize.min,children:[
-      OpenFilesButton(store:tabs.store,current:tabs.draft.live?.id,
-        onOpen:tabs.switchFile,onClose:tabs.closeFile,
-        enabled:commands.first.onPressed!=null,onPick:tabs.pickAny),
-      menu,
-    ]);
+    if (tabs == null) return menu;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        OpenFilesButton(
+          store: tabs.store,
+          current: live?.id,
+          onOpen: tabs.switchFile,
+          onClose: tabs.closeFile,
+          enabled: !busy,
+        ),
+        menu,
+      ],
+    );
   }
 }
 
-class EditorWelcome extends StatelessWidget {
-  const EditorWelcome({
-    super.key,
-    required this.icon,
-    required this.title,
-    required this.openLabel,
-    required this.createLabel,
-    required this.onOpen,
-    required this.onCreate,
-    required this.busy,
-  });
-  final IconData icon;
-  final String title, openLabel, createLabel;
-  final VoidCallback? onOpen, onCreate;
-  final bool busy;
+class EditorLoadError extends StatelessWidget {
+  const EditorLoadError({super.key});
+
   @override
-  Widget build(BuildContext context) => Center(
-    child: SingleChildScrollView(
-      padding: const EdgeInsets.all(24),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 48),
-          const SizedBox(height: 18),
-          UiText(
-            title,
-            textAlign: TextAlign.center,
-            style: Theme.of(context).textTheme.titleLarge,
-          ),
-          const SizedBox(height: 20),
-          FilledButton.icon(
-            onPressed: busy ? null : onOpen,
-            icon: const Icon(Icons.folder_open_outlined),
-            label: UiText(openLabel),
-          ),
-          const SizedBox(height: 10),
-          OutlinedButton.icon(
-            onPressed: busy ? null : onCreate,
-            icon: const Icon(Icons.add),
-            label: UiText(createLabel),
-          ),
-          if (busy)
-            const Padding(
-              padding: EdgeInsets.all(16),
-              child: CircularProgressIndicator(),
-            ),
-        ],
+  Widget build(BuildContext context) => const Center(
+    child: Padding(
+      padding: EdgeInsets.all(24),
+      child: UiText(
+        'Не удалось загрузить файл. Вернитесь на главную и повторите попытку.',
+        textAlign: TextAlign.center,
       ),
     ),
   );

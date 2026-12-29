@@ -8,11 +8,12 @@ import 'package:artofficecraft_mobile/workspace/workspace_store.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'draft_test_io.dart';
 import 'pdf_session_lifetime_test.dart' show MemoryPdfRenderer;
 
 void main() {
   testWidgets(
-    'Tabs have one picker, a neutral counter and case-insensitive search',
+    'Tabs switch existing files without a picker or heading and support search',
     (tester) async {
       tester.view.physicalSize = const Size(360, 800);
       tester.view.devicePixelRatio = 1;
@@ -36,18 +37,13 @@ void main() {
         }
       });
       WorkspaceFile? opened;
-      var picks = 0;
       await tester.pumpWidget(
         MaterialApp(
           theme: ThemeData.dark(),
           home: Scaffold(
             appBar: AppBar(
               actions: [
-                OpenFilesButton(
-                  store: store,
-                  onOpen: (file) => opened = file,
-                  onPick: () => picks++,
-                ),
+                OpenFilesButton(store: store, onOpen: (file) => opened = file),
               ],
             ),
           ),
@@ -60,22 +56,68 @@ void main() {
       await tester.tap(find.byTooltip('Открытые файлы'));
       await tester.pumpAndSettle();
       expect(find.byIcon(Icons.create_new_folder_outlined), findsNothing);
-      expect(find.text('Открыть файл с устройства'), findsOneWidget);
+      expect(find.text('Открыть файл с устройства'), findsNothing);
+      expect(find.text('Открытые файлы'), findsNothing);
+      expect(find.byIcon(Icons.folder_open_outlined), findsNothing);
       await tester.enterText(find.byType(TextField), ' кНИга 3 ');
       await tester.pumpAndSettle();
       expect(find.text('Книга 4.djvu'), findsNothing);
       await tester.tap(find.text('Книга 3.djvu'));
       await tester.pumpAndSettle();
       expect(opened?.name, 'Книга 3.djvu');
-      expect(picks, 0);
-      await tester.tap(find.byTooltip('Открытые файлы'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Открыть файл с устройства'));
-      await tester.pumpAndSettle();
-      expect(picks, 1);
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('Starring and closing the last tab leaves its copy on disk', (
+    tester,
+  ) async {
+    final directory = Directory.systemTemp.createTempSync('reader-last-');
+    final store = WorkspaceStore(directory: directory);
+    addTearDown(() {
+      store.dispose();
+      directory.deleteSync(recursive: true);
+    });
+    await tester.runAsync(() async {
+      await store.load();
+      await store.remember(
+        EditorKind.djvu,
+        Uint8List.fromList([42]),
+        'Справочник.DJV',
+        open: true,
+      );
+    });
+    final id = store.files.single.id;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          appBar: AppBar(
+            actions: [
+              OpenFilesButton(
+                store: store,
+                onOpen: (_) => fail('Unexpected navigation'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.byTooltip('Открытые файлы'));
+    await tester.pumpAndSettle();
+    expect(find.text('Справочник.DJV'), findsOneWidget);
+    expect(find.text('DjVu'), findsNothing);
+    await tester.tap(find.byTooltip('В избранное'));
+    await waitDraftIO(tester, () => store.setTab(id));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Убрать из избранного'), findsOneWidget);
+    await tester.tap(find.byTooltip('Закрыть вкладку'));
+    await waitDraftIO(tester, () => store.setTab(id));
+    await tester.pumpAndSettle();
+    expect(find.byType(BottomSheet), findsNothing);
+    expect(store.files.single.open, isFalse);
+    expect(store.files.single.favorite, isTrue);
+    expect(await tester.runAsync(() => store.read(store.files.single)), [42]);
+  });
 
   testWidgets(
     'Only the last settled neighbor is warmed. Reuse it for thumbnails and cancel on close',

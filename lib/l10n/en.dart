@@ -1,10 +1,10 @@
 // English UI catalog. Placeholders preserve user data verbatim.
 const english = <String, String>{
-  "Мои закладки": "My bookmarks",
+  "Закладки": "Bookmarks",
   "Добавить закладку": "Add bookmark",
   "Изменить закладку": "Edit bookmark",
   "Название закладки": "Bookmark name",
-  "Здесь уже есть закладка": "Already bookmarked",
+  "Не удалось загрузить файл. Вернитесь на главную и повторите попытку.": "Could not load the file. Return to Home and try again.",
   "Страница {0}": "Page {0}",
   "Фрагмент {0}": "Block {0}",
   "Не удалось прочитать закладки": "Could not read bookmarks",
@@ -339,7 +339,7 @@ const english = <String, String>{
   "Исходники и движки": "Source and engines",
   "Создать": "Create",
   "Быстрый доступ": "Quick access",
-  "Открыть книгу": "Open a book",
+  "Открыть файл": "Open file",
   "Найти вкладку": "Find a tab",
   "Нет подходящих вкладок": "No matching tabs",
   "Документ": "Document",
@@ -439,11 +439,6 @@ const english = <String, String>{
   "Сохранить копию PPTX": "Save a PPTX copy",
   "Сохранить PDF": "Save PDF",
   "Сохранить как DOCX": "Save as DOCX",
-  "Новый файл": "New file",
-  "Новый DOCX": "New DOCX",
-  "Новый PDF": "New PDF",
-  "Создать XLSX": "Create XLSX",
-  "Создать PPTX": "Create PPTX",
   "Документы": "Documents",
   "Таблицы": "Spreadsheets",
   "Презентации": "Presentations",
@@ -462,14 +457,6 @@ const english = <String, String>{
   "Изменения не сохранены": "Changes are not saved",
   "Изменения не сохранены. Выйти из редактора без сохранения копии?":
       "Your changes are not saved. Leave the editor without saving a copy?",
-  "Продолжить без сохранения текущего документа?":
-      "Continue without saving the current document?",
-  "Открыть другую книгу без сохранения этой?":
-      "Open another workbook without saving this one?",
-  "Открыть другую презентацию без сохранения текущей?":
-      "Open another presentation without saving this one?",
-  "Заменить текущий PDF без сохранения копии?":
-      "Replace the current PDF without saving a copy?",
   "Дождитесь завершения операции с файлом":
       "Wait for the file operation to finish",
   "Рабочая копия не добавлена в историю. Выберите «Сохранить как…» в меню файла.": "The working copy was not added to history. Choose Save as… from the file menu.",

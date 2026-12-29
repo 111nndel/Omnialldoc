@@ -41,12 +41,52 @@ class AndroidChecksTests(unittest.TestCase):
                     raise RuntimeError('test failure')
             self.assertEqual(manifest.read_bytes(), original)
 
+    @staticmethod
+    def write_test_pin(root):
+        (root / 'upstream').mkdir()
+        (root / 'upstream/engines.lock.json').write_text(json.dumps({
+            'engines': {'djvu-rs': {'commit': 'test-djvu-pin'}},
+        }))
+
+    def test_offline_integration_builds_and_drives_one_apk(self):
+        for recognition_only in (False, True):
+            with self.subTest(recognition_only=recognition_only), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                self.write_test_pin(root)
+                (root / 'test/fixtures').mkdir(parents=True)
+                (root / 'test/fixtures/ocr-android.png').write_bytes(qa.PNG)
+                output = root / 'proof'
+                (output / 'screenshots').mkdir(parents=True)
+                (output / 'screenshots/stale.png').write_bytes(qa.PNG)
+                adb = ['adb', '-s', 'emulator-5554']
+                with patch.object(qa, 'ROOT', root), patch.object(qa, 'TEST_FIXTURES', []), \
+                        patch.object(qa, 'capture') as capture, patch.object(qa, 'run') as run, \
+                        patch.object(qa.subprocess, 'run'):
+                    directory = qa.integration_check('emulator-5554', adb, output,
+                                                     recognition_only=recognition_only)
+                self.assertFalse((directory / 'stale.png').exists())
+                build, install, drive = run.call_args_list
+                self.assertEqual(build.args[0][:3], ['flutter', 'build', 'apk'])
+                self.assertEqual(install.args[0][:4], [*adb, 'install'])
+                self.assertEqual(drive.args[0][:2], ['flutter', 'drive'])
+                self.assertIn(f'--use-application-binary={install.args[0][-1]}', drive.args[0])
+                self.assertEqual(drive.kwargs['env']['AOC_SCREENSHOTS'], str(directory))
+                target = 'gigaam_microphone_test' if recognition_only else 'android_suite'
+                for command in [build, drive]:
+                    self.assertIn(f'--target=integration_test/{target}.dart', command.args[0])
+                    self.assertEqual('--dart-define=DJVU_PIN=test-djvu-pin' in command.args[0],
+                                     not recognition_only)
+                self.assertEqual([call.args[0][-2:] for call in capture.call_args_list[-4:]],
+                                 [['wifi', 'disable'], ['data', 'disable'],
+                                  ['wifi', 'enable'], ['data', 'enable']])
+
     def test_failed_suite_stops_before_building_or_installing_ordinary_app(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             manifest = root / 'android/app/src/debug/AndroidManifest.xml'
             manifest.parent.mkdir(parents=True)
             manifest.write_text('<manifest/>')
+            self.write_test_pin(root)
             logcat = MagicMock()
             with patch.object(qa, 'ROOT', root), \
                     patch.dict(os.environ, {'ANDROID_HOME': tmp, 'GITHUB_STEP_SUMMARY': '',

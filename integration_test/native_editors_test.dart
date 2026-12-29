@@ -32,6 +32,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
 import 'document_dialogs.dart';
+import 'editor_actions.dart' show waitForEditor;
 
 void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -110,7 +111,7 @@ void main() {
           ),
         ),
       );
-      await tester.pumpAndSettle();
+      await waitForEditor(tester);
       expect(find.text('Изменено на Android'), findsWidgets);
       await tester.tap(find.text('Изменено на Android'));
       await tester.pumpAndSettle();
@@ -219,7 +220,7 @@ void main() {
           ),
         ),
       );
-      await tester.pumpAndSettle();
+      await waitForEditor(tester);
       await capture(tester, 'grid-collapsed');
       await tester.tap(find.text('Главная'));
       await tester.pumpAndSettle();
@@ -316,7 +317,7 @@ void main() {
           ),
         ),
       );
-      await tester.pumpAndSettle();
+      await waitForEditor(tester);
       expect(find.text('Настоящий PPTX'), findsWidgets);
       await tester.tap(find.text('Главная'));
       await tester.pumpAndSettle();
@@ -350,7 +351,7 @@ void main() {
           ),
         ),
       );
-      await tester.pumpAndSettle();
+      await waitForEditor(tester);
       expect(find.text('Страница 1 из 2'), findsWidgets);
       await tester.tap(find.text('Чтение'));
       await tester.pumpAndSettle();
@@ -525,7 +526,7 @@ void main() {
               home: screen(launch, draft),
             ),
           );
-          await tester.pumpAndSettle();
+          await waitForEditor(tester);
         }
 
         DraftSession? resumed;
@@ -596,6 +597,7 @@ void main() {
           if (kind == EditorKind.pdf) {
             expect(find.text('Страница 2 из 2'), findsOneWidget);
           } else {
+            expect(input, findsOneWidget, reason: 'Missing restored ${kind.name} input');
             expect(tester.widget<TextField>(input).controller!.text, raw);
           }
           await resumed.discard();
@@ -653,7 +655,7 @@ void main() {
           ),
         ),
       );
-      await tester.pumpAndSettle();
+      await waitForEditor(tester);
       await binding.convertFlutterSurfaceToImage();
       await tester.pumpAndSettle();
       expect(find.text('Документ.docx'), findsOneWidget);
@@ -671,7 +673,7 @@ void main() {
           ),
         ),
       );
-      await tester.pumpAndSettle();
+      await waitForEditor(tester);
       await tester.tap(find.byKey(const ValueKey('grid-cell-A1')));
       await tester.pumpAndSettle();
       const pending = 'Unapplied 0.15 😀';
@@ -717,7 +719,7 @@ void main() {
           ),
         ),
       );
-      await tester.pumpAndSettle();
+      await waitForEditor(tester);
       final page = tester.widget<PdfViewport>(find.byType(PdfViewport));
       final view = tester.state<PdfViewportState>(find.byType(PdfViewport));
       final canvas = tester.getSize(find.byKey(const Key('pdf-viewport')));
@@ -847,7 +849,7 @@ void main() {
           ),
         ),
       );
-      await tester.pumpAndSettle();
+      await waitForEditor(tester);
       await tester.tap(find.text('2'));
       await tester.pumpAndSettle();
       expect(find.byType(Image), findsWidgets);
@@ -917,7 +919,7 @@ void main() {
           ),
         ),
       );
-      await tester.pumpAndSettle();
+      await waitForEditor(tester);
       final formula = find.descendant(
         of: find.byKey(const Key('formula-input')),
         matching: find.byType(TextField),
@@ -1017,7 +1019,7 @@ void main() {
           ),
         ),
       );
-      await tester.pumpAndSettle();
+      await waitForEditor(tester);
       await binding.convertFlutterSurfaceToImage();
       await tester.pumpAndSettle();
       final merged = find.byKey(const ValueKey('grid-cell-A1'));
@@ -1154,7 +1156,7 @@ void main() {
           ),
         ),
       );
-      await tester.pumpAndSettle();
+      await waitForEditor(tester);
       expect(
         tester
             .getSize(find.byKey(const ValueKey('grid-column-header-0')))
@@ -1253,7 +1255,7 @@ void main() {
           ),
         ),
       );
-      await tester.pumpAndSettle();
+      await waitForEditor(tester);
       final viewport = tester.state<SheetViewportState>(
         find.byType(SheetViewport),
       );

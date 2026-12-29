@@ -3,7 +3,6 @@ import 'package:artofficecraft_mobile/native/document_backend.dart';
 import 'package:artofficecraft_mobile/platform/clipboards.dart';
 import 'package:artofficecraft_mobile/native/grid_window.dart';
 import 'package:artofficecraft_mobile/native/native_grid_screen.dart';
-import 'package:artofficecraft_mobile/ui/editor_tools.dart';
 import 'package:artofficecraft_mobile/ui/office_theme.dart';
 import 'package:artofficecraft_mobile/workspace/editor_launch.dart';
 import 'package:material_ui/material_ui.dart';
@@ -43,12 +42,7 @@ void main() {
         ),
       ),
     );
-    await until(
-      tester,
-      () => find.byType(EditorToolPanel).evaluate().isNotEmpty,
-      'loaded',
-    );
-    await tester.pumpAndSettle();
+    await waitForEditor(tester);
   }
 
   Future<void> press(WidgetTester tester, String label) async {

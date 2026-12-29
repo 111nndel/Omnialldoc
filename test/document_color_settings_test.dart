@@ -36,7 +36,7 @@ void main() {
         child: MaterialApp(
           theme: ThemeData.dark(),
           home: Scaffold(
-            appBar: AppBar(actions: const [EditorFileMenu(commands: [])]),
+            appBar: AppBar(actions: const [EditorFileMenu(busy: false)]),
             body: Builder(
               builder: (context) => ColoredBox(
                 key: paper,
@@ -59,7 +59,7 @@ void main() {
       await tester.tap(find.byTooltip('Меню файла'));
       await tester.pumpAndSettle();
       expect(
-        tester.widget<CheckedPopupMenuItem<int>>(find.byKey(option)).checked,
+        tester.widget<CheckedPopupMenuItem<Object>>(find.byKey(option)).checked,
         isFalse,
       );
       await tester.tap(find.byKey(option));
@@ -76,7 +76,7 @@ void main() {
       await tester.tap(find.byTooltip('Меню файла'));
       await tester.pumpAndSettle();
       expect(
-        tester.widget<CheckedPopupMenuItem<int>>(find.byKey(option)).checked,
+        tester.widget<CheckedPopupMenuItem<Object>>(find.byKey(option)).checked,
         isTrue,
       );
       await tester.tap(find.byKey(option));

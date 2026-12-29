@@ -51,11 +51,8 @@ mixin EditorStartup<T extends StatefulWidget> on State<T> {
       child: Scaffold(
         appBar: AppBar(
           toolbarHeight: editorToolbarHeight(context),
-          // Reserve the normal actions, including Word dictation, so long
-          // names do not visibly reflow as the document becomes available.
+          // Match the file switcher and menu widths on the first frame.
           actions: [
-            if (kind == EditorKind.word)
-              const SizedBox(width: OfficeTheme.touch),
             if (EditorWorkspace.of(context) != null)
               const SizedBox(width: OfficeTheme.touch),
             const SizedBox(width: OfficeTheme.touch),

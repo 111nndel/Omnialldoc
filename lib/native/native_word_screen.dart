@@ -3,7 +3,6 @@ import '../platform/application_storage.dart';
 import '../dictation/gigaam_dictation.dart';
 import '../dictation/word_dictation_dialog.dart';
 import '../dictation/word_dictation_input.dart';
-import '../workspace/document_picker.dart';
 import '../workspace/editor_kind.dart';
 import '../l10n/app_strings.dart';
 import '../workspace/draft_store.dart';
@@ -25,13 +24,11 @@ import '../ui/editor_startup.dart';
 import '../workspace/bookmarks.dart';
 import '../workspace/editor_launch.dart';
 
-import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/rendering.dart' show RenderAbstractViewport, RenderSliverMultiBoxAdaptor;
 import 'package:material_ui/material_ui.dart';
 
-import 'imported_filename.dart';
 import 'office_import.dart';
 import 'unsaved_changes_guard.dart';
 
@@ -41,7 +38,6 @@ class NativeWordScreen extends StatefulWidget {
     super.key,
     this.launch,
     this.onRemember,
-    this.onDocumentChanged,
     this.draft,
     this.backend,
     this.files = const MobileDocumentFiles(),
@@ -50,7 +46,6 @@ class NativeWordScreen extends StatefulWidget {
   });
   final EditorLaunch? launch;
   final RememberFile? onRemember;
-  final VoidCallback? onDocumentChanged;
   final DraftSession? draft;
   final DocumentBackend? backend;
   final DocumentFiles files;
@@ -631,69 +626,16 @@ class _NativeWordScreenState extends State<NativeWordScreen>
     }
   }
 
-  Future<bool> confirmReplace() async {
-    if (changed && document != null) {
-      final proceed = await showDialog<bool>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: const UiText('Несохранённые изменения'),
-          content: const UiText(
-            'Продолжить без сохранения текущего документа?',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const UiText('Отмена'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: const UiText('Продолжить'),
-            ),
-          ],
-        ),
-      );
-      if (proceed != true) return false;
-    }
-    return true;
-  }
-
   Future<void> createNew() => guarded(() async {
     final strings = Localizations.of<AppStrings>(context, AppStrings);
     String translated(String value) => strings?.translate(value) ?? value;
-    if (!await confirmReplace()) return;
     final bytes = await engine!.create();
     await updatePreview(bytes, newDocument: true);
     setState(() {
       filename = translated('Новый документ.docx');
       changed = true;
     });
-    widget.onDocumentChanged?.call();
     history.clear();
-  });
-
-  Future<void> openDocument() => guarded(() async {
-    if (!await confirmReplace()) return;
-    final selected = await pickDocument(EditorKind.word, files: widget.files);
-    if (selected == null) return;
-    final file = File(selected);
-    if (await file.length() > 64 * 1024 * 1024) {
-      throw const FormatException('Размер файла более 64 МБ');
-    }
-    const kind = EditorKind.word;
-    final copy = await prepareOfficeCopy(
-      kind, await file.readAsBytes(), pickedFilename(selected, kind),
-    );
-    if (!mounted) return;
-    await updatePreview(copy.bytes, newDocument: true);
-    if (!mounted) return;
-    setState(() {
-      filename = copy.name;
-      changed = false;
-    });
-    history.clear();
-    widget.onDocumentChanged?.call();
-    await rememberCurrent();
-    if (copy.converted) inform(importNotice);
   });
 
   Future<void> appendParagraph() => guarded(() async {
@@ -925,7 +867,12 @@ class _NativeWordScreenState extends State<NativeWordScreen>
         );
     return EditorToolPanel(
       key: toolPanel,
-      color: const Color(0xff3565ca),
+      color: EditorKind.word.tint,
+      quickAction: EditorTool(
+        'Диктовка',
+        Icons.mic_none,
+        onPressed: _dictationTarget != null && !busy && !operationPending ? dictate : null,
+      ),
       onExpandedChanged: (value) => setState(() => toolsExpanded = value),
       undo: !busy && (history.canUndo || inlineDirty)
           ? () => restoreHistory(true)
@@ -1490,30 +1437,13 @@ class _NativeWordScreenState extends State<NativeWordScreen>
                   color: EditorKind.word.tint,
                 ),
                 actions: [
-                  if (_dictationTarget != null)
-                    IconButton(
-                      tooltip: tr(context, 'Диктовка'),
-                      onPressed: busy || operationPending ? null : dictate,
-                      icon: const Icon(Icons.mic_none),
-                    ),
                   EditorFileMenu(
                     bookmarks: document != null && !busy && !operationPending
                         ? (current: _bookmarkPlace, jump: _jumpToBookmark)
                         : null,
-                    commands: [
-                      EditorCommand.open(
-                        EditorKind.word.openLabel,
-                        enabled && !busy ? openDocument : null,
-                      ),
-                      EditorCommand(
-                        widget.draft?.live == null ? 'Сохранить как DOCX' : 'Сохранить как…',
-                        Icons.save_outlined,
-                        document != null && !busy ? saveAs : null,
-                      ),
-                      EditorCommand.create(
-                        enabled && !busy ? createNew : null,
-                      ),
-                    ],
+                    busy: busy || operationPending,
+                    copyLabel: 'Сохранить как DOCX',
+                    onSave: document != null && !busy && !operationPending ? saveAs : null,
                   ),
                 ],
               ),
@@ -1530,17 +1460,7 @@ class _NativeWordScreenState extends State<NativeWordScreen>
                   ),
                 ),
               if (enabled && document == null)
-                Expanded(
-                  child: EditorWelcome(
-                    icon: Icons.description_outlined,
-                    title: 'Документы',
-                    openLabel: EditorKind.word.openLabel,
-                    createLabel: 'Новый DOCX',
-                    onOpen: openDocument,
-                    onCreate: createNew,
-                    busy: busy,
-                  ),
-                )
+                const Expanded(child: EditorLoadError())
               else if (document != null) ...[
                 Expanded(child: documentViewport()),
               ],

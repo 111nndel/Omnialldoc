@@ -597,9 +597,7 @@ void main() {
     );
     final action = tester
         .widget<EditorFileMenu>(find.byType(EditorFileMenu))
-        .commands
-        .firstWhere((c) => c.label == 'Сохранить как DOCX')
-        .onPressed!;
+        .onSave!;
     action();
     action();
     await tester.pump();

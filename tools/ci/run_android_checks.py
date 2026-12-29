@@ -126,13 +126,23 @@ def offline_radios(adb):
                 active_error.add_note(f'Could not restore {radio}: {restore_error}')
 
 
-def dictation_check(device, adb, output):
-    target = 'integration_test/gigaam_microphone_test.dart'
+def integration_check(device, adb, output, *, recognition_only):
+    # Preinstall once so the camera, microphone and editor groups share the
+    # same permission grants, fixtures and Flutter VM service connection.
+    target = ('integration_test/gigaam_microphone_test.dart' if recognition_only
+              else 'integration_test/android_suite.dart')
+    flags = [f'--target={target}']
+    if not recognition_only:
+        pins = json.loads((ROOT / 'upstream/engines.lock.json').read_text(encoding='utf-8'))
+        flags.append(f"--dart-define=DJVU_PIN={pins['engines']['djvu-rs']['commit']}")
+    directory = output / 'screenshots'
+    if directory.exists():
+        shutil.rmtree(directory)
     apk = ROOT / 'build/app/outputs/flutter-apk/app-debug.apk'
     run(['flutter', 'build', 'apk', '--debug', '--no-pub',
-         '--target-platform=android-x64', f'--target={target}'],
-        output / 'gigaam-build.log')
-    run([*adb, 'install', '-g', '-r', apk], output / 'gigaam-install.log')
+         '--target-platform=android-x64', *flags],
+        output / 'integration-build.log')
+    run([*adb, 'install', '-g', '-r', apk], output / 'integration-install.log')
     package = 'ai.artofficecraft.artofficecraft_mobile'
     capture([*adb, 'shell', 'run-as', package, 'mkdir', '-p', 'files/workspace'])
     scan_fixture = ROOT / 'test/fixtures/ocr-android.png'
@@ -147,9 +157,12 @@ def dictation_check(device, adb, output):
     # ADB forwarding is available with both device network radios disabled.
     with offline_radios(adb):
         run(['flutter', 'drive', '--debug', '--no-pub', '--disable-dds',
-             '--driver=test_driver/ci_integration.dart', f'--target={target}',
+             '--driver=test_driver/ci_integration.dart', *flags,
              f'--use-application-binary={apk}', '-d', device],
-            output / 'gigaam-microphone.log')
+            output / ('gigaam-microphone.log' if recognition_only else 'editors.log'),
+            env={**os.environ, 'AOC_SCREENSHOTS': str(directory)},
+            timeout=900 if recognition_only else 1800)
+    return directory
 
 
 def release_structured_ocr_check(adb, sdk, output):
@@ -336,8 +349,8 @@ def prepare_arm64(private, key, build_tools, output, token):
         env={**os.environ, 'GH_TOKEN': token}, timeout=360)
     info = json.loads((stage / 'build-info.json').read_text())
     previous_version, previous_code, previous_sha256 = (
-        '0.91.0', 2101,
-        '5e68fa52995f73c4194847485193c52b3cf746daa2e7237d03a7bb8e7c0869bb',
+        '0.92.0', 2102,
+        '29879b0b2675dd3eae9086079029e7a126a75f83a9b6b12cc214a44bd0c68291',
     )
     if info['sourceCommit'] != os.environ['GITHUB_SHA'] or info['versionCode'] <= previous_code:
         raise ValueError('Unexpected ARM64 candidate')
@@ -413,7 +426,9 @@ def checks(device, output, *, recognition_only=False, release_ocr_only=False):
             return
         manifest = ROOT / 'android/app/src/debug/AndroidManifest.xml'
         with test_manifest(manifest), emulator_onnx_runtime():
-            dictation_check(device, adb, output)
+            start = time.monotonic()
+            directory = integration_check(device, adb, output, recognition_only=recognition_only)
+            report['integrationSeconds'] = round(time.monotonic() - start, 1)
             report['gigaamMicrophone'] = True
             report['structuredOcrOffline'] = True
             report['offlineModelPreparation'] = True
@@ -423,19 +438,6 @@ def checks(device, output, *, recognition_only=False, release_ocr_only=False):
                 report['structuredOcrReleaseOffline'] = True
                 report['passed'] = True
                 return
-            start = time.monotonic()
-            directory = output / 'screenshots'
-            if directory.exists():
-                shutil.rmtree(directory)
-            pins = json.loads((ROOT / 'upstream/engines.lock.json').read_text(encoding='utf-8'))
-            djvu_commit = pins['engines']['djvu-rs']['commit']
-            run(['flutter', 'drive', '--debug', '--no-pub', '--disable-dds',
-                 f'--dart-define=DJVU_PIN={djvu_commit}',
-                 '--driver=test_driver/ci_integration.dart',
-                 '--target=integration_test/office_suite.dart', '-d', device],
-                output / 'editors.log', env={**os.environ, 'AOC_SCREENSHOTS': str(directory)},
-                timeout=1800)
-            report['editorSeconds'] = round(time.monotonic() - start, 1)
             screenshots = screenshot_names(directory)
             for suite in SUITES:
                 captures = [name for name in screenshots if name.startswith(suite + '-')]
@@ -443,7 +445,7 @@ def checks(device, output, *, recognition_only=False, release_ocr_only=False):
                     raise RuntimeError(f'Missing editor screenshots for {suite}')
                 report['suites'].append({'name': suite, 'passed': True, 'screenshots': captures})
             print(f"Editor checks: {len(SUITES)} groups, {len(screenshots)} screenshots, "
-                  f"{report['editorSeconds']} seconds", flush=True)
+                  f"{report['integrationSeconds']} seconds including offline recognition", flush=True)
         # Rebuild from the real application after manifest restoration. This
         # ordinary APK is used only for QA, not for signed release publication.
         # Flutter drive may retain test app data, unlike flutter test. Start the

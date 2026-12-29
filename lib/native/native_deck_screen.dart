@@ -1,6 +1,5 @@
 import '../platform/application_storage.dart';
 import '../platform/document_files.dart';
-import '../workspace/document_picker.dart';
 import '../workspace/editor_kind.dart';
 import '../l10n/app_strings.dart';
 import '../workspace/draft_store.dart';
@@ -21,12 +20,10 @@ import '../ui/editor_startup.dart';
 import '../workspace/bookmarks.dart';
 import '../workspace/editor_launch.dart';
 
-import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
-import 'imported_filename.dart';
 import 'office_import.dart';
 import 'unsaved_changes_guard.dart';
 
@@ -35,7 +32,6 @@ class NativeDeckScreen extends StatefulWidget {
     super.key,
     this.launch,
     this.onRemember,
-    this.onDocumentChanged,
     this.draft,
     this.backend,
     this.files = const MobileDocumentFiles(),
@@ -43,7 +39,6 @@ class NativeDeckScreen extends StatefulWidget {
   });
   final EditorLaunch? launch;
   final RememberFile? onRemember;
-  final VoidCallback? onDocumentChanged;
   final DraftSession? draft;
   final DocumentBackend? backend;
   final DocumentFiles files;
@@ -180,60 +175,15 @@ class _NativeDeckScreenState extends State<NativeDeckScreen>
     slideTransform.value = Matrix4.identity();
   }
 
-  Future<bool> discard() async {
-    if (!modified && !textDraftDirty) return true;
-    return await showDialog<bool>(
-          context: context,
-          builder: (c) => AlertDialog(
-            title: const UiText('Несохранённые изменения'),
-            content: const UiText(
-              'Открыть другую презентацию без сохранения текущей?',
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(c, false),
-                child: const UiText('Отмена'),
-              ),
-              FilledButton(
-                onPressed: () => Navigator.pop(c, true),
-                child: const UiText('Продолжить'),
-              ),
-            ],
-          ),
-        ) ??
-        false;
-  }
-
   Future<void> create() => action(() async {
     final strings = Localizations.of<AppStrings>(context, AppStrings);
     String translated(String value) => strings?.translate(value) ?? value;
-    if (!await discard()) return;
     final bytes = await engine!.create();
     await load(
       bytes,
       name: translated('Новая презентация.pptx'),
       changed: true,
     );
-    widget.onDocumentChanged?.call();
-  });
-  Future<void> open() => action(() async {
-    if (!await discard()) return;
-    final path = await pickDocument(EditorKind.slides, files: widget.files);
-    if (path == null) return;
-    final file = File(path);
-    if (await file.length() > 64 * 1024 * 1024) {
-      throw const FormatException('Размер файла более 64 МБ');
-    }
-    const kind = EditorKind.slides;
-    final copy = await prepareOfficeCopy(
-      kind, await file.readAsBytes(), pickedFilename(path, kind),
-    );
-    if (!mounted) return;
-    await load(copy.bytes, name: copy.name);
-    if (!mounted) return;
-    widget.onDocumentChanged?.call();
-    await rememberCurrent();
-    if (copy.converted) message(importNotice);
   });
   Future<void> save() => action(() async {
     if (restoringDraft) {
@@ -1124,7 +1074,7 @@ class _NativeDeckScreenState extends State<NativeDeckScreen>
 
   Widget editorPanel() => EditorToolPanel(
     key: toolPanel,
-    color: const Color(0xffcc6243),
+    color: EditorKind.slides.tint,
     onExpandedChanged: (value) => setState(() => toolsExpanded = value),
     undo: !busy && (history.canUndo || textDraftDirty)
         ? () => restoreHistory(true)
@@ -1472,20 +1422,9 @@ class _NativeDeckScreenState extends State<NativeDeckScreen>
                     bookmarks: loaded && slides.isNotEmpty && !busy
                         ? (current: _bookmarkPlace, jump: _jumpToBookmark)
                         : null,
-                    commands: [
-                      EditorCommand.open(
-                        EditorKind.slides.openLabel,
-                        enabled && !busy ? open : null,
-                      ),
-                      EditorCommand(
-                        widget.draft?.live == null ? 'Сохранить копию PPTX' : 'Сохранить как…',
-                        Icons.save_outlined,
-                        loaded && !busy ? save : null,
-                      ),
-                      EditorCommand.create(
-                        enabled && !busy ? create : null,
-                      ),
-                    ],
+                    busy: busy,
+                    copyLabel: 'Сохранить копию PPTX',
+                    onSave: loaded && !busy ? save : null,
                   ),
                 ],
               ),
@@ -1496,15 +1435,7 @@ class _NativeDeckScreenState extends State<NativeDeckScreen>
                   child: UiText('DeckCraft Rust недоступен на этом устройстве'),
                 )
               : !loaded
-              ? EditorWelcome(
-                  icon: Icons.slideshow_outlined,
-                  title: 'Презентации',
-                  openLabel: EditorKind.slides.openLabel,
-                  createLabel: 'Создать PPTX',
-                  onOpen: open,
-                  onCreate: create,
-                  busy: busy,
-                )
+              ? const EditorLoadError()
               : Column(
                   children: [
                     Expanded(child: readingCanvas()),

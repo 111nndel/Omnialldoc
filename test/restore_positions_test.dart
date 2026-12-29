@@ -79,9 +79,15 @@ Future<void> waitForLabel(
 Future<void> openBookmarks(WidgetTester tester) async {
   await tester.tap(find.byTooltip('Меню файла'));
   await tester.pumpAndSettle();
-  await tester.tap(find.text('Мои закладки'));
+  expect(find.text('Новый файл'), findsNothing);
+  expect(find.text('Извлечь текст'), findsNothing);
+  expect(find.byIcon(Icons.folder_open_outlined), findsNothing);
+  expect(find.text('Закладки'), findsOneWidget);
+  await tester.tap(find.text('Закладки'));
   await tester.pumpAndSettle();
   await waitForLabel(tester, 'Проверка');
+  expect(find.text('Закладки'), findsNothing);
+  expect(find.text('Мои закладки'), findsNothing);
 }
 
 void main() {
@@ -275,9 +281,6 @@ void main() {
             home: EditorWorkspace(
               store: store,
               draft: draft,
-              pick: () {},
-              pickAny: () {},
-              create: () {},
               switchFile: (_) {},
               closeFile: () {},
               child: screen,
@@ -287,11 +290,11 @@ void main() {
         expect(find.text(name), findsOneWidget);
         final title = find.byType(EditorFileTitle);
         final firstRect = tester.getRect(title);
-        expect(find.byType(EditorWelcome), findsNothing);
+        expect(find.byType(EditorLoadError), findsNothing);
         expect(find.text('Открыть DjVu'), findsNothing);
         expect(find.byType(CircularProgressIndicator), findsNothing);
         await tester.pump(const Duration(milliseconds: 230));
-        expect(find.byType(EditorWelcome), findsNothing);
+        expect(find.byType(EditorLoadError), findsNothing);
         expect(find.byType(CircularProgressIndicator), findsOneWidget);
         read.complete(bytes);
         await waitDraftIO(tester, () => loaded.future);
@@ -345,7 +348,8 @@ void main() {
         await tester.tap(find.widgetWithText(FilledButton, 'Готово'));
         await tester.pumpAndSettle();
         await waitForLabel(tester, 'Возврат');
-        expect(find.text('Здесь уже есть закладка'), findsOneWidget);
+        expect(find.byKey(const Key('bookmark-add')), findsNothing);
+        expect(find.byIcon(Icons.bookmark), findsOneWidget);
         await tester.tap(find.text('Проверка'));
         await tester.pumpAndSettle();
         switch (kind) {

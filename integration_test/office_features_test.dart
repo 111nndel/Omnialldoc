@@ -196,12 +196,7 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(theme: OfficeTheme.build(Brightness.light), home: screen),
     );
-    await until(
-      tester,
-      () => find.byType(EditorToolPanel).evaluate().isNotEmpty,
-      'native document loaded',
-    );
-    await tester.pumpAndSettle();
+    await waitForEditor(tester);
   }
 
   Future<void> press(WidgetTester tester, String label) async {
@@ -1479,7 +1474,7 @@ void main() {
       );
       final originalImage =
           (tester.widget<Image>(raster).image as MemoryImage).bytes;
-      await tool(tester, 'Изменить', 'Скан и OCR');
+      await tool(tester, 'Экспорт', 'Скан и OCR');
       await press(tester, 'Распознать страницу');
       await waitForOcr(tester, 'Распознаём текст…', 'PDF');
       expect(find.text('Не удалось распознать страницу'), findsNothing,
@@ -1510,7 +1505,9 @@ void main() {
       final after = (tester.widget<Image>(raster).image as MemoryImage).bytes;
       expect(after, originalImage);
       await collapse(tester);
-      await tester.tap(find.byTooltip('Меню файла'));
+      await tester.tap(find.byKey(const Key('tool-section-caption')));
+      await tester.pumpAndSettle();
+      await press(tester, 'Экспорт');
       await tester.pumpAndSettle();
       await press(tester, 'Извлечь текст');
       await tester.pumpAndSettle();

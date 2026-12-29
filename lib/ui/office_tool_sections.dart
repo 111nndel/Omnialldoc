@@ -102,7 +102,7 @@ const officeToolLabels = <String, Map<String, List<String>>>{
   },
   'djvu': {
     'Чтение': ['Поиск', 'Оглавление', 'Масштаб', 'Режим чтения'],
-    'Экспорт': ['Скан и OCR', 'Конвертация'],
+    'Экспорт': _pageExport,
   },
   'pdf': {
     'Чтение': [
@@ -125,7 +125,8 @@ const officeToolLabels = <String, Map<String, List<String>>>{
       'Страницы по списку',
       'Объединить PDF',
     ],
-    'Изменить': ['Текст PDF', 'Изображения PDF', 'Скан и OCR', 'Конвертация'],
+    'Изменить': ['Текст PDF', 'Изображения PDF'],
+    'Экспорт': _pageExport,
     'Защита': [
       'Пароль и шифрование',
       'Редакция данных',
@@ -134,6 +135,8 @@ const officeToolLabels = <String, Map<String, List<String>>>{
     ],
   },
 };
+
+const _pageExport = ['Извлечь текст', 'Скан и OCR', 'Конвертация'];
 
 /// Shared literal replacement form for a selected range or a presentation.
 class BatchReplacePanel extends StatefulWidget {

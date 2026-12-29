@@ -22,9 +22,53 @@ void main() {
     () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, null),
   );
+  testWidgets('Only Home offers the device picker in a uniform six-card grid', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(393, 873);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final workspace = WorkspaceStore()..loaded = true;
+    final drafts = DraftStore()..loaded = true;
+    addTearDown(workspace.dispose);
+    addTearDown(drafts.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: HomeScreen(workspace: workspace, drafts: drafts),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final cards = [
+      for (final name in [
+        ...EditorKind.values.map((kind) => kind.name),
+        'open',
+      ])
+        find.byKey(ValueKey('quick-$name')),
+    ];
+    expect(cards.map(tester.getSize).toSet(), hasLength(1));
+    final rects = cards.map(tester.getRect).toList();
+    expect(rects.map((rect) => rect.left).toSet(), hasLength(2));
+    expect(rects.map((rect) => rect.top).toSet(), hasLength(3));
+    expect(rects[4].left, rects[0].left);
+    expect(rects[4].top, rects[5].top);
+    expect(find.text('Открыть книгу'), findsNothing);
+    final picker = find.bySemanticsLabel('Открыть файл с устройства');
+    expect(picker, findsOneWidget);
+    for (final label in ['Файлы', 'Избранное']) {
+      await tester.tap(find.byTooltip(label));
+      await tester.pumpAndSettle();
+      expect(picker, findsNothing);
+      expect(find.byKey(const ValueKey('quick-open')), findsNothing);
+    }
+    await tester.tap(find.byTooltip('Главная'));
+    await tester.pumpAndSettle();
+    expect(picker, findsOneWidget);
+  });
+
   for (final kind in EditorKind.values) {
     testWidgets(
-      'Home and ${kind.name} editor restrict the real picker request',
+      'Home restricts the ${kind.name} picker and the editor cannot reopen it',
       (tester) async {
         final requests = <Map>[];
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
@@ -60,16 +104,16 @@ void main() {
           requests.clear();
         }
         await tester.scrollUntilVisible(
-          find.text('Открыть файл с устройства'),
+          find.byKey(const ValueKey('quick-open')),
           200,
           scrollable: find.byType(Scrollable).first,
         );
         await Scrollable.ensureVisible(
-          tester.element(find.text('Открыть файл с устройства')),
+          tester.element(find.byKey(const ValueKey('quick-open'))),
           alignment: .4,
         );
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Открыть файл с устройства'));
+        await tester.tap(find.byKey(const ValueKey('quick-open')));
         await tester.pumpAndSettle();
         await tester.tap(
           find
@@ -97,9 +141,10 @@ void main() {
         };
         await tester.pumpWidget(MaterialApp(home: screen));
         await tester.pumpAndSettle();
-        await tester.tap(find.text(kind.openLabel));
-        await tester.pumpAndSettle();
-        expect(requests, hasLength(2));
+        expect(find.text(kind.openLabel), findsNothing);
+        expect(find.text('Новый файл'), findsNothing);
+        expect(find.byIcon(Icons.folder_open_outlined), findsNothing);
+        expect(requests, hasLength(1));
         for (final request in requests) {
           expect(request['mimeTypesFilter'], [
             ...kind.openMimeTypes,
@@ -114,7 +159,9 @@ void main() {
     );
   }
   for (final kind in editableKinds) {
-    testWidgets('${kind.name} exports through an injected file service', (tester) async {
+    testWidgets('${kind.name} exports through an injected file service', (
+      tester,
+    ) async {
       final files = RecordingDocumentFiles();
       final backend = FakeDocumentBackend(switch (kind) {
         EditorKind.word => NativeDocumentKind.word,
@@ -125,11 +172,28 @@ void main() {
       });
       const launch = EditorLaunch(create: true);
       final screen = switch (kind) {
-        EditorKind.word => NativeWordScreen(backend: backend, files: files, launch: launch),
-        EditorKind.excel => NativeGridScreen(backend: backend, files: files, launch: launch),
-        EditorKind.slides => NativeDeckScreen(backend: backend, files: files, launch: launch),
+        EditorKind.word => NativeWordScreen(
+          backend: backend,
+          files: files,
+          launch: launch,
+        ),
+        EditorKind.excel => NativeGridScreen(
+          backend: backend,
+          files: files,
+          launch: launch,
+        ),
+        EditorKind.slides => NativeDeckScreen(
+          backend: backend,
+          files: files,
+          launch: launch,
+        ),
         EditorKind.djvu => throw StateError("Read only"),
-        EditorKind.pdf => NativePdfScreen(backend: backend, files: files, launch: launch, renderer: MemoryPdfRenderer()),
+        EditorKind.pdf => NativePdfScreen(
+          backend: backend,
+          files: files,
+          launch: launch,
+          renderer: MemoryPdfRenderer(),
+        ),
       };
       await setup(tester, const Size(393, 873), 1, screen);
       await tester.tap(find.byTooltip('Меню файла'));
@@ -160,7 +224,11 @@ class RecordingDocumentFiles implements DocumentFiles {
   Future<String?> open(EditorKind kind) async => null;
 
   @override
-  Future<String?> save({required EditorKind kind, required Uint8List bytes, required String name}) async {
+  Future<String?> save({
+    required EditorKind kind,
+    required Uint8List bytes,
+    required String name,
+  }) async {
     this.kind = kind;
     this.bytes = bytes;
     this.name = name;

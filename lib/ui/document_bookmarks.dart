@@ -171,38 +171,30 @@ class _BookmarksState extends State<_Bookmarks> {
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 20),
-                    child: UiText(
-                      'Мои закладки',
-                      style: Theme.of(context).textTheme.titleLarge,
+                  if (!marked)
+                    ListTile(
+                      key: const Key('bookmark-add'),
+                      leading: const Icon(Icons.bookmark_add_outlined),
+                      title: const UiText('Добавить закладку'),
+                      subtitle: Text(location(widget.current)),
+                      onTap: saving ? null : () => edit(),
                     ),
-                  ),
-                  ListTile(
-                    key: const Key('bookmark-add'),
-                    leading: Icon(
-                      marked ? Icons.bookmark : Icons.bookmark_add_outlined,
-                    ),
-                    title: UiText(
-                      marked ? 'Здесь уже есть закладка' : 'Добавить закладку',
-                    ),
-                    subtitle: Text(location(widget.current)),
-                    onTap: saving || marked ? null : () => edit(),
-                  ),
                   if (failed)
                     const ListTile(
                       title: UiText('Не удалось сохранить закладки'),
                     ),
-                  if (items.isNotEmpty) const Divider(height: 1),
+                  if ((!marked || failed) && items.isNotEmpty)
+                    const Divider(height: 1),
                 ],
               );
             }
             final item = items[index - 1];
             final titled = item.name.isNotEmpty;
+            final selected = here(item.place);
             return ListTile(
               key: ValueKey(item.place),
-              selected: here(item.place),
-              leading: const Icon(Icons.bookmark_border),
+              selected: selected,
+              leading: Icon(selected ? Icons.bookmark : Icons.bookmark_border),
               title: Text(
                 titled ? item.name : location(item.place),
                 maxLines: 2,
