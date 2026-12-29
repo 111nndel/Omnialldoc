@@ -6,6 +6,7 @@ import 'dart:isolate';
 import 'package:flutter/services.dart';
 
 import '../native/imported_filename.dart';
+import '../native/document_backend.dart' show readDocumentSnapshot;
 import '../workspace/editor_kind.dart';
 import 'document_origin.dart';
 
@@ -133,7 +134,7 @@ class AndroidIncomingDocuments implements IncomingDocuments {
       if (length == 0 || length > 64 * 1024 * 1024) {
         throw const FormatException('Document size is outside limits');
       }
-      final bytes = await file.readAsBytes();
+      final bytes = await readDocumentSnapshot(file);
       if (bytes.length != length) {
         throw const FormatException('Incomplete document copy');
       }

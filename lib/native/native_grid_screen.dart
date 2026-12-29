@@ -2325,17 +2325,6 @@ class _NativeGridScreenState extends State<NativeGridScreen>
                 ],
               ),
             ),
-            EditorTool(
-              'Размер строк и столбцов',
-              Icons.touch_app_outlined,
-              inline: true,
-              builder: (_) => const Padding(
-                padding: EdgeInsets.all(12),
-                child: UiText(
-                  'Удерживайте заголовок строки или столбца и тяните для изменения размера. Двумя пальцами изменяйте масштаб таблицы.',
-                ),
-              ),
-            ),
           ],
           'Главная': [
             EditorTool(

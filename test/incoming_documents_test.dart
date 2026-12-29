@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'package:artofficecraft_mobile/native/document_backend.dart';
 
 import 'package:artofficecraft_mobile/platform/incoming_documents.dart';
 import 'package:artofficecraft_mobile/platform/application_storage.dart';
@@ -97,6 +98,8 @@ void main() {
     expect(opened.digest, digest);
     expect(opened.writable, isTrue);
     expect(opened.bytes, [1, 2, 3]);
+    expect(immutableDocumentBytes(opened.bytes), same(opened.bytes));
+    expect(() => opened.bytes[0] = 4, throwsUnsupportedError);
     expect(await file.exists(), isFalse);
   });
 

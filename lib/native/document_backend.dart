@@ -1,5 +1,6 @@
 import 'page_search.dart';
 import 'dart:isolate';
+import 'dart:io';
 
 export 'page_search.dart' show PdfFindBatch, PdfFindHit;
 
@@ -27,7 +28,15 @@ abstract interface class DocumentBackend {
 final _ownedBytes = Expando<bool>('immutable document snapshot');
 Uint8List immutableDocumentBytes(Uint8List bytes) {
   if (_ownedBytes[bytes] == true) return bytes;
-  final owned = Uint8List.fromList(bytes).asUnmodifiableView();
+  return _own(Uint8List.fromList(bytes));
+}
+
+// A fresh file read and a transferred buffer have no writable aliases.
+Future<Uint8List> readDocumentSnapshot(File file) async =>
+    _own(await file.readAsBytes());
+
+Uint8List _own(Uint8List bytes) {
+  final owned = bytes.asUnmodifiableView();
   _ownedBytes[owned] = true;
   return owned;
 }
@@ -319,12 +328,7 @@ final class NativeDocumentBackend
   }
 
   Uint8List _bytes(Object? value) {
-    final bytes = (value as TransferableTypedData)
-        .materialize()
-        .asUint8List()
-        .asUnmodifiableView();
-    _ownedBytes[bytes] = true;
-    return bytes;
+    return _own((value as TransferableTypedData).materialize().asUint8List());
   }
 
   DocumentSnapshot _snapshot(Object? value) {

@@ -243,7 +243,10 @@ List<EditorSection> officeSections(
       ...?leading[entry.key],
       for (final label in entry.value)
         if (!exclude.contains(label))
-          overrides[label] ?? EditorTool(label, _icon(label), pending: true),
+          overrides[label] ??
+              (label == 'Все функции'
+                  ? EditorTool(label, Icons.search, builder: (_) => const ToolDirectory())
+                  : EditorTool(label, _icon(label), pending: true)),
     ]),
 ];
 

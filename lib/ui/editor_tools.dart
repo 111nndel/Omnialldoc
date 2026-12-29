@@ -597,3 +597,57 @@ class EditorTextStyleControls extends StatelessWidget {
     ],
   );
 }
+
+/// Resolve commands against the active panel on every rebuild so their
+/// callbacks and enabled state always follow the current selection.
+class ToolDirectory extends StatefulWidget {
+  const ToolDirectory({super.key});
+
+  @override
+  State<ToolDirectory> createState() => _ToolDirectoryState();
+}
+
+class _ToolDirectoryState extends State<ToolDirectory> {
+  String query = '';
+
+  @override
+  Widget build(BuildContext context) {
+    final panel = context.findAncestorStateOfType<EditorToolPanelState>()!;
+    final sections = panel.widget.sections;
+    final results = <Widget>[];
+    for (var s = 0; s < sections.length; s++) {
+      final section = sections[s];
+      for (var i = 0; i < section.tools.length; i++) {
+        final tool = section.tools[i];
+        if (tool.inline || tool.pending || tool.label == 'Все функции') continue;
+        final name = tool.localize ? tr(context, tool.label) : tool.label;
+        if (!name.toLowerCase().contains(query)) continue;
+        final nested = tool.children != null || tool.builder != null;
+        final enabled = nested || tool.onPressed != null;
+        results.add(ListTile(
+          enabled: enabled,
+          leading: Icon(tool.icon),
+          title: Text(name),
+          subtitle: UiText(section.label),
+          onTap: !enabled ? null : () {
+            FocusManager.instance.primaryFocus?.unfocus();
+            if (nested) {
+              panel.openTool(s, [i]);
+            } else {
+              tool.onPressed!();
+            }
+          },
+        ));
+      }
+    }
+    return Column(children: [
+      TextField(
+        key: const Key('tool-search'),
+        decoration: InputDecoration(labelText: tr(context, 'Найти команду')),
+        onChanged: (v) => setState(() => query = v.trim().toLowerCase()),
+      ),
+      if (results.isEmpty) const UiText('Команды не найдены'),
+      ...results,
+    ]);
+  }
+}
