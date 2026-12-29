@@ -136,7 +136,7 @@ class _Region {
     textUnits = 0;
     for (final record in cells.values) {
       if (record is! Map) continue;
-      for (final key in ['input', 'display']) {
+      for (final key in ['input', 'display', 'comment']) {
         final value = record[key];
         if (value is String) textUnits += value.length;
       }

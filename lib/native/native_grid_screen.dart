@@ -16,6 +16,7 @@ import '../ui/editor_tools.dart';
 import 'document_backend.dart';
 import 'grid_window.dart';
 import 'grid_view_cache.dart';
+import 'grid_review.dart';
 import 'grid_selection.dart';
 import 'grid_clipboard.dart';
 import 'grid_filter_panel.dart';
@@ -463,6 +464,9 @@ class _NativeGridScreenState extends State<NativeGridScreen>
       await task();
     } catch (e) {
       tip(switch (e) {
+        FormatException(message: 'Overlapping validation') => 'У диапазона уже есть другое правило проверки.',
+        FormatException(message: 'Missing validation') => 'Для этого диапазона нет правила целых чисел.',
+        FormatException(message: 'Integer outside allowed range') => 'Введите целое число в разрешённых границах.',
         FormatException(message: 'No editable matches') => 'Совпадений не найдено',
         FormatException(message: 'Too many matches; narrow the search') => 'Слишком много совпадений — уточните запрос',
         FormatException(message: 'No visible numbers changed') => 'В видимых ячейках нет чисел для изменения.',
@@ -1189,6 +1193,13 @@ class _NativeGridScreenState extends State<NativeGridScreen>
     await acceptEdit(previous, updated, window);
     return mounted;
   }
+
+  void applyReview(Map<String, dynamic> request) => run(() async {
+    if (book == null || undoableEditBlocked != null) return;
+    if (await applyUndoableEdit(request)) {
+      tip('Изменения применены');
+    }
+  });
 
   Future<void> editLines(bool rows, String operation) => run(() async {
     if (book == null) return;
@@ -2360,6 +2371,25 @@ class _NativeGridScreenState extends State<NativeGridScreen>
           ],
         },
         overrides: {
+          'Комментарий': EditorTool('Комментарий', Icons.comment_outlined,
+            builder: (_) => GridReview(
+              key: ValueKey((sheetIndex, selected, selectedCell['comment'])),
+              address: selected,
+              note: selectedCell['comment'] as String? ?? '',
+              blocked: selectedCell['noteLocked'] == true
+                  ? 'Обсуждения и длинные комментарии доступны только для чтения.'
+                  : undoableEditBlocked,
+              onApply: busy ? null : applyReview,
+            ),
+          ),
+          'Проверка данных': EditorTool('Проверка данных', Icons.rule,
+            builder: (_) => GridReview(
+              key: ValueKey((sheetIndex, selectedRange.address)),
+              address: selectedRange.address,
+              blocked: rangeBlockReason(selectedRange),
+              onApply: busy ? null : applyReview,
+            ),
+          ),
           'Строки и столбцы': lineTool(),
           'Сортировать': sortTool(),
           'Найти и заменить': EditorTool(

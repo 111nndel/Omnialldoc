@@ -7,6 +7,7 @@ use gridcraft_model::style::{Color, Fill, HAlign, NumFmt, PatternType, Underline
 use gridcraft_numfmt::{NumberFormat, format_value};
 use std::collections::HashMap;
 mod reader;
+mod review;
 use serde_json::{json, Value as Json};
 use super::{AcResult, decode, protect, MAX_INPUT_BYTES, MAX_TEXT_BYTES};
 
@@ -45,6 +46,7 @@ pub(super) fn put(w: &mut Workbook, sheet_index: usize, a1: &str, value: &str) -
     if value.len()>65535 {return Err("Cell input exceeds 65535 bytes".into());}
     let original=w.sheet(sheet_index).ok_or("Sheet index out of bounds")?;
     let text_format=w.styles.get(original.style_id(reference)).num_fmt.as_str()=="@";
+    review::check_entry(original, reference, value, text_format)?;
     let sh=w.sheet_mut(sheet_index).ok_or("Sheet index out of bounds")?;
     if sh.protection.is_some() {return Err("Protected sheets cannot be edited in this preview".into());}
     let style=sh.style_id(reference);
@@ -241,6 +243,9 @@ pub extern "C" fn ac_xlsx_set_cell(data:*const u8,n:usize, request:*const u8,req
         let address=req.get("address").and_then(Json::as_str).ok_or("Missing A1 address")?;
         let mut wb=workbook(bytes)?;
         let action=req.get("action").and_then(Json::as_str).unwrap_or("value");
+        if matches!(action, "cell_note" | "validation") {
+            return review::edit(wb, idx, address, &req);
+        }
         if matches!(action, "fill_range" | "number_series" | "transform_text" | "replace_text" | "split_columns" |
             "fill_blanks" | "range_math" | "join_columns" | "remove_duplicates" | "range_totals") {
             return super::grid_fill::edit(wb, idx, address, &req);
@@ -394,6 +399,7 @@ fn inspect_window(document: &reader::Document, req: &Json) -> Result<Vec<u8>, St
     let sh=wb.sheets.get(idx).ok_or("Sheet index out of bounds")?;
     selected=sh.merge_at(selected).map_or(selected,|m|m.start);
     let mut styles = HashMap::new();
+    let mut note_budget = 256 * 1024usize;
     let mut inspect = |loc: CellRef, style| {
         let (format, style_data) = styles.entry(style).or_insert_with(|| (
             NumberFormat::parse(wb.styles.get(style).num_fmt.as_str()),
@@ -407,6 +413,16 @@ fn inspect_window(document: &reader::Document, req: &Json) -> Result<Vec<u8>, St
         let mut record = json!({"address":loc.a1(),"input":input,"display":displayed.text,"numeric":displayed.numeric,
             "hasContent":cell.is_some_and(|c|c.formula.is_some() || c.py.is_some() || c.value!=Value::Empty) || sh.spill.contains_key(&loc),
             "formula":cell.is_some_and(|c|c.formula.is_some())});
+        if let Some(note) = sh.comments.get(&loc) {
+            if note.threaded || !note.replies.is_empty() || note.text.len() > note_budget ||
+                note.text.encode_utf16().count() > 4096 {
+                record["noteLocked"] = json!(true);
+            }
+            if note.text.len() <= note_budget && note.text.len() <= 16384 {
+                record["comment"] = json!(note.text);
+                note_budget -= note.text.len();
+            }
+        }
         record["style"] = style_data.clone();
         record
     };
@@ -415,7 +431,7 @@ fn inspect_window(document: &reader::Document, req: &Json) -> Result<Vec<u8>, St
         for &col in &col_indices {
             let loc = CellRef::new(row, col);
             let style = sh.style_id(loc);
-            if style != Default::default() || sh.cell(loc).is_some() || sh.spill.contains_key(&loc) {
+            if style != Default::default() || sh.cell(loc).is_some() || sh.spill.contains_key(&loc) || sh.comments.contains_key(&loc) {
                 cells.insert(loc.a1(), inspect(loc, style));
             }
         }

@@ -144,8 +144,12 @@ fn preview(presentation: &Presentation, media: &media::MediaIndex<'_>) -> J {
             Some(deckcraft_model::Background::Fill { fill }) => solid_rgb(fill),
             _ => None,
         };
+        let ctx = deckcraft_model::resolve::Ctx::for_slide(presentation, slide);
         let shapes:Vec<J>=slide.shapes.iter().take(MAX_PREVIEW_SHAPES).map(|shape|{
-            let rect=shape.xfrm.as_ref().map(|r|json!({
+            let rect = shape.xfrm.or_else(|| {
+                shape.ph.as_ref()?;
+                Some(deckcraft_model::resolve::xfrm(ctx.as_ref()?, shape))
+            }).map(|r|json!({
                 "x":r.x,"y":r.y,"w":r.w,"h":r.h,
             }));
             let fill_rgb = shape.fill.as_ref().and_then(solid_rgb);
@@ -192,6 +196,9 @@ fn preview(presentation: &Presentation, media: &media::MediaIndex<'_>) -> J {
         "type":"pptx","engine":"deckcraft",
         "width":presentation.slide_size.width,"height":presentation.slide_size.height,
         "slides":slides,
+        "layouts":presentation.masters.iter().flat_map(|m| &m.layouts)
+            .take(256).map(|layout| json!({"id":layout.id.0, "name":layout.name}))
+            .collect::<Vec<_>>(),
         "warnings":["Simplified text, rectangular graphics, direct RGB fills/strokes and position preview only. Embedded PNG/JPEG/WebP images are available in the preview; external links, groups, charts, SmartArt, fonts, animations and exact PowerPoint layout are not rendered. DOCX-like round-trip fidelity not guaranteed for complex PPTX files."]
     })
 }
@@ -207,6 +214,21 @@ pub extern "C" fn ac_pptx_edit(data:*const u8,n:usize, request:*const u8, req_le
         if text.len()>MAX_SLIDE_TEXT_BYTES {return Err("Slide text exceeds 64 KiB".into())}
         let mut p=load(bytes)?;
         match action {
+            "insert_layout" => {
+                if p.slides.len() >= MAX_EDITABLE_SLIDES {return Err("Too many slides".into());}
+                let anchor = p.slides.get(index).ok_or("Missing slide")?.id;
+                let id = value["layout"].as_u64().ok_or("Missing layout")?;
+                let layout = p.masters.iter().flat_map(|m| &m.layouts)
+                    .find(|l| u64::from(l.id.0) == id).ok_or("Unknown layout")?.id;
+                let new = defaults::new_slide(&mut p, layout).ok_or("Could not allocate slide")?;
+                if let Some(section) = p.section_of(anchor) {
+                    let members = &mut p.sections[section].slides;
+                    let after = members.iter().position(|&id| id == anchor)
+                        .ok_or("Invalid slide sections")? + 1;
+                    members.insert(after, new.id);
+                }
+                p.slides.insert(index + 1, Arc::new(new));
+            },
             "add_slide"=>{
                 if p.slides.len()>=MAX_EDITABLE_SLIDES {return Err("Preview supports at most 256 slides".into())}
                 let layout=defaults::layout_of_kind(&p,LayoutType::Blank)
@@ -477,6 +499,17 @@ mod tests {
     fn edit(data:&[u8],v:J)->Vec<u8>{
         let j=v.to_string();
         bytes(ac_pptx_edit(data.as_ptr(),data.len(),j.as_ptr(),j.len()))
+    }
+    #[test]
+    fn insert_slide_uses_the_decks_own_placeholders() {
+        let data = bytes(ac_pptx_create(std::ptr::null(), 0));
+        let p = load(&data).unwrap();
+        let layout = p.masters.iter().flat_map(|m| &m.layouts)
+            .find(|l| l.shapes.iter().any(|s| s.ph.as_ref().is_some_and(|ph| !ph.kind.is_footer_kind()))).unwrap();
+        let updated = edit(&data, json!({"action":"insert_layout","slide":0,"layout":layout.id.0}));
+        let q = load(&updated).unwrap();
+        assert_eq!(q.slides.len(), p.slides.len() + 1);
+        assert!(q.slides[1].shapes.iter().any(|s| s.ph.is_some()));
     }
     #[test]
     fn inserted_shapes_export_as_visible_movable_presets() {

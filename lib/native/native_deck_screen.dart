@@ -96,7 +96,7 @@ class _NativeDeckScreenState extends State<NativeDeckScreen>
       widget.backend ?? NativeDocumentBackend.tryOpen(NativeDocumentKind.deck);
   final history = DocumentHistory();
   Uint8List? data;
-  List<Map<String, dynamic>> slides = [];
+  List<Map<String, dynamic>> slides = [], layouts = [];
   List<Size> slideSizes = [];
   String filename = 'Новая презентация.pptx';
   int index = 0;
@@ -149,6 +149,8 @@ class _NativeDeckScreenState extends State<NativeDeckScreen>
       data = bytes;
       _pictures.clear();
       slides = next;
+      layouts = (report['layouts'] as List? ?? const [])
+          .map((l) => Map<String, dynamic>.from(l as Map)).toList();
       pageW = (report['width'] as num?)?.toDouble() ?? 960;
       pageH = (report['height'] as num?)?.toDouble() ?? 540;
       if (!pageW.isFinite || pageW <= 0) pageW = 960;
@@ -651,6 +653,7 @@ class _NativeDeckScreenState extends State<NativeDeckScreen>
     int? last,
     int? target,
     bool toEnd = false,
+    int? layout,
     bool? hidden,
     String? effect,
     Map<String, dynamic>? replacement,
@@ -672,6 +675,7 @@ class _NativeDeckScreenState extends State<NativeDeckScreen>
     final to = toEnd ? slides.length - 1 : target;
     final update = await engine!.editAndInspect(previous, {
       'action': command,
+      'layout': ?layout,
       'slide': start,
       'hidden': ?hidden,
       'effect': ?effect,
@@ -686,7 +690,7 @@ class _NativeDeckScreenState extends State<NativeDeckScreen>
     });
     final selected = switch (command) {
       'replace_text' || 'slide_visibility' || 'slide_transition' => previousIndex,
-      'duplicate_slide' => end + 1,
+      'duplicate_slide' || 'insert_layout' => end + 1,
       'reverse_slides' => index >= start && index <= end ? start + end - index : index,
       _ => to!,
     };
@@ -695,7 +699,7 @@ class _NativeDeckScreenState extends State<NativeDeckScreen>
     if (replacement != null) message('Текст презентации обновлён');
   });
 
-  Future<void> present({bool fromStart = false, bool preview = false}) =>
+  Future<void> present({bool fromStart = false, bool preview = false, bool speaker = false}) =>
       action(() async {
         await applyPendingText();
         if (!mounted || slides.isEmpty) return;
@@ -713,6 +717,7 @@ class _NativeDeckScreenState extends State<NativeDeckScreen>
         await Navigator.of(context).push<void>(MaterialPageRoute<void>(
           fullscreenDialog: true,
           builder: (_) => _SlideShow(
+            speaker: speaker,
             slides: slides,
             order: order,
             first: first,
@@ -1181,6 +1186,24 @@ class _NativeDeckScreenState extends State<NativeDeckScreen>
       },
       exclude: {'Текст'},
       overrides: {
+        'Макет': EditorTool(
+          'Макет', Icons.dashboard_outlined,
+          builder: (_) => Column(children: [
+            const UiText('Вставить слайд после текущего'),
+            if (layouts.isEmpty) const UiText('В файле нет макетов'),
+            for (var i = 0; i < layouts.length; i++)
+              ListTile(
+                title: Text((layouts[i]['name'] as String? ?? '').trim().isEmpty
+                    ? '${tr(context, 'Макет')} ${i + 1}' : layouts[i]['name'] as String),
+                onTap: busy || slides.length >= 256 ? null
+                    : () => changeSlides('insert_layout', layout: layouts[i]['id'] as int),
+              ),
+          ]),
+        ),
+        'Режим докладчика': EditorTool(
+          'Режим докладчика', Icons.co_present_outlined,
+          onPressed: busy || slides.isEmpty ? null : () => present(speaker: true),
+        ),
         'С начала': EditorTool(
           'С начала', Icons.slideshow,
           onPressed: busy || slides.isEmpty ? null : () => present(fromStart: true),
@@ -1624,7 +1647,9 @@ class _NativeDeckScreenState extends State<NativeDeckScreen>
 
 
 class _SlideShow extends StatefulWidget {
+  final bool speaker;
   const _SlideShow({
+    required this.speaker,
     required this.slides,
     required this.order,
     required this.first,
@@ -1673,6 +1698,32 @@ class _SlideShowState extends State<_SlideShow> {
         return KeyEventResult.ignored;
     }
     return KeyEventResult.handled;
+  }
+
+  Widget speakerFrame(int slide) {
+    final notes = widget.slides[slide]['notes'] as String?;
+    final next = position + 1;
+    return Column(children: [
+      Expanded(child: IgnorePointer(child: frame(slide))),
+      Expanded(child: Material(
+        child: ListView(
+          key: ValueKey(('speaker', slide)),
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 68),
+          children: [
+            if (notes == null) const UiText('Заметки недоступны')
+            else if (notes.trim().isEmpty) const UiText('Нет заметок')
+            else Text(notes),
+            if (next < widget.order.length) ...[
+              const Divider(),
+              const UiText('Следующий слайд'),
+              SizedBox(height: 130, child: Center(
+                child: IgnorePointer(child: widget.buildSlide(widget.order[next])),
+              )),
+            ],
+          ],
+        ),
+      )),
+    ]);
   }
 
   Widget frame(int slide) {
@@ -1744,7 +1795,7 @@ class _SlideShowState extends State<_SlideShow> {
                   final dx = drag.abs() >= 24 ? drag : (d.primaryVelocity ?? 0) / 12;
                   if (dx.abs() >= 24) go(position + (dx < 0 ? 1 : -1));
                 },
-                child: IgnorePointer(child: frame(slide)),
+                child: widget.speaker ? speakerFrame(slide) : IgnorePointer(child: frame(slide)),
               ),
               if (controls)
                 Align(

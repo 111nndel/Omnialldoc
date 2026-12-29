@@ -63,7 +63,7 @@ void main() {
       'width': 960, 'height': 540,
       'slides': [
         for (var i = 0; i < 3; i++)
-          {'id': i, 'shapes': [], 'hidden': i == 1},
+          {'id': i, 'shapes': [], 'hidden': i == 1, 'notes':'Note $i'},
       ],
     });
     await setup(tester, const Size(393, 873), 1, NativeDeckScreen(
@@ -94,6 +94,15 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
     expect(show, findsNothing);
+    await command('Режим докладчика');
+    expect(find.text('Note 0'), findsOneWidget);
+    expect(find.text('Следующий слайд'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pumpAndSettle();
+    expect(find.text('Note 2'), findsOneWidget);
+    expect(find.text('Следующий слайд'), findsNothing);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
     expect(backend.requests, hasLength(1));
     await command('Скрыть слайд');
     expect(backend.requests.last, {'action': 'slide_visibility', 'slide': 0, 'hidden': true});

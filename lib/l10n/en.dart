@@ -1,5 +1,18 @@
 // English UI catalog. Placeholders preserve user data verbatim.
 const english = <String, String>{
+  "Вставить слайд после текущего": "Insert slide after current slide",
+  "В файле нет макетов": "No layouts in this file",
+  "Заметки недоступны": "Notes unavailable",
+  "Нет заметок": "No notes",
+  "Ввод целых чисел в диапазоне": "Whole numbers between limits",
+  "Проверьте границы целых чисел": "Check the integer limits",
+  "Удалить комментарий": "Delete comment",
+  "Удалить правило для диапазона": "Delete rule for range",
+  "У диапазона уже есть другое правило проверки.": "Another validation rule already covers this range.",
+  "Для этого диапазона нет правила целых чисел.": "No whole number rule for this range.",
+  "Введите целое число в разрешённых границах.": "Enter a whole number within the allowed limits.",
+  "Обсуждения и длинные комментарии доступны только для чтения.": "Threads and long notes are read-only.",
+  "Изменения применены": "Changes applied",
   "Найти команду": "Find a command",
   "Команды не найдены": "No commands found",
   "Закладки": "Bookmarks",
