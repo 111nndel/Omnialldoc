@@ -41,7 +41,7 @@ async function dragHeld(n,dx,dy){
   }
 }
 async function openPicker(kind){
-  tap(await waitFor(/^Files(?:\n|$)/));
+  tap(await waitFor(/^Home(?:\n|$)/));
   let button;
   for(let i=0;i<5;i++) {
     button=nodes().find(n=>n.label==='Open a file from this device');

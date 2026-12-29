@@ -69,9 +69,6 @@ void main() {
         EditorWorkspace(
           store: workspace,
           draft: session,
-          pick: () {},
-          pickAny: () {},
-          create: () {},
           switchFile: (_) {},
           closeFile: () {},
           child: screen(const EditorLaunch(create: true), session),
@@ -110,7 +107,7 @@ void main() {
       }
       await tester.tap(find.byTooltip('Открытые файлы').hitTestable());
       await tester.pumpAndSettle();
-      expect(find.text('Открытые файлы'), findsOneWidget);
+      expect(find.text('Открытые файлы'), findsNothing);
       expect(find.byTooltip('Закрыть вкладку'), findsOneWidget);
       await tester.pumpWidget(const SizedBox.shrink());
       await waitDraftIO(tester, session.close);

@@ -42,7 +42,7 @@ function rect(n){const m=/\[(\d+),(\d+)\]\[(\d+),(\d+)\]/.exec(n.bounds||'');if(
 function tap(n){const r=rect(n);command(['shell','input','tap',String(Math.round(r.x+r.w/2)),String(Math.round(r.y+r.h/2))]);}
 function shot(name){fs.writeFileSync(path.join(proof,name+'.png'),command(['exec-out','screencap','-p'],true));}
 async function openPicker(kind){
-  tap(await waitFor(/^Files(?:\n|$)/));
+  tap(await waitFor(/^Home(?:\n|$)/));
   let button;
   for(let i=0;i<5;i++) {
     button=nodes().find(n=>n.label==='Open a file from this device');
@@ -136,7 +136,12 @@ async function undoHistoryRemoval() {
   await openPicker('Spreadsheet');
   await selectFixture(first);
   tap(await waitFor('File menu'));
-  tap(await waitFor('Open spreadsheet'));
+  await waitFor('Save as…');
+  if(nodes().some(n=>['Open spreadsheet','New file'].includes(n.label)))throw Error('Editor exposes file creation or opening');
+  command(['shell','input','keyevent','4']);
+  await pause(450);
+  command(['shell','input','keyevent','4']);
+  await openPicker('Spreadsheet');
   await selectFixture(second);
   command(['shell','input','keyevent','4']);
   await pause(600);
@@ -242,6 +247,6 @@ async function undoHistoryRemoval() {
   await findTestCopies();
   await expectOlderFirst();
 
-  const result={passed:true,device,api:Number(command(['shell','getprop','ro.build.version.sdk']).trim()),installedUpdate:Boolean(update),files:[first,second],checks:['real Android file picker','second import from inside editor','force-stop and fresh process','both recent copies retained','both copies reopened','clear cancellation retains history','long press and batch removal with undo','clear all with undo','cleared history survives restart','favorites retained','hidden copy reopened from Files','reopened copy returns to recents without a duplicate','single entry removal','history feedback absent in editors','history feedback expires without restoring entries','file sort survives force-stop']};
+  const result={passed:true,device,api:Number(command(['shell','getprop','ro.build.version.sdk']).trim()),installedUpdate:Boolean(update),files:[first,second],checks:['real Android file picker','second import from Home with the first file still open','force-stop and fresh process','both recent copies retained','both copies reopened','clear cancellation retains history','long press and batch removal with undo','clear all with undo','cleared history survives restart','favorites retained','hidden copy reopened from Files','reopened copy returns to recents without a duplicate','single entry removal','history feedback absent in editors','history feedback expires without restoring entries','file sort survives force-stop']};
   fs.writeFileSync(path.join(proof,'result.json'),JSON.stringify(result,null,2));console.log(JSON.stringify(result));
 })().catch(e=>{console.error(e.stack);process.exitCode=1;});

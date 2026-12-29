@@ -10,9 +10,10 @@ void main() {
     await tester.pumpWidget(const MaterialApp(home: NativeWordScreen()));
     expect(find.textContaining('Rust недоступен'), findsWidgets);
     final menu = tester.widget<EditorFileMenu>(find.byType(EditorFileMenu));
-    expect(
-      menu.commands.firstWhere((c) => c.label == 'Открыть документ').onPressed,
-      isNull,
-    );
+    expect(menu.onSave, isNull);
+    await tester.tap(find.byTooltip('Меню файла'));
+    await tester.pumpAndSettle();
+    expect(find.text('Открыть документ'), findsNothing);
+    expect(find.text('Новый файл'), findsNothing);
   });
 }

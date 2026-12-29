@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:artofficecraft_mobile/dictation/word_dictation_dialog.dart';
 import 'package:artofficecraft_mobile/dictation/word_dictation_input.dart';
 import 'package:artofficecraft_mobile/native/native_word_screen.dart';
+import 'package:artofficecraft_mobile/ui/editor_tools.dart';
 import 'package:artofficecraft_mobile/workspace/editor_launch.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -140,7 +141,10 @@ void main() {
       final inline = find.byKey(const Key('word-inline-input'));
       tester.widget<TextField>(inline).controller!.selection =
           const TextSelection(baseOffset: 5, extentOffset: 8);
-      await tester.tap(find.byTooltip('Диктовка'));
+      final mic = find.byTooltip('Диктовка');
+      expect(mic, findsOneWidget);
+      expect(find.ancestor(of: mic, matching: find.byType(EditorToolPanel)), findsOneWidget);
+      await tester.tap(mic);
       await tester.pumpAndSettle();
       expect(speech.calls, isEmpty);
       await tester.tap(find.text('Начать диктовку'));

@@ -1,7 +1,6 @@
 import '../platform/clipboards.dart';
 import '../platform/document_files.dart';
 import 'grid_layout.dart';
-import '../workspace/document_picker.dart';
 import '../workspace/editor_kind.dart';
 import '../l10n/app_strings.dart';
 import '../ui/document_colors.dart';
@@ -25,12 +24,10 @@ import '../ui/editor_startup.dart';
 import '../workspace/bookmarks.dart';
 import '../workspace/editor_launch.dart';
 
-import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 
-import 'imported_filename.dart';
 import 'office_import.dart';
 import 'unsaved_changes_guard.dart';
 
@@ -39,7 +36,6 @@ class NativeGridScreen extends StatefulWidget {
     super.key,
     this.launch,
     this.onRemember,
-    this.onDocumentChanged,
     this.draft,
     this.backend,
     this.clipboard,
@@ -47,7 +43,6 @@ class NativeGridScreen extends StatefulWidget {
   });
   final EditorLaunch? launch;
   final RememberFile? onRemember;
-  final VoidCallback? onDocumentChanged;
   final DraftSession? draft;
   final DocumentBackend? backend;
   final GridClipboard? clipboard;
@@ -614,58 +609,15 @@ class _NativeGridScreenState extends State<NativeGridScreen>
     }
   }
 
-  Future<bool> askDiscard() async {
-    if (!modified && !inputDirty) return true;
-    final choice = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const UiText('Изменения не сохранены'),
-        content: const UiText('Открыть другую книгу без сохранения этой?'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const UiText('Отмена'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const UiText('Продолжить'),
-          ),
-        ],
-      ),
-    );
-    return choice == true;
-  }
-
   Future<void> create() => run(() async {
     final strings = Localizations.of<AppStrings>(context, AppStrings);
     String translated(String value) => strings?.translate(value) ?? value;
-    if (!await askDiscard()) return;
     final bytes = await bridge!.create();
     await setBook(
       bytes,
       name: translated('Новая книга.xlsx'),
       edited: true,
     );
-    widget.onDocumentChanged?.call();
-  });
-  Future<void> open() => run(() async {
-    if (!await askDiscard()) return;
-    final path = await pickDocument(EditorKind.excel, files: widget.files);
-    if (path == null) return;
-    final file = File(path);
-    if (await file.length() > 64 * 1024 * 1024) {
-      throw const FormatException('Размер файла более 64 МБ');
-    }
-    const kind = EditorKind.excel;
-    final copy = await prepareOfficeCopy(
-      kind, await file.readAsBytes(), pickedFilename(path, kind),
-    );
-    if (!mounted) return;
-    await setBook(copy.bytes, name: copy.name);
-    if (!mounted) return;
-    widget.onDocumentChanged?.call();
-    await rememberCurrent();
-    if (copy.converted) tip(importNotice);
   });
   Future<void> save() => run(() async {
     if (restoringDraft) {
@@ -2306,7 +2258,7 @@ class _NativeGridScreenState extends State<NativeGridScreen>
     );
     return EditorToolPanel(
       key: toolPanel,
-      color: const Color(0xff17815c),
+      color: EditorKind.excel.tint,
       onExpandedChanged: (value) => setState(() => toolsExpanded = value),
       undo: !busy && (inputDirty || history.canUndo)
           ? () => restore(true)
@@ -2911,20 +2863,9 @@ class _NativeGridScreenState extends State<NativeGridScreen>
                     bookmarks: book != null && sheets.isNotEmpty && !busy
                         ? (current: _bookmarkPlace, jump: _jumpToBookmark)
                         : null,
-                    commands: [
-                      EditorCommand.open(
-                        EditorKind.excel.openLabel,
-                        online && !busy ? open : null,
-                      ),
-                      EditorCommand(
-                        widget.draft?.live == null ? 'Сохранить копию' : 'Сохранить как…',
-                        Icons.save_outlined,
-                        book != null && !busy ? save : null,
-                      ),
-                      EditorCommand.create(
-                        online && !busy ? create : null,
-                      ),
-                    ],
+                    busy: busy,
+                    copyLabel: 'Сохранить копию',
+                    onSave: book != null && !busy ? save : null,
                   ),
                 ],
               ),
@@ -2937,15 +2878,7 @@ class _NativeGridScreenState extends State<NativeGridScreen>
                   ),
                 )
               : book == null
-              ? EditorWelcome(
-                  icon: Icons.grid_on_outlined,
-                  title: 'Таблицы',
-                  openLabel: EditorKind.excel.openLabel,
-                  createLabel: 'Создать XLSX',
-                  onOpen: open,
-                  onCreate: create,
-                  busy: busy,
-                )
+              ? const EditorLoadError()
               : Column(
                   children: [
                     Expanded(child: grid()),

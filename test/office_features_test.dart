@@ -154,7 +154,7 @@ void main() {
         },
         launch: EditorLaunch(bytes: await backend.create(), name: 'Book.pdf'),
       ));
-      await tool(tester, 'Изменить', 'Конвертация');
+      await tool(tester, 'Экспорт', 'Конвертация');
       const label = 'PNG шириной до 1600 пикселей';
       if (allowed) {
         await press(tester, label);

@@ -13,7 +13,9 @@ The interface supports English and Russian.
 | PDF | Search, annotate, export a page to PNG, rotate, delete or extract selected pages and add searchable text to scans. |
 | DjVu | Read single-page and bundled DJVU/DJV files, zoom into scans, search embedded text and export PNG or text with offline OCR fallback. |
 
-Open books directly from the **DjVu** card on Home. Search highlights words or lines when the book provides text coordinates. For a scan without text, choose **Export → Scan and OCR**. In DjVu and PDF, the full-screen control hides the toolbars. Tap the page or press Back to restore them.
+On **Home**, tap **Open file** and choose a format to browse your device. The four cards marked **+** create documents. The **DjVu** card opens the book picker directly.
+
+In Word, use the microphone on the bottom toolbar to dictate. In PDF and DjVu, choose **Export → Extract text** to read the text layer. Search highlights words or lines when the book provides text coordinates. For a scan without text, choose **Export → Scan and OCR**. In DjVu and PDF, the full-screen control hides the toolbars. Tap the page or press Back to restore them.
 
 ## Autosave and open files
 
@@ -21,13 +23,13 @@ Edits to writable DOCX, XLSX, PPTX and PDF files are written back to the file yo
 
 If the provider only allows reading, the source changed elsewhere, or the document needs conversion, the app keeps a local working copy. On Android the system picker grants access to the selected document. A provider may revoke it later. Check the save status in the title bar. Keep an independent backup of important files, especially digitally signed PDFs.
 
-Use **Open files** to switch tabs, star a file or close a tab without deleting its copy. A filename search appears above the list when more than five files are open. Inactive documents keep their place on disk and release the editor and its native renderer. Reopen a tab after restarting to resume reading, editing a sheet or reviewing slides.
+Tap the file count at the top to switch tabs, star a file or close a tab without deleting its copy. A filename search appears above the list when more than five files are open. Inactive documents keep their place on disk and release the editor and its native renderer. Reopen a tab after restarting to resume reading, editing a sheet or reviewing slides.
 
-For more than one place in a file, choose **My bookmarks** from the file menu. Add a name or keep the suggested location. Tap a bookmark to return or use its pencil to rename or delete it. Bookmarks are local to the working copy. They point to positions, so moving or removing content can change what you see there.
+For more than one place in a file, choose **Bookmarks** from the file menu. Add a name or keep the suggested location. Tap a bookmark to return or use its pencil to rename or delete it. Bookmarks are local to the working copy. They point to positions, so moving or removing content can change what you see there.
 
 ## Opening other formats
 
-Choose a document type under **Open a file**. The app creates an editable working copy in the format shown below. The source stays untouched. Layout, macros, embedded objects and formulas may change or be lost.
+Choose a document type under **Home → Open file**. The app creates an editable working copy in the format shown below. The source stays untouched. Layout, macros, embedded objects and formulas may change or be lost.
 
 | Working copy | Import formats |
 | --- | --- |

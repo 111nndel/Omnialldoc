@@ -72,20 +72,6 @@ extension EditorInfo on EditorKind {
     EditorKind.pdf => 'com.adobe.pdf',
     EditorKind.djvu => 'org.djvu.djvu',
   };
-  String get description => switch (this) {
-    EditorKind.word => 'Текст и документы',
-    EditorKind.excel => 'Данные и формулы',
-    EditorKind.slides => 'Слайды и истории',
-    EditorKind.pdf => 'Чтение и страницы',
-    EditorKind.djvu => 'Сканированные книги',
-  };
-  IconData get glyph => switch (this) {
-    EditorKind.word => Icons.description_outlined,
-    EditorKind.excel => Icons.grid_on_outlined,
-    EditorKind.slides => Icons.slideshow_outlined,
-    EditorKind.pdf => Icons.picture_as_pdf_outlined,
-    EditorKind.djvu => Icons.menu_book_outlined,
-  };
   Color get tint => switch (this) {
     EditorKind.word => const Color(0xff3565ca),
     EditorKind.excel => const Color(0xff17815c),

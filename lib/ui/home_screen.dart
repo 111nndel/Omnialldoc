@@ -11,6 +11,7 @@ import '../l10n/app_strings.dart';
 import '../workspace/draft_store.dart';
 import 'theme_settings.dart';
 import 'open_files.dart';
+import 'format_icon.dart';
 import '../platform/document_origin.dart';
 import '../workspace/live_document.dart';
 import 'workspace_settings.dart';
@@ -252,13 +253,6 @@ class _HomeScreenState extends State<HomeScreen> {
         live:live,delay:const Duration(milliseconds:180),
         onError:()=>message('Не удалось сохранить изменения. Сохраните копию через меню файла.'),
       );
-      void documentChanged() {
-        // Brand new documents have no external destination until Save As.
-        live.source=null;
-        live.writable=false;
-        live.id=null;
-        session?.workspaceId=null;
-      }
       Future<void> remember(Uint8List bytes,String name) async {
         if(live.ready)return;
         // A provider can give a binary Office file a modern extension.
@@ -273,7 +267,6 @@ class _HomeScreenState extends State<HomeScreen> {
           storage: widget.storage,
           launch: launch,
           onRemember: remember,
-          onDocumentChanged: documentChanged,
           draft: session,
           files: widget.files,
         ),
@@ -281,7 +274,6 @@ class _HomeScreenState extends State<HomeScreen> {
           clipboard: widget.clipboard,
           launch: launch,
           onRemember: remember,
-          onDocumentChanged: documentChanged,
           draft: session,
           files: widget.files,
         ),
@@ -289,7 +281,6 @@ class _HomeScreenState extends State<HomeScreen> {
           storage: widget.storage,
           launch: launch,
           onRemember: remember,
-          onDocumentChanged: documentChanged,
           draft: session,
           files: widget.files,
         ),
@@ -299,7 +290,6 @@ class _HomeScreenState extends State<HomeScreen> {
           renderer: kind == EditorKind.pdf ? widget.pdfRenderer : null,
           launch: launch,
           onRemember: remember,
-          onDocumentChanged: documentChanged,
           draft: session,
           files: widget.files,
           saveData: widget.saveData,
@@ -312,12 +302,8 @@ class _HomeScreenState extends State<HomeScreen> {
         closeTab=close;
         Navigator.of(context).maybePop();
       }
-      void replace(Future<void> Function() task)=>leave(then:task);
       final route=MaterialPageRoute<void>(builder:(editorContext)=>EditorWorkspace(
         store:store,draft:current,
-        pick:()=>pickFile(kind,replace:replace),
-        pickAny:()=>chooseKind(replace:replace),
-        create:()=>leave(then:()=>open(kind,launch:const EditorLaunch(create:true))),
         closeFile:()=>leave(close:true),
         switchFile:(file)=>leave(then:()=>open(file.kind,entry:store.find(file.id)??file)),
         child:screen,
@@ -327,7 +313,7 @@ class _HomeScreenState extends State<HomeScreen> {
       final previousSwitch=_switchActive;
       _switchActive=(task){
         if(!route.isCurrent || !live.ready)return false;
-        replace(task);
+        leave(then: task);
         return true;
       };
       await Navigator.of(context).push(route);
@@ -420,7 +406,7 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  Future<void> chooseKind({void Function(Future<void> Function())? replace}) async {
+  Future<void> chooseKind() async {
     final kind = await showModalBottomSheet<EditorKind>(
       context: context,
       showDragHandle: true,
@@ -459,13 +445,10 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
     );
     if (kind == null || !mounted) return;
-    await pickFile(kind,replace:replace);
+    await pickFile(kind);
   }
 
-  Future<void> pickFile(EditorKind kind,{void Function(Future<void> Function())? replace}) async {
-    Future<void> deliver(Future<void> Function() task)async{
-      if(replace!=null){replace(task);}else{await task();}
-    }
+  Future<void> pickFile(EditorKind kind) async {
     try {
       final service=widget.files;
       if (Platform.isAndroid && service is MobileDocumentFiles) {
@@ -480,8 +463,8 @@ class _HomeScreenState extends State<HomeScreen> {
         if(!mounted)return;
         final raw=item['name'] as String;
         final name=pickedFilename(raw,kind);
-        await deliver(()=>open(kind,origin:uri,writable:item['writable']==true && raw==name,
-            launch:EditorLaunch(bytes:bytes,name:name)));
+        await open(kind, origin: uri, writable: item['writable'] == true && raw == name,
+            launch: EditorLaunch(bytes: bytes, name: name));
         return;
       }
       final path = await pickDocument(kind, files: widget.files);
@@ -492,7 +475,7 @@ class _HomeScreenState extends State<HomeScreen> {
         return;
       }
       if (mounted) {
-        await deliver(()=>open(
+        await open(
           kind,
           origin:service is DesktopDocumentFiles ? file.absolute.path : null,
           writable:service is DesktopDocumentFiles,
@@ -500,7 +483,7 @@ class _HomeScreenState extends State<HomeScreen> {
             name: pickedFilename(path, kind),
             read: file.readAsBytes,
           ),
-        ));
+        );
       }
     } catch (_) {
       message('Не удалось прочитать выбранный файл.');
@@ -767,7 +750,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
           actions: [
             if (!_selecting && store.files.any((f)=>f.open))
-              OpenFilesButton(store:store,enabled:!opening,onPick:chooseKind,
+              OpenFilesButton(store:store,enabled:!opening,
                 onOpen:(file)=>open(file.kind,entry:file)),
             if (_selecting) ...[
               IconButton(
@@ -910,42 +893,36 @@ class _HomeScreenState extends State<HomeScreen> {
         builder: (context, constraints) {
           final scale = MediaQuery.textScalerOf(context).scale(16) / 16;
           final width = constraints.maxWidth;
-          final columns = width >= 940 * scale ? 5 : width >= 300 && scale <= 1.35 ? 2 : 1;
+          final columns = width >= 1080 * scale ? 6
+              : width >= 540 * scale ? 3
+              : width >= 300 && scale <= 1.35 ? 2 : 1;
           const gap = 10.0;
           final cell = (width - gap * (columns - 1)) / columns;
           return Wrap(
             spacing: gap,
             runSpacing: gap,
             children: [
-              for (final kind in EditorKind.values)
+              for (final kind in <EditorKind?>[...EditorKind.values, null])
                 SizedBox(
-                  width: columns == 2 && kind == EditorKind.djvu ? width : cell,
-                  child: _EditorCard(
-                    key: ValueKey('quick-${kind.name}'),
+                  width: cell,
+                  child: _QuickCard(
+                    key: ValueKey('quick-${kind?.name ?? 'open'}'),
                     kind: kind,
-                    horizontal: columns == 1 || (columns == 2 && kind == EditorKind.djvu),
-                    enabled: !opening,
-                    onTap: kind == EditorKind.djvu
-                        ? () => pickFile(kind)
-                        : () => open(kind, launch: const EditorLaunch(create: true)),
+                    horizontal: columns == 1,
+                    onTap: opening ? null : switch (kind) {
+                      null => chooseKind,
+                      EditorKind.djvu => () => pickFile(EditorKind.djvu),
+                      _ => () => open(kind, launch: const EditorLaunch(create: true)),
+                    },
                   ),
                 ),
             ],
           );
         },
       ),
-      const SizedBox(height: 28),
+      const SizedBox(height: 24),
     ],
     _fileHeader(searching),
-    const SizedBox(height: 10),
-    Align(
-      alignment: Alignment.centerLeft,
-      child: TextButton.icon(
-        onPressed: opening ? null : chooseKind,
-        icon: const Icon(Icons.folder_open_outlined),
-        label: const UiText('Открыть файл с устройства'),
-      ),
-    ),
     const SizedBox(height: 12),
     Wrap(
       spacing: 6,
@@ -1290,88 +1267,87 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 }
 
-class FormatIcon extends StatelessWidget {
-  const FormatIcon({super.key, required this.kind});
-  final EditorKind kind;
-  @override
-  Widget build(BuildContext context) => Container(
-    width: 44,
-    height: 44,
-    decoration: BoxDecoration(
-      color: kind.tint,
-      borderRadius: BorderRadius.circular(10),
-    ),
-    child: Icon(kind.glyph, color: Colors.white, size: 24),
-  );
-}
-
-class _EditorCard extends StatelessWidget {
-  const _EditorCard({
+class _QuickCard extends StatelessWidget {
+  const _QuickCard({
     super.key,
     required this.kind,
     required this.onTap,
-    required this.enabled,
     required this.horizontal,
   });
-  final EditorKind kind;
-  final VoidCallback onTap;
-  final bool enabled, horizontal;
+
+  final EditorKind? kind;
+  final VoidCallback? onTap;
+  final bool horizontal;
 
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    final book = kind == EditorKind.djvu;
-    final icon = FormatIcon(kind: kind);
+    final format = kind;
+    final icon = format == null
+        ? QuickAccessIcon(
+            color: colors.primaryContainer,
+            child: Icon(Icons.folder_open_outlined, color: colors.onPrimaryContainer),
+          )
+        : FormatIcon(kind: format);
     final action = Icon(
-      book ? Icons.folder_open_outlined : Icons.add,
+      switch (format) {
+        null => Icons.chevron_right,
+        EditorKind.djvu => Icons.folder_open_outlined,
+        _ => Icons.add,
+      },
       color: colors.onSurfaceVariant,
       size: 22,
     );
     final label = UiText(
-      kind.label,
+      format?.label ?? 'Открыть файл',
       style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
     );
-    return Material(
-      color: colors.surface,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: BorderSide(color: colors.outlineVariant),
-      ),
-      child: InkWell(
-        onTap: enabled ? onTap : null,
-        borderRadius: BorderRadius.circular(16),
-        child: Padding(
-          padding: const EdgeInsets.all(14),
-          child: horizontal
-              ? Row(children: [
-                  icon,
-                  const SizedBox(width: 14),
-                  Expanded(child: Column(
+    final radius = BorderRadius.circular(16);
+    return Semantics(
+      button: true,
+      enabled: onTap != null,
+      onTap: onTap,
+      excludeSemantics: true,
+      label: tr(context, switch (format) {
+        null => 'Открыть файл с устройства',
+        EditorKind.djvu => format.openLabel,
+        _ => format.label,
+      }),
+      child: Material(
+        color: colors.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: radius,
+          side: BorderSide(color: colors.outlineVariant),
+        ),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: radius,
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: horizontal
+                ? Row(children: [
+                    icon,
+                    const SizedBox(width: 14),
+                    Expanded(child: label),
+                    action,
+                  ])
+                : Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      label,
-                      UiText(book ? 'Открыть книгу' : kind.description,
-                          style: TextStyle(color: colors.onSurfaceVariant)),
-                    ],
-                  )),
-                  action,
-                ])
-              : Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(children: [icon, const Spacer(), action]),
-                    const SizedBox(height: 10),
-                    SizedBox(
-                      height: MediaQuery.textScalerOf(context).scale(17) * 1.55,
-                      width: double.infinity,
-                      child: FittedBox(
-                        alignment: Alignment.centerLeft,
-                        fit: BoxFit.scaleDown,
-                        child: label,
+                      Row(children: [icon, const Spacer(), action]),
+                      const SizedBox(height: 10),
+                      SizedBox(
+                        height: MediaQuery.textScalerOf(context).scale(17) * 1.55,
+                        width: double.infinity,
+                        child: FittedBox(
+                          alignment: Alignment.centerLeft,
+                          fit: BoxFit.scaleDown,
+                          child: label,
+                        ),
                       ),
-                    ),
-                  ],
-                ),
+                    ],
+                  ),
+          ),
         ),
       ),
     );

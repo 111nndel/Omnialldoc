@@ -22,7 +22,7 @@ import 'loaded_editors_test.dart' show FakeDocumentBackend;
 
 void main() {
   testWidgets(
-    'A failed initial read shows the error and releases the welcome screen',
+    'A failed read shows an error without offering another picker',
     (tester) async {
       var calls = 0;
       await tester.pumpWidget(
@@ -40,16 +40,15 @@ void main() {
         ),
       );
       expect(find.text('gone.docx'), findsOneWidget);
-      expect(find.byType(EditorWelcome), findsNothing);
+      expect(find.byType(EditorLoadError), findsNothing);
       await tester.pumpAndSettle();
       expect(find.textContaining('missing source'), findsOneWidget);
-      expect(find.byType(EditorWelcome), findsOneWidget);
+      expect(find.byType(EditorLoadError), findsOneWidget);
       await tester.pump(const Duration(milliseconds: 350));
       expect(find.byType(CircularProgressIndicator), findsNothing);
       expect(calls, 1);
-      await tester.tap(find.text('Новый DOCX'));
-      await tester.pumpAndSettle();
-      expect(find.text('Новый документ.docx'), findsOneWidget);
+      expect(find.text('Новый DOCX'), findsNothing);
+      expect(find.text('Открыть документ'), findsNothing);
     },
   );
 
@@ -65,7 +64,7 @@ void main() {
       ),
     );
     expect(find.text('Создание файла…'), findsOneWidget);
-    expect(find.byType(EditorWelcome), findsNothing);
+    expect(find.byType(EditorLoadError), findsNothing);
     await tester.pumpAndSettle();
     expect(find.text('Новый документ.docx'), findsOneWidget);
     expect(find.byType(CircularProgressIndicator), findsNothing);
@@ -73,7 +72,7 @@ void main() {
 
   for (final kind in editableKinds) {
     testWidgets(
-      '${kind.name}: successful file replacement creates a distinct recent record',
+      '${kind.name}: each Home launch creates a distinct recent record',
       (tester) async {
         final directory = await tester.runAsync(
           () => Directory.systemTemp.createTemp('aoc-editor-switch-'),
@@ -90,25 +89,8 @@ void main() {
           EditorKind.pdf => NativeDocumentKind.pdf,
         };
         final backend = FakeDocumentBackend(nativeKind);
-        final second = File(
-          '${directory!.path}${Platform.pathSeparator}second.${kind.extension}',
-        );
-        await tester.runAsync(() => second.writeAsBytes(backend.bytes()));
-        const files = MethodChannel('flutter_file_dialog');
         final calls = <String>[];
-        final initialRemember = Completer<void>();
-        String? pick = second.path;
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-            .setMockMethodCallHandler(files, (call) async => pick);
-        addTearDown(() {
-          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-              .setMockMethodCallHandler(files, null);
-        });
-        void changed() {
-          calls.add('replace');
-          session.startDocument();
-        }
-
+        var initialRemember = Completer<void>();
         Future<void> remember(Uint8List bytes, String name) async {
           calls.add('remember');
           await session.remember(bytes, name);
@@ -120,23 +102,20 @@ void main() {
           read: () => read.future,
           name: 'first.${kind.extension}',
         );
-        final screen = switch (kind) {
+        Widget screen(EditorLaunch launch) => switch (kind) {
           EditorKind.word => NativeWordScreen(
             backend: backend,
             launch: launch,
-            onDocumentChanged: changed,
             onRemember: remember,
           ),
           EditorKind.excel => NativeGridScreen(
             backend: backend,
             launch: launch,
-            onDocumentChanged: changed,
             onRemember: remember,
           ),
           EditorKind.slides => NativeDeckScreen(
             backend: backend,
             launch: launch,
-            onDocumentChanged: changed,
             onRemember: remember,
           ),
           EditorKind.djvu => throw StateError('Read only'),
@@ -144,7 +123,6 @@ void main() {
             backend: backend,
             renderer: MemoryPdfRenderer(),
             launch: launch,
-            onDocumentChanged: changed,
             onRemember: remember,
           ),
         };
@@ -152,14 +130,14 @@ void main() {
         tester.view.devicePixelRatio = 1;
         addTearDown(tester.view.resetPhysicalSize);
         addTearDown(tester.view.resetDevicePixelRatio);
-        await tester.pumpWidget(MaterialApp(home: screen));
-        expect(find.byType(EditorWelcome), findsNothing);
+        await tester.pumpWidget(MaterialApp(home: screen(launch)));
+        expect(find.byType(EditorLoadError), findsNothing);
         expect(find.text('first.${kind.extension}'), findsOneWidget);
         expect(find.text('Открытие файла…'), findsOneWidget);
         await tester.pump(const Duration(milliseconds: 150));
         expect(find.byType(CircularProgressIndicator), findsNothing);
         await tester.pump(const Duration(milliseconds: 100));
-        expect(find.byType(EditorWelcome), findsNothing);
+        expect(find.byType(EditorLoadError), findsNothing);
         expect(find.byType(CircularProgressIndicator), findsOneWidget);
         expect(calls, isEmpty);
         read.complete(backend.bytes());
@@ -168,28 +146,21 @@ void main() {
         expect(store.files, hasLength(1));
         expect(calls, ['remember']);
         final firstId = session.id;
-        Future<void> open() async {
-          final menu = tester.widget<EditorFileMenu>(
-            find.byType(EditorFileMenu),
-          );
-          final dynamic command = menu.commands
-              .firstWhere((c) => c.label.startsWith('Открыть'))
-              .onPressed!;
-          await waitDraftIO(tester, () => command() as Future<void>);
-          await tester.pumpAndSettle();
-        }
-
-        await open();
-        expect(calls, ['remember', 'replace', 'remember']);
+        await tester.tap(find.byTooltip('Меню файла'));
+        await tester.pumpAndSettle();
+        expect(find.text(kind.openLabel), findsNothing);
+        expect(find.text('Новый файл'), findsNothing);
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpAndSettle();
+        session.startDocument();
+        initialRemember = Completer<void>();
+        final second = EditorLaunch(bytes: backend.bytes(), name: 'second.${kind.extension}');
+        await tester.pumpWidget(MaterialApp(home: screen(second)));
+        await waitDraftIO(tester, () => initialRemember.future);
+        await tester.pumpAndSettle();
+        expect(calls, ['remember', 'remember']);
         expect(session.id, isNot(firstId));
         expect(store.files, hasLength(2));
-        pick = null;
-        await open();
-        expect(calls, [
-          'remember',
-          'replace',
-          'remember',
-        ], reason: 'Cancelled picker must retain identity');
         final restored = WorkspaceStore(directory: directory);
         await tester.runAsync(restored.load);
         expect(restored.files.map((f) => f.name).toSet(), {

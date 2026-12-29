@@ -336,8 +336,8 @@ def prepare_arm64(private, key, build_tools, output, token):
         env={**os.environ, 'GH_TOKEN': token}, timeout=360)
     info = json.loads((stage / 'build-info.json').read_text())
     previous_version, previous_code, previous_sha256 = (
-        '0.91.0', 2101,
-        '5e68fa52995f73c4194847485193c52b3cf746daa2e7237d03a7bb8e7c0869bb',
+        '0.92.0', 2102,
+        '29879b0b2675dd3eae9086079029e7a126a75f83a9b6b12cc214a44bd0c68291',
     )
     if info['sourceCommit'] != os.environ['GITHUB_SHA'] or info['versionCode'] <= previous_code:
         raise ValueError('Unexpected ARM64 candidate')

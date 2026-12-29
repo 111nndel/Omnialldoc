@@ -91,14 +91,20 @@ void main() {
     },
   );
 
-  test('Shared JSON uses the root document type and rejects unrelated objects', () async {
-    Future<EditorKind> route(String json) =>
-        AndroidIncomingDocuments.identifyJson(utf8.encode(json));
-    expect(await route('{"body":[]}'), EditorKind.word);
-    expect(await route('{"sheets":[]}'), EditorKind.excel);
-    await expectLater(route('{"note":"sheets"}'), throwsFormatException);
-    await expectLater(route('{"body":[], "sheets":[]}'), throwsFormatException);
-  });
+  test(
+    'Shared JSON uses the root document type and rejects unrelated objects',
+    () async {
+      Future<EditorKind> route(String json) =>
+          AndroidIncomingDocuments.identifyJson(utf8.encode(json));
+      expect(await route('{"body":[]}'), EditorKind.word);
+      expect(await route('{"sheets":[]}'), EditorKind.excel);
+      await expectLater(route('{"note":"sheets"}'), throwsFormatException);
+      await expectLater(
+        route('{"body":[], "sheets":[]}'),
+        throwsFormatException,
+      );
+    },
+  );
 
   test('Existing packages keep the same bytes and name, unknown input fails closed', () async {
     final bytes = Uint8List.fromList([80, 75, 3, 4]);
@@ -136,18 +142,33 @@ void main() {
       expect(renderer.opened, 1);
       expect(find.text('Страница 1 из 3'), findsOneWidget);
       final menu = tester.widget<EditorFileMenu>(find.byType(EditorFileMenu));
-      expect(menu.commands.map((item) => item.label), [
-        'Открыть DjVu',
-        'Извлечь текст',
-      ]);
+      expect(menu.copyLabel, isNull);
+      expect(menu.onSave, isNull);
       final panel = tester.widget<EditorToolPanel>(
         find.byType(EditorToolPanel),
       );
       expect(panel.readOnly, isTrue);
       expect(panel.sections.map((s) => s.label), ['Чтение', 'Экспорт']);
-      expect(panel.sections.last.tools.map((tool) => tool.label),
-          ['Скан и OCR', 'Конвертация']);
-      expect(panel.sections.expand((s) => s.tools).where((tool) => tool.pending), isEmpty);
+      expect(panel.sections.last.tools.map((tool) => tool.label), [
+        'Извлечь текст',
+        'Скан и OCR',
+        'Конвертация',
+      ]);
+      expect(
+        panel.sections.expand((s) => s.tools).where((tool) => tool.pending),
+        isEmpty,
+      );
+      await tester.tap(find.byKey(const Key('tool-section-caption')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Экспорт').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Извлечь текст'));
+      await tester.pumpAndSettle();
+      expect(find.text('Извлечь текст из DjVu'), findsOneWidget);
+      await tester.tap(find.text('Закрыть'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Свернуть инструменты'));
+      await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Скрыть панели'));
       await tester.pumpAndSettle();
       expect(find.byType(AppBar), findsNothing);
