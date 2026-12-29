@@ -1,4 +1,5 @@
 import 'package:artofficecraft_mobile/native/native_word_screen.dart';
+import 'package:artofficecraft_mobile/native/picture_panel.dart';
 import 'package:artofficecraft_mobile/native/native_grid_screen.dart';
 import 'package:artofficecraft_mobile/native/native_deck_screen.dart';
 import 'package:artofficecraft_mobile/native/native_pdf_screen.dart';
@@ -58,6 +59,108 @@ Future<void> historyAction(WidgetTester tester, bool undo) async {
 }
 
 void main() {
+  for(final (kind, pending) in {
+    'word':{'Цитаты и источники','Исправления','Сравнение и слияние'},
+    'grid':{'Диаграмма','Сводная таблица','Таблица и спарклайны','Защита и история','Закрепление областей'},
+    'deck':{'Таблицы и медиа','Тема','Образцы и размер','Анимация объекта'},
+    'pdf':{'Читать вслух','Поля формы','Пароль и шифрование','Редакция данных','Цифровая подпись'},
+  }.entries.map((item)=>(item.key,item.value))){
+    testWidgets('$kind pending commands and picture history',(tester)async{
+      final backend=FeaturesBackend(switch(kind){
+        'word'=>{'paragraphs':['Title'],'tables':0,'blocks':[{'block':0,'text':'Title','editable':true}]},
+        'grid'=>{'sheets':[{'name':'Sheet1','cells':<String,dynamic>{}}]},
+        'deck'=>{'slides':[{'id':0,'shapes':[],'notes':''}]},
+        _=>{'pages':[{'index':0,'width':595,'height':842,'rotation':0}]},
+      });
+      final launch=EditorLaunch(bytes:await backend.create());
+      await setup(tester,const Size(393,873),1,switch(kind){
+        'word'=>NativeWordScreen(backend:backend,launch:launch),
+        'grid'=>NativeGridScreen(backend:backend,launch:launch),
+        'deck'=>NativeDeckScreen(backend:backend,launch:launch),
+        _=>NativePdfScreen(backend:backend,renderer:MemoryPdfRenderer(),launch:launch),
+      });
+      final panel = tester.widget<EditorToolPanel>(find.byType(EditorToolPanel));
+      expect({for(final s in panel.sections) for(final t in s.tools) if(t.pending)t.label}, pending);
+      if(kind=='grid') return;
+      if(kind=='pdf'){
+        await tool(tester,'Изменить','Изображения PDF');
+      }else{
+        await tool(tester,'Вставка','Изображение');
+      }
+      final image=tester.widget<PicturePanel>(find.byType(PicturePanel));
+      await image.apply!({'action':'insert_picture','widthPercent':50,'png':Uint8List(1)});
+      await tester.pumpAndSettle();
+      expect(backend.viewed!['hasPicture'],true);
+      await historyAction(tester,true);
+      expect(backend.viewed!['hasPicture'],isNull);
+    });
+  }
+
+  testWidgets('DOCX references use the selected paragraph and share undo', (tester) async {
+    final backend = FeaturesBackend({
+      'paragraphs':['Title'], 'tables':0,
+      'blocks':[{'block':0,'text':'Title','editable':true,'outlineLevel':0}],
+    });
+    await setup(tester, const Size(393, 873), 1, NativeWordScreen(
+      backend:backend, launch:EditorLaunch(bytes:await backend.create()),
+    ));
+    await tool(tester,'Вставка','Комментарий');
+    final field=find.byKey(const Key('word-reference-text'));
+    await tester.enterText(field,'Вопрос');
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byType(FilledButton).last);
+    await tester.tap(find.byType(FilledButton).last);
+    await tester.pumpAndSettle();
+    expect(backend.requests.last,containsPair('block',0));
+    await tool(tester,'Рецензирование','Комментарии');
+    expect(find.text('Вопрос'),findsOneWidget);
+    await press(tester,'Завершить обсуждение');
+    expect(backend.viewed!['review']['comments'][0]['resolved'],true);
+    await historyAction(tester,true);
+    expect(backend.viewed!['review']['comments'][0]['resolved'],isNull);
+    await tool(tester,'Ссылки','Сноска');
+    await tester.enterText(field,'Источник');
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byType(FilledButton).last);
+    await tester.tap(find.byType(FilledButton).last);
+    await tester.pumpAndSettle();
+    expect(backend.requests.last['action'],'footnote');
+    await historyAction(tester,true);
+    await tool(tester,'Ссылки','Оглавление');
+    await press(tester,'Вставить оглавление в начало');
+    expect(backend.viewed!['review']['hasToc'],true);
+    await historyAction(tester,true);
+    expect(backend.viewed!['review']['hasToc'],isNull);
+  });
+
+  testWidgets('Grid rules accept decimal commas and reuse undo', (tester) async {
+    final backend = FeaturesBackend({
+      'sheets':[{'name':'Sheet1','cells':<String,dynamic>{}}],
+    });
+    await setup(tester,const Size(393,873),1,NativeGridScreen(
+      backend:backend,launch:EditorLaunch(bytes:await backend.create()),
+    ));
+    await tool(tester,'Формулы','Движок формул');
+    await press(tester,'Итерационные вычисления');
+    await tester.enterText(find.byKey(const Key('iterations')),'42');
+    await tester.enterText(find.byKey(const Key('change')),'0,004');
+    await tester.pumpAndSettle();
+    await press(tester,'Применить и пересчитать книгу');
+    expect(backend.requests.last['iterative'],true);
+    expect(backend.requests.last['iterations'],42);
+    expect(backend.requests.last['change'],0.004);
+    await tool(tester,'Данные','Условный формат');
+    await press(tester,'Меньше');
+    await tester.enterText(find.byKey(const Key('threshold')),'-2,5');
+    await tester.pumpAndSettle();
+    await press(tester,'Применить');
+    expect(backend.requests.last,{'sheet':0,'address':'A1','range':'A1:A1',
+        'action':'conditional','operator':'lt','threshold':-2.5,'color':'#C6EFCE'});
+    await historyAction(tester,true);
+    await tool(tester,'Данные','Условный формат');
+    expect(find.text('Удалить правило для диапазона'),findsNothing);
+  });
+
   testWidgets('Command search opens Word page options and view changes stay local', (tester) async {
     final backend = FeaturesBackend({
       'paragraphs': ['Text'], 'tables': 0,

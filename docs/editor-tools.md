@@ -12,11 +12,22 @@ The bottom panel uses the ordered labels in lib/ui/office_tool_sections.dart. Ea
 | PDF | Ink, freehand highlighting, handwritten signature, check marks | These are annotation edits. Each application groups up to 128 strokes and 8192 points. Certificate signing is separate. |
 | DjVu | Ordered text extraction with optional OCR, sharing cached page renders | Originals remain read-only. |
 
-## Remaining commands in the panel
+## Additional Android commands under test
 
-- DOCX — picture insertion, comments, table of contents, footnotes, citations, revision tracking, comparison and merge.
-- XLSX — charts, pivot tables, tables and sparklines, formula engine settings, conditional formatting, protection and history, freeze panes.
-- PPTX — pictures, tables and media, themes, masters and page size, object animations.
-- PDF — read aloud, interactive form fields, image editing, password and encryption, redaction, certificate signing.
+| Editor | Commands | Boundaries |
+| --- | --- | --- |
+| DOCX | Picture, comment insertion, comment threads, footnotes, contents | Use a simple paragraph as the anchor. A selected range is preserved for comments. Footnotes are inserted at the selection end. Resolve, reopen or reply to a thread. Paragraphs with inline objects are protected from plain text edits. The table of contents uses outline levels 1–3 and a Word field without page numbers. Refresh the field in Word after editing headings. |
+| XLSX | Formula settings and conditional formatting | Change iterative calculation, maximum iterations (1–1000) and tolerance, then recalculate. Use numeric greater-than, less-than or equal-to fills for one contiguous range of at most 4096 cells. The preview supports up to 256 simple rules. Other or overlapping rules cannot be replaced. |
+| PPTX | Picture | Add a movable image to the current slide. |
+| PDF | Images | Insert an image and list, replace, rotate or remove individual raster images. Nested form contents are excluded. |
+
+All three picture insertions use one PNG picker limited to 680,000 pixels and 3 MB before encoding. The original source photo is unchanged.
+
+## Remaining commands in the panel (17)
+
+- DOCX — citations, revision tracking, comparison and merge.
+- XLSX — charts, pivot tables, tables and sparklines, protection and history, freeze panes.
+- PPTX — tables and media, themes, masters and page size, object animations.
+- PDF — read aloud, interactive form fields, password and encryption, redaction, certificate signing.
 
 Keep unavailable entries disabled until the action reaches the backend. For file edits, cover the serialized result after reopening and test editor undo. Check permissions before writing. Reading and navigation must leave the document bytes unchanged.

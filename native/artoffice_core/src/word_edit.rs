@@ -457,6 +457,38 @@ mod tests{
  fn bytes(r:AcResult)->Result<Vec<u8>,String>{let status=r.status;let v=if r.len==0{vec![]}else{unsafe{std::slice::from_raw_parts(r.ptr,r.len).to_vec()}};super::super::ac_result_free(r);if status==0{Ok(v)}else{Err(String::from_utf8_lossy(&v).into())}}
  fn edit(input:&[u8],request:J)->Result<Vec<u8>,String>{let request=request.to_string();bytes(ac_docx_edit(input.as_ptr(),input.len(),request.as_ptr(),request.len()))}
  #[test]
+ fn docx_notes_threads_and_toc_survive_reopening() {
+     let mut doc = Document::new();
+     let mut heading = Paragraph::with_text("Глава", CharProps::default());
+     heading.props.outline_level = Some(0);
+     doc.body = vec![Arc::new(Block::Para(heading))];
+     for line in ["Text 😀!", "Notes"] {
+         doc.body.push(Arc::new(Block::Para(Paragraph::with_text(line, CharProps::default()))));
+     }
+     let raw = wordcraft_docx::write(&doc).unwrap();
+     assert!(edit(&raw, json!({"action":"add_comment","block":1,"start":6,"text":"split"})).is_err());
+     let note = edit(&raw, json!({"action":"footnote","block":2,"end":2,"text":"Источник"})).unwrap();
+     let comment = edit(&note, json!({"action":"add_comment","block":1,"start":5,"end":7,"text":"Edit?"})).unwrap();
+     let first = references::summary(&wordcraft_docx::read(&comment).unwrap());
+     let id = first["comments"][0]["id"].as_u64().unwrap();
+     let reply = edit(&comment, json!({"action":"reply_comment","id":id,"text":"Да"})).unwrap();
+     let closed = edit(&reply, json!({"action":"resolve_comment","id":id,"resolved":true})).unwrap();
+     let toc = json!({"action":"insert_toc","text":"Оглавление"});
+     let saved = edit(&closed,toc.clone()).unwrap();
+     let reopened = wordcraft_docx::read(&saved).unwrap();
+     let review = references::summary(&reopened);
+     assert_eq!(review["comments"][0]["text"],"Edit?");
+     assert_eq!(review["comments"][0]["resolved"],true);
+     assert_eq!(review["comments"][1]["parent"],review["comments"][0]["id"]);
+     assert_eq!(review["comments"][1]["text"],"Да");
+     assert_eq!(review["footnotes"][0]["text"],"Источник");
+     assert_eq!(review["hasToc"],true);
+     let view = preview(&reopened);
+     assert_eq!(view[1]["text"],"Глава");
+     assert_eq!(view[review["comments"][0]["block"].as_u64().unwrap() as usize]["text"],"Text 😀!");
+     assert!(edit(&saved,toc).is_err());
+ }
+ #[test]
  fn image_paragraph_survives_reopen_and_keeps_adjacent_text() {
      let mut doc = Document::new();
      doc.body = ["A","B"].iter().map(|s| Arc::new(Block::Para(

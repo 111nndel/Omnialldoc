@@ -2,6 +2,10 @@
 
 ## What's New
 
+- Insert pictures in documents, presentations and PDF pages. Replace, turn or remove individual PDF images.
+- Add DOCX comments and footnotes, reply to comments, resolve threads and insert a table of contents from heading levels 1–3.
+- Configure iterative calculations in XLSX and highlight numeric values above, below or equal to a threshold.
+
 - Search connected tools under **All features** in the document, spreadsheet, presentation and PDF panels.
 - Choose page margins, paper size, orientation and columns for a DOCX. Adjust text zoom and switch to reading mode without editing the file.
 - Add, edit and delete classic XLSX cell notes. Set limits for whole numbers on the selected range. Pinch to zoom and drag row or column headers as before.
@@ -14,6 +18,9 @@
 - Updated the Android file picker, speech runtime and build tools.
 
 ## Known Limitations
+
+- DOCX paragraphs with inline objects stay locked for plain text editing. Update the contents field in Word after changing headings. The field omits page numbers.
+- The mobile conditional format editor supports one simple numeric fill per range. Imported complex rules are left alone.
 
 - DOCX page options apply to all sections. The editor displays continuous single-column text.
 - The spreadsheet checks literal whole-number limits on direct input. It does not evaluate arbitrary validation formulas. Threaded discussions cannot be overwritten by the note editor.

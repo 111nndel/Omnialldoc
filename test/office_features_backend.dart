@@ -38,6 +38,29 @@ class FeaturesBackend implements DocumentBackend {
     if (failEdit) throw StateError('Edit failed');
     final data = decode(bytes);
     switch (request['action']) {
+      case 'add_comment':
+        data['review']={'comments':[{'id':1,'block':request['block'],'text':request['text']}]};
+      case 'footnote':
+        data['review']={'footnotes':[{'block':request['block'],'text':request['text']}]};
+      case 'resolve_comment':
+        data['review']['comments'][0]['resolved']=request['resolved'];
+      case 'insert_toc':
+        data['review']={'hasToc':true};
+      case 'insert_picture':
+        data['hasPicture']=true;
+        if(data.containsKey('slides')){
+          data['slides'][request['slide']]['shapes'].add({
+            'id':42,'movable':true,'canDelete':true,
+            'rect':{'x':0,'y':0,'w':120,'h':90},
+          });
+        }
+      case 'calc_settings':
+        data['calculation']=request;
+      case 'conditional':
+        data['layout']={'conditional':{
+          if(request['remove']!=true)
+            request['range'] as String:[request['operator'],request['threshold'],request['color']],
+        }};
       case 'page_setup':
         data['pageSetup'] = {request['option'] as String: request['value']};
       case 'cell_note':

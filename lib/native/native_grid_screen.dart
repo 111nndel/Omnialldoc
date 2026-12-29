@@ -17,6 +17,7 @@ import 'document_backend.dart';
 import 'grid_window.dart';
 import 'grid_view_cache.dart';
 import 'grid_review.dart';
+import 'grid_rules.dart';
 import 'grid_selection.dart';
 import 'grid_clipboard.dart';
 import 'grid_filter_panel.dart';
@@ -110,6 +111,7 @@ class _NativeGridScreenState extends State<NativeGridScreen>
   String filename = 'Книга.xlsx', selected = 'A1';
   int sheetIndex = 0;
   bool modified = false, busy = false, structureProtected = false;
+  Map<String,dynamic> calculation = const {};
   final input = TextEditingController();
   final history = DocumentHistory();
   final _findText = TextEditingController();
@@ -665,6 +667,7 @@ class _NativeGridScreenState extends State<NativeGridScreen>
         : GridLayout.fromJson(parsed['layout'] as Map?);
     sheets = parsedSheets(parsed);
     structureProtected = parsed['structureProtected'] == true;
+    calculation = (parsed['calculation'] as Map? ?? const {}).cast<String,dynamic>();
 
     final selectedRecord = Map<String, dynamic>.from(
       parsed['selection'] as Map? ?? {},
@@ -1924,7 +1927,8 @@ class _NativeGridScreenState extends State<NativeGridScreen>
         : '';
     final style = item is Map ? item['style'] as Map? ?? const {} : const {};
     final numeric = item is Map && item['numeric'] == true;
-    final fill = DocumentColors.explicitRgb(style['fill']) ?? colors.paper;
+    final conditional = item is Map ? item['conditionalFill'] : null;
+    final fill = DocumentColors.explicitRgb(conditional ?? style['fill']) ?? colors.paper;
     final text = Text(
       value,
       softWrap: style['wrap'] == true,
@@ -2371,6 +2375,28 @@ class _NativeGridScreenState extends State<NativeGridScreen>
           ],
         },
         overrides: {
+          'Движок формул': EditorTool('Движок формул', Icons.calculate_outlined,
+            builder: (_) => GridRules(
+              key: ValueKey((book,'calc')),
+              calculation: calculation,
+              blocked: undoableEditBlocked ?? (sheets.any((s)=>s['protected']==true)
+                  ? 'В книге есть защищённые листы' : null),
+              onApply: busy ? null : applyReview,
+            ),
+          ),
+          'Условный формат': EditorTool('Условный формат', Icons.format_color_fill,
+            builder: (_) {
+              final range = selectedRange;
+              final rule = layout.conditional[range.address];
+              return GridRules(
+                key: ValueKey((book,sheetIndex,range.address,rule)),
+                address: range.address,
+                rule: rule,
+                blocked: rangeBlockReason(range),
+                onApply: busy ? null : applyReview,
+              );
+            },
+          ),
           'Комментарий': EditorTool('Комментарий', Icons.comment_outlined,
             builder: (_) => GridReview(
               key: ValueKey((sheetIndex, selected, selectedCell['comment'])),

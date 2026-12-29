@@ -1,5 +1,14 @@
 // English UI catalog. Placeholders preserve user data verbatim.
 const english = <String, String>{
+  "В книге есть защищённые листы": "The workbook contains protected sheets",
+  "Итерационные вычисления": "Iterative calculation",
+  "Число итераций (1–1000)": "Maximum iterations (1–1000)",
+  "Максимальное изменение": "Maximum change",
+  "Применить и пересчитать книгу": "Apply and recalculate workbook",
+  "Больше": "Greater than",
+  "Меньше": "Less than",
+  "Равно": "Equal to",
+  "Порог": "Threshold",
   "Вставить сноску": "Insert footnote",
   "Добавить комментарий": "Add comment",
   "Выберите редактируемый абзац": "Select an editable paragraph",
