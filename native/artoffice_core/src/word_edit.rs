@@ -1,5 +1,6 @@
 //! Bounded paragraph editing through the pinned WordCraft document model.
 mod tables;
+mod page_setup;
 use std::{borrow::Cow, collections::HashMap, sync::Arc};
 use serde_json::{json, Value as J};
 use wordcraft_doc::{Block, CharProps, Document, ListKind, Paragraph};
@@ -232,6 +233,10 @@ pub extern "C" fn ac_docx_edit(data:*const u8,len:usize,req:*const u8,req_len:us
         let mut doc=wordcraft_docx::read(decode(data,len,MAX_INPUT_BYTES)?).map_err(|e|e.to_string())?;
         if doc.settings.protection.is_some() || doc.settings.protect_formatting {return Err("Protected DOCX cannot be edited".into())}
         if doc.settings.track_changes {return Err("Track changes must be resolved in a full editor first".into())}
+        if action == "page_setup" {
+            page_setup::edit(&mut doc, &j)?;
+            return wordcraft_docx::write(&doc).map_err(|e| e.to_string());
+        }
         if action == "table" {
             tables::edit(&mut doc, &j)?;
             return wordcraft_docx::write(&doc).map_err(|e| e.to_string());
@@ -425,6 +430,27 @@ mod tests{
  use super::*;
  fn bytes(r:AcResult)->Result<Vec<u8>,String>{let status=r.status;let v=if r.len==0{vec![]}else{unsafe{std::slice::from_raw_parts(r.ptr,r.len).to_vec()}};super::super::ac_result_free(r);if status==0{Ok(v)}else{Err(String::from_utf8_lossy(&v).into())}}
  fn edit(input:&[u8],request:J)->Result<Vec<u8>,String>{let request=request.to_string();bytes(ac_docx_edit(input.as_ptr(),input.len(),request.as_ptr(),request.len()))}
+ #[test]
+ fn page_settings_survive_reopening_in_all_sections() {
+     let mut doc = Document::new();
+     let mut first = Paragraph::with_text("First", CharProps::default());
+     first.section = Some(Box::default());
+     doc.body = vec![Arc::new(Block::Para(first)),
+         Arc::new(Block::Para(Paragraph::with_text("Second", CharProps::default())))];
+     let mut bytes = wordcraft_docx::write(&doc).unwrap();
+     for (option, value) in [("orientation", json!(true)), ("size", json!("A5")),
+                             ("columns", json!(2)), ("margin", json!(15))] {
+         bytes = edit(&bytes, json!({"action":"page_setup","option":option,"value":value})).unwrap();
+     }
+     let reopened = wordcraft_docx::read(&bytes).unwrap();
+     for section in [&reopened.last_section, reopened.body[0].as_para().unwrap().section.as_deref().unwrap()] {
+         assert!(section.landscape);
+         assert!((section.page_h - 419.55).abs() < 0.1);
+         assert!((section.margin_left - 42.52).abs() < 0.1);
+         assert_eq!(section.columns.count, 2);
+     }
+     assert!(edit(&bytes,json!({"action":"page_setup","option":"columns","value":0})).is_err());
+ }
  #[test]
  fn page_break_before_roundtrips_with_text_and_style_overrides() {
      let mut doc = Document::new();

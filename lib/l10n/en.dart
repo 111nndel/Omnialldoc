@@ -1,5 +1,14 @@
 // English UI catalog. Placeholders preserve user data verbatim.
 const english = <String, String>{
+  "Параметры применены ко всем разделам документа.": "Settings applied to all document sections.",
+  "Книжная": "Portrait",
+  "Альбомная": "Landscape",
+  "Одна колонка": "One column",
+  "Две колонки": "Two columns",
+  "Три колонки": "Three columns",
+  "В редакторе текст показан в одну колонку.": "The editor previews text in one column.",
+  "Страница": "Page",
+  "мм": "mm",
   "Вставить слайд после текущего": "Insert slide after current slide",
   "В файле нет макетов": "No layouts in this file",
   "Заметки недоступны": "Notes unavailable",

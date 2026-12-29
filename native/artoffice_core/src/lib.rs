@@ -106,6 +106,10 @@ pub extern "C" fn ac_docx_inspect(data:*const u8,len:usize)->AcResult {
         let mut summary = json!({
             "type":"docx","engine":"wordcraft","mode":"text_preview",
             "tables":doc.body.len()-paragraphs.len(),
+            "pageSetup":{"landscape":doc.last_section.landscape,
+                "columns":doc.last_section.columns.count,
+                "editable":!doc.settings.track_changes && doc.settings.protection.is_none() &&
+                    !doc.settings.protect_formatting},
             "warnings":["The preview simplifies table layout and omits images. Saving via append preserves the parsed WordCraft document model, but round-trip fidelity is not yet validated for all DOCX features."]
         });
         summary["paragraphs"] = serde_json::Value::Array(paragraphs);
