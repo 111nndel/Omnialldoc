@@ -64,21 +64,46 @@ async function selectFixture(name) {
   await pause(800);
 }
 
-async function reveal(pattern) {
-  const match=n=>typeof pattern==='function'?pattern(n):n.label===pattern;
-  const visible=nodes().find(match);
-  if(visible && rect(visible).h>0)return visible;
-  // A selection toolbar can appear above the current scroll position.
-  for(let i=0;i<3;i++) {
-    command(['shell','input','swipe','540','850','540','2000','250']);
+// Android exposes clipped rows in its accessibility tree. Only act when the
+// filename and its own trailing control are on screen in the same snapshot.
+function fileRow(visible, name) {
+  const item = visible.find(n => n.label.startsWith(name));
+  if (!item) return;
+  const row = rect(item);
+  const star = visible.find(n => {
+    if (!['Add to favorites', 'Remove from favorites'].includes(n.label)) return false;
+    const button = rect(n);
+    const center = button.y + button.h / 2;
+    return button.h >= button.w * 0.9 && center >= row.y && center < row.y + row.h;
+  });
+  if (star) return {item, star};
+}
+
+function revealFile(name) {
+  return reveal(visible => fileRow(visible, name), name);
+}
+
+async function reveal(pattern, label = String(pattern)) {
+  const find = visible => typeof pattern === 'function'
+    ? pattern(visible)
+    : visible.find(n => n.label.split('\n').includes(pattern) && rect(n).h > 0);
+  let snapshot = nodes();
+  let hit = find(snapshot);
+  if (hit) return hit;
+  // A toolbar can be above the current position. Skip rewinding on a fresh Home.
+  if (!snapshot.some(n => n.label === 'Quick access')) {
+    for(let i=0;i<3;i++) {
+      command(['shell','input','swipe','540','850','540','2000','250']);
+    }
   }
   for(let i=0;i<10;i++) {
-    const node=nodes().find(n=>typeof pattern==='function'?pattern(n):n.label===pattern);
-    if(node && rect(node).h>0)return node;
+    snapshot = nodes();
+    hit = find(snapshot);
+    if (hit) return hit;
     command(['shell','input','swipe','540','1850','540','850','300']);
     await pause(200);
   }
-  throw Error('Could not reveal '+String(pattern)+'; visible labels: '+JSON.stringify(nodes().map(n=>n.label).filter(Boolean)));
+  throw Error('Could not reveal '+label+'; visible labels: '+JSON.stringify(snapshot.map(n=>n.label).filter(Boolean)));
 }
 async function freshHome() {
   command(['shell','am','force-stop',pkg]);
@@ -137,24 +162,22 @@ async function undoHistoryRemoval() {
   if(update)command(['install','-r',path.resolve(update)]);
   command(['shell','am','start','-W','-n',pkg+'/.MainActivity','-f','0x10008000']);
   await waitFor(n=>n.package===pkg && /^Files(?:\n|$)/.test(n.label),'Workspace after update');
-  await reveal(n=>n.label.startsWith(first));
-  await reveal(n=>n.label.startsWith(second));
+  await revealFile(first);
+  await revealFile(second);
   shot('both-recents-after-force-stop');
-  tap(await reveal(n=>n.label.startsWith(first)));
+  tap((await revealFile(first)).item);
   await waitFor(n=>n.label.startsWith(first),'Reopened first');
   await waitFor(/Imported merged title/);
   command(['shell','input','keyevent','4']);
-  tap(await reveal(n=>n.label.startsWith(second)));
+  tap((await revealFile(second)).item);
   await waitFor(n=>n.label.startsWith(second),'Reopened second');
   await waitFor(/Imported merged title/);
 
   // A history entry is a view onto a retained copy, not permission to delete it.
   command(['shell','input','keyevent','4']);
   await freshHome();
-  const row=rect(await reveal(n=>n.label.startsWith(second)));
-  const star=nodes().find(n=>n.label==='Add to favorites' &&
-    rect(n).y+rect(n).h/2>=row.y && rect(n).y+rect(n).h/2<=row.y+row.h);
-  if(!star)throw Error('Favorite action missing for second copy');
+  const {star} = await revealFile(second);
+  if (star.label !== 'Add to favorites') throw Error('Second copy already starred');
   tap(star);
   await waitFor('Remove from favorites');
 
@@ -162,48 +185,48 @@ async function undoHistoryRemoval() {
   await historyAction('Clear all recents');
   await waitFor('Clear all recents?');
   tap(await waitFor('Cancel'));
-  await reveal(n=>n.label.startsWith(second));
+  await revealFile(second);
   shot('clear-cancel-retains-history');
 
   // Long press and batch removal must share the same reversible behavior.
   await freshHome();
-  const item=await reveal(n=>n.label.startsWith(second));
+  const {item} = await revealFile(second);
   const bounds=rect(item),x=Math.round(bounds.x+bounds.w/2),y=Math.round(bounds.y+bounds.h/2);
   command(['shell','input','swipe',String(x),String(y),String(x),String(y),'900']);
   tap(await reveal('Select all'));
   await waitFor('Selected: 2');
   tap(await waitFor('Remove from recents'));
   await undoHistoryRemoval();
-  await reveal(n=>n.label.startsWith(second));
+  await revealFile(second);
 
   await freshHome();
   await clearHistory({undo: true});
-  await reveal(n=>n.label.startsWith(second));
-  await reveal(n=>n.label.startsWith(first));
+  await revealFile(second);
+  await revealFile(first);
   await freshHome();
   await clearHistory();
   await freshHome();
-  await reveal(n=>n.label.split('\n').includes('No recent files yet'));
+  await reveal('No recent files yet');
   shot('recent-history-cleared-after-restart');
 
   tap(await waitFor(/^Favorites(?:\n|$)/));
-  await reveal(n=>n.label.startsWith(second));
+  await revealFile(second);
   tap(await waitFor(/^Files(?:\n|$)/));
-  tap(await reveal(n=>n.label.startsWith(first)));
+  tap((await revealFile(first)).item);
   await waitFor(/Imported merged title/);
   command(['shell','input','keyevent','4']);
   tap(await waitFor(/^Home(?:\n|$)/));
-  await reveal(n=>n.label.startsWith(first));
+  await revealFile(first);
   await historyAction('Select documents');
   tap(await reveal('Select all'));
   await waitFor('Selected: 1');
   tap(await waitFor('Remove from recents'));
   await waitFor('Removed from recents');
-  await reveal(n=>n.label.split('\n').includes('No recent files yet'));
+  await reveal('No recent files yet');
   shot('single-reopened-copy-removed');
 
   tap(await waitFor(/^Files(?:\n|$)/));
-  tap(await reveal(n=>n.label.startsWith(first)));
+  tap((await revealFile(first)).item);
   await waitFor(/Imported merged title/);
   if(nodes().some(n=>n.label.includes('Removed from recents')))throw Error('History feedback followed the document into its editor');
   shot('history-feedback-absent-in-editor');
@@ -213,13 +236,13 @@ async function undoHistoryRemoval() {
   await pause(9000);
   const expired=nodes();
   if(expired.some(n=>n.label.includes('Removed from recents') || n.label==='Undo'))throw Error('History feedback did not expire');
-  await reveal(n=>n.label.split('\n').includes('No recent files yet'));
+  await reveal('No recent files yet');
   shot('history-feedback-expired');
 
   async function findTestCopies() {
     tap(await waitFor(/^Files(?:\n|$)/));
-    await reveal(n => n.label.startsWith(first));
-    await reveal(n => n.label.startsWith(second));
+    await revealFile(first);
+    await revealFile(second);
   }
   async function expectOlderFirst() {
     const older = rect(await waitFor(n => n.label.startsWith(second)));
