@@ -62,7 +62,7 @@ void main() {
   for(final (kind, pending) in {
     'word':{'Цитаты и источники','Исправления','Сравнение и слияние'},
     'grid':{'Диаграмма','Сводная таблица','Таблица и спарклайны','Защита и история','Закрепление областей'},
-    'deck':{'Таблицы и медиа','Тема','Образцы и размер','Анимация объекта'},
+    'deck':{'Таблицы и медиа','Образцы и размер'},
     'pdf':{'Читать вслух','Поля формы','Пароль и шифрование','Редакция данных','Цифровая подпись'},
   }.entries.map((item)=>(item.key,item.value))){
     testWidgets('$kind pending commands and picture history',(tester)async{
@@ -245,6 +245,42 @@ void main() {
     await historyAction(tester,true);
   });
 
+
+  testWidgets('Theme and entrance use history and the first click reveals the shape', (tester) async {
+    final backend = FeaturesBackend({
+      'width':960, 'height':540,
+      'themes':[{'name':'Harbor','colors':['#1B7FA6'],'font':'Open Sans'}],
+      'slides':[for(var i=0;i<2;++i) {'id':i,'shapes':[],'entrances':[]}],
+    });
+    await setup(tester,const Size(393,873),1,NativeDeckScreen(
+      backend:backend,launch:EditorLaunch(bytes:await backend.create()),
+    ));
+    await tool(tester,'Дизайн','Тема');
+    await press(tester,'Harbor');
+    expect(backend.requests.single,{'slide':0,'action':'slide_theme','theme':'Harbor'});
+    await tool(tester,'Вставка','Фигура');
+    await press(tester,'Овал');
+    await tool(tester,'Анимация','Анимация объекта');
+    await press(tester,'Плавное появление');
+    expect(backend.requests.last,{'slide':0,'shape':42,'action':'object_animation','effect':'fade'});
+    final panel=tester.widget<EditorToolPanel>(find.byType(EditorToolPanel));
+    panel.sections.firstWhere((s)=>s.label=='Показ').tools
+        .firstWhere((t)=>t.label=='С начала').onPressed!();
+    await tester.pumpAndSettle();
+    final effect=find.byKey(const ValueKey(('deck-entrance',0,42)));
+    expect(effect,findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey(('deck-show-slide',0))),findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey(('deck-show-slide',1))),findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    await historyAction(tester,true);
+    expect(backend.viewed!['slides'][0]['entrances'],isEmpty);
+    expect(backend.viewed!['slides'][0]['theme'],'Harbor');
+  });
 
   testWidgets('Slide show skips hidden slides, handles swipes and exits to the editor', (tester) async {
     final backend = FeaturesBackend({

@@ -1,5 +1,11 @@
 // English UI catalog. Placeholders preserve user data verbatim.
 const english = <String, String>{
+  "Сложная анимация": "Complex animation",
+  "Сложная анимация сохранена без изменений": "Complex animation preserved without changes",
+  "Появление": "Appear",
+  "Приближение": "Zoom in",
+  "Без анимации": "No animation",
+  "Тема для слайдов с общим образцом": "Theme for slides sharing this master",
   "В книге есть защищённые листы": "The workbook contains protected sheets",
   "Итерационные вычисления": "Iterative calculation",
   "Число итераций (1–1000)": "Maximum iterations (1–1000)",

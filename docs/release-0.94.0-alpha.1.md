@@ -9,6 +9,7 @@
 - Search connected tools under **All features** in the document, spreadsheet, presentation and PDF panels.
 - Choose page margins, paper size, orientation and columns for a DOCX. Adjust text zoom and switch to reading mode without editing the file.
 - Add, edit and delete classic XLSX cell notes. Set limits for whole numbers on the selected range. Pinch to zoom and drag row or column headers as before.
+- Apply a theme to slides sharing a master. Add an entrance to a shape or picture and step through it in the slide show.
 - Insert a slide using a layout from the current PPTX. Presenter mode shows notes and the next visible slide on the same device.
 - Draw on PDF pages, highlight by hand, place check marks and add a handwritten signature. Undo individual strokes before applying the drawing or undo the entire drawing in the editor.
 

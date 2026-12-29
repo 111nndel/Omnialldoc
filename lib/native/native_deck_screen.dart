@@ -97,7 +97,7 @@ class _NativeDeckScreenState extends State<NativeDeckScreen>
       widget.backend ?? NativeDocumentBackend.tryOpen(NativeDocumentKind.deck);
   final history = DocumentHistory();
   Uint8List? data;
-  List<Map<String, dynamic>> slides = [], layouts = [];
+  List<Map<String, dynamic>> slides = [], layouts = [], themes = [];
   List<Size> slideSizes = [];
   String filename = 'Новая презентация.pptx';
   int index = 0;
@@ -150,6 +150,8 @@ class _NativeDeckScreenState extends State<NativeDeckScreen>
       data = bytes;
       _pictures.clear();
       slides = next;
+      themes = (report['themes'] as List? ?? const [])
+          .map((t) => Map<String, dynamic>.from(t as Map)).toList();
       layouts = (report['layouts'] as List? ?? const [])
           .map((l) => Map<String, dynamic>.from(l as Map)).toList();
       pageW = (report['width'] as num?)?.toDouble() ?? 960;
@@ -380,7 +382,7 @@ class _NativeDeckScreenState extends State<NativeDeckScreen>
 
   Future<void> editObject(Map<String, dynamic> patch) => action(() async {
     final id = selectedObject;
-    final background = patch['action'] == 'slide_background';
+    final background = patch['action'] == 'slide_background' || patch['action'] == 'slide_theme';
     if ((!background && id == null) || data == null) return;
     final slide = index;
     try {
@@ -403,6 +405,49 @@ class _NativeDeckScreenState extends State<NativeDeckScreen>
       if (mounted) cancelObjectDrag();
     }
   });
+
+  EditorTool animationTool() {
+    final current = slides.isEmpty ? null : slides[index];
+    final steps = current?['entrances'];
+    final shape = current == null ? null : selectedShape;
+    final step = steps is List ? steps.whereType<Map>()
+        .where((s)=>s['shape']==selectedObject).firstOrNull : null;
+    return EditorTool('Анимация объекта', Icons.animation, children: [
+      if (steps == null)
+        EditorTool('Сложная анимация', Icons.lock_outline, inline: true,
+            builder: (_) => const UiText('Сложная анимация сохранена без изменений'))
+      else if (!objectEditing || shape?['movable'] != true)
+        EditorTool('Выбрать фигуру', Icons.open_with, inline: true,
+            builder: (_) => const UiText('Включите «Правка объектов» и выберите фигуру на слайде.'))
+      else ...[
+        for (final (label, effect) in [
+          ('Появление', 'appear'), ('Плавное появление', 'fade'),
+          ('Приближение', 'zoom'), ('Без анимации', 'none'),
+        ])
+          EditorTool(label, (step?['effect'] ?? 'none') == effect ? Icons.check : Icons.play_arrow,
+            onPressed: busy || (step?['effect'] ?? 'none') == effect ? null
+                : () => editObject({'action':'object_animation','effect':effect})),
+      ],
+    ]);
+  }
+
+  EditorTool themeTool() => EditorTool('Тема', Icons.palette_outlined, builder: (_) =>
+    Column(crossAxisAlignment: CrossAxisAlignment.stretch, children:[
+      const UiText('Тема для слайдов с общим образцом'),
+      for(final theme in themes)
+        ListTile(
+          title: Text(theme['name'] as String),
+          subtitle: Text(theme['font'] as String? ?? ''),
+          leading: Row(mainAxisSize: MainAxisSize.min, children: [
+            for(final color in theme['colors'] as List? ?? const [])
+              Container(width: 10, height: 24, color: DocumentColors.explicitRgb(color)),
+          ]),
+          trailing: slides.isNotEmpty && slides[index]['theme']==theme['name']
+              ? const Icon(Icons.check) : null,
+          onTap: busy || slides.isEmpty ? null : () =>
+            editObject({'action':'slide_theme','theme':theme['name']}),
+        ),
+    ]));
 
   EditorTool fillTool({bool background = false}) {
     final shape = selectedShape;
@@ -724,7 +769,7 @@ class _NativeDeckScreenState extends State<NativeDeckScreen>
             slides: slides,
             order: order,
             first: first,
-            buildSlide: (i) => slideCanvas(slideIndex: i, presenting: true),
+            buildSlide: (i,step) => slideCanvas(slideIndex: i, presenting: true, step: step),
           ),
         ));
       });
@@ -777,12 +822,19 @@ class _NativeDeckScreenState extends State<NativeDeckScreen>
     int? slideIndex,
     bool allowEdit = false,
     bool presenting = false,
+    int? step,
   }) {
     final colors = presenting ? DocumentColors.light : DocumentColors.of(context);
     final slideNumber = slideIndex ?? index;
     final current = slides[slideNumber];
     final raw = current['shapes'];
     final shapes = raw is List ? raw.whereType<Map>() : const <Map>[];
+    final entrances = current['entrances'] as List? ?? const [];
+    final effects = <int,Map>{
+      if (step != null)
+        for (final (i, entry) in entrances.whereType<Map>().indexed)
+          entry['shape'] as int: {...entry, 'shown': i < step},
+    };
     final interactive = slideIndex == null || allowEdit;
     final editing = interactive && slideNumber == index && objectEditing;
     return AspectRatio(
@@ -809,6 +861,7 @@ class _NativeDeckScreenState extends State<NativeDeckScreen>
                       slide: slideNumber,
                       interactive: interactive,
                       thumbnail: !interactive && !presenting,
+                      effect: effects[shape['id']],
                       editing: editing,
                       preview: editing && shape['id'] == selectedObject
                           ? preview
@@ -897,6 +950,7 @@ class _NativeDeckScreenState extends State<NativeDeckScreen>
     required bool interactive,
     required bool thumbnail,
     required bool editing,
+    Map? effect,
     Rect? preview,
   }) {
     final original = shapeRect(shape), rect = preview ?? original;
@@ -944,12 +998,7 @@ class _NativeDeckScreenState extends State<NativeDeckScreen>
                 : const Color(0xff273341),
             surface,
           );
-    return Positioned(
-      left: x,
-      top: y,
-      width: w,
-      height: h,
-      child: GestureDetector(
+    final content = GestureDetector(
         key: interactive ? ValueKey('deck-object-$slide-$id') : null,
         behavior: canDrag ? HitTestBehavior.opaque : null,
         onTap: canDrag
@@ -1001,8 +1050,25 @@ class _NativeDeckScreenState extends State<NativeDeckScreen>
             ],
           ),
         ),
-      ),
     );
+    Widget child = content;
+    if (effect != null) {
+      final shown = effect['shown'] == true;
+      if (MediaQuery.disableAnimationsOf(context) || effect['effect']=='appear') {
+        child = Visibility(visible: shown, child: content);
+      } else {
+        child = TweenAnimationBuilder<double>(
+          key: ValueKey(('deck-entrance',slide,id)),
+          tween: Tween(begin: 0.0, end: shown ? 1.0 : 0.0),
+          duration: Duration(milliseconds: (effect['ms'] as int? ?? 500).clamp(0,2500)),
+          child: content,
+          builder: (_,t,body) => effect['effect']=='zoom'
+              ? Transform.scale(scale:t, child:body)
+              : Opacity(opacity:t, child:body),
+        );
+      }
+    }
+    return Positioned(left:x, top:y, width:w, height:h, child:child);
   }
 
   @override
@@ -1272,6 +1338,8 @@ class _NativeDeckScreenState extends State<NativeDeckScreen>
           ),
         ),
         'Формат объекта': fillTool(),
+        'Тема': themeTool(),
+        'Анимация объекта': animationTool(),
         'Фон слайда': fillTool(background: true),
         'Удалить объект': EditorTool(
           'Удалить объект', Icons.delete_outline,
@@ -1668,7 +1736,7 @@ class _SlideShow extends StatefulWidget {
   final List<Map<String, dynamic>> slides;
   final List<int> order;
   final int first;
-  final Widget Function(int) buildSlide;
+  final Widget Function(int, int?) buildSlide;
 
   @override
   State<_SlideShow> createState() => _SlideShowState();
@@ -1680,10 +1748,22 @@ class _SlideShowState extends State<_SlideShow> {
   double drag = 0;
   bool controls = true;
 
+  int step = 0;
+  int get count => (widget.slides[widget.order[position]]['entrances'] as List?)?.length ?? 0;
+
+  void advance(int direction) {
+    if (direction > 0 && step < count || direction < 0 && step > 0) {
+      setState(() => step += direction);
+      return;
+    }
+    go(position + direction);
+  }
+
   void go(int next) {
     if (next < 0 || next >= widget.order.length || next == position) return;
     setState(() {
       previous = widget.order[position];
+      step = next < position ? (widget.slides[widget.order[next]]["entrances"] as List?)?.length ?? 0 : 0;
       position = next;
     });
   }
@@ -1694,10 +1774,10 @@ class _SlideShowState extends State<_SlideShow> {
       case LogicalKeyboardKey.arrowRight:
       case LogicalKeyboardKey.pageDown:
       case LogicalKeyboardKey.space:
-        go(position + 1);
+        advance(1);
       case LogicalKeyboardKey.arrowLeft:
       case LogicalKeyboardKey.pageUp:
-        go(position - 1);
+        advance(-1);
       case LogicalKeyboardKey.home:
         go(0);
       case LogicalKeyboardKey.end:
@@ -1727,7 +1807,7 @@ class _SlideShowState extends State<_SlideShow> {
               const Divider(),
               const UiText('Следующий слайд'),
               SizedBox(height: 130, child: Center(
-                child: IgnorePointer(child: widget.buildSlide(widget.order[next])),
+                child: IgnorePointer(child: widget.buildSlide(widget.order[next],null)),
               )),
             ],
           ],
@@ -1740,14 +1820,14 @@ class _SlideShowState extends State<_SlideShow> {
     final info = widget.slides[slide], effect = info['transition'];
     final current = Center(
       key: ValueKey(('deck-show-slide', slide)),
-      child: widget.buildSlide(slide),
+      child: widget.buildSlide(slide,step),
     );
     if (MediaQuery.disableAnimationsOf(context) ||
         !const {'fade', 'push', 'wipe'}.contains(effect)) {
       return current;
     }
     final ms = (info['durationMs'] as int? ?? 0).clamp(0, 2500);
-    final old = previous == null ? null : Center(child: widget.buildSlide(previous!));
+    final old = previous == null ? null : Center(child: widget.buildSlide(previous!,null));
     return ClipRect(
       child: TweenAnimationBuilder<double>(
         key: ValueKey(slide),
@@ -1792,9 +1872,9 @@ class _SlideShowState extends State<_SlideShow> {
                   final edges = MediaQuery.paddingOf(context);
                   final x = d.localPosition.dx / (screen.width - edges.horizontal);
                   if (x < 0.3) {
-                    go(position - 1);
+                    advance(-1);
                   } else if (x > 0.7) {
-                    go(position + 1);
+                    advance(1);
                   } else {
                     setState(() => controls = !controls);
                   }
@@ -1803,7 +1883,7 @@ class _SlideShowState extends State<_SlideShow> {
                 onHorizontalDragUpdate: (d) => drag += d.delta.dx,
                 onHorizontalDragEnd: (d) {
                   final dx = drag.abs() >= 24 ? drag : (d.primaryVelocity ?? 0) / 12;
-                  if (dx.abs() >= 24) go(position + (dx < 0 ? 1 : -1));
+                  if (dx.abs() >= 24) advance(dx < 0 ? 1 : -1);
                 },
                 child: widget.speaker ? speakerFrame(slide) : IgnorePointer(child: frame(slide)),
               ),
@@ -1820,14 +1900,14 @@ class _SlideShowState extends State<_SlideShow> {
                         IconButton(
                           color: Colors.white, disabledColor: Colors.white38,
                           tooltip: tr(context, 'Предыдущий слайд'),
-                          onPressed: position > 0 ? () => go(position - 1) : null,
+                          onPressed: position > 0 || step > 0 ? () => advance(-1) : null,
                           icon: const Icon(Icons.chevron_left),
                         ),
                         Flexible(child: UiText('Слайд ${slide + 1} из ${widget.slides.length}')),
                         IconButton(
                           color: Colors.white, disabledColor: Colors.white38,
                           tooltip: tr(context, 'Следующий слайд'),
-                          onPressed: position + 1 < widget.order.length ? () => go(position + 1) : null,
+                          onPressed: position + 1 < widget.order.length || step < count ? () => advance(1) : null,
                           icon: const Icon(Icons.chevron_right),
                         ),
                         IconButton(

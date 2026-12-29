@@ -2,6 +2,7 @@
 use std::sync::Arc;
 
 mod media;
+mod design;
 use deckcraft_model::{
     defaults, ColorRef, Fill, Geom, LayoutType, Presentation, Rgba, Shape, ShapeId, ShapeKind,
     SlideId, TextBody, Xfrm,
@@ -152,7 +153,8 @@ fn preview(presentation: &Presentation, media: &media::MediaIndex<'_>) -> J {
             }).map(|r|json!({
                 "x":r.x,"y":r.y,"w":r.w,"h":r.h,
             }));
-            let fill_rgb = shape.fill.as_ref().and_then(solid_rgb);
+            let fill_rgb = shape.fill.as_ref().and_then(solid_rgb)
+                .or_else(|| design::resolved_fill(ctx.as_ref()?, shape));
             let stroke_rgb = shape.line.as_ref().and_then(|l| l.fill.as_ref()).and_then(solid_rgb);
             let image_id = media::picture_id(shape)
                 .filter(|id| media.get(id).is_some_and(|item| media::previewable(item)))
@@ -183,6 +185,8 @@ fn preview(presentation: &Presentation, media: &media::MediaIndex<'_>) -> J {
         slides.push(json!({
             "index":i, "id":slide.id.0, "title":slide.title(),
             "name":slide.name, "shapes":shapes, "hidden":slide.hidden,
+            "theme":ctx.as_ref().map(|c| &c.master.theme.name),
+            "entrances":design::entrances(slide),
             "transition":slide.transition.as_ref().map(|t| t.kind.as_str()),
             "durationMs":slide.transition.as_ref().map(|t| t.duration_ms),
             "notes":notes_editable.then_some(notes),
@@ -196,6 +200,7 @@ fn preview(presentation: &Presentation, media: &media::MediaIndex<'_>) -> J {
         "type":"pptx","engine":"deckcraft",
         "width":presentation.slide_size.width,"height":presentation.slide_size.height,
         "slides":slides,
+        "themes":design::themes(),
         "layouts":presentation.masters.iter().flat_map(|m| &m.layouts)
             .take(256).map(|layout| json!({"id":layout.id.0, "name":layout.name}))
             .collect::<Vec<_>>(),
@@ -214,6 +219,8 @@ pub extern "C" fn ac_pptx_edit(data:*const u8,n:usize, request:*const u8, req_le
         if text.len()>MAX_SLIDE_TEXT_BYTES {return Err("Slide text exceeds 64 KiB".into())}
         let mut p=load(bytes)?;
         match action {
+            "slide_theme" => design::theme(&mut p, index, &value)?,
+            "object_animation" => design::animate(&mut p, index, &value)?,
             "insert_layout" => {
                 if p.slides.len() >= MAX_EDITABLE_SLIDES {return Err("Too many slides".into());}
                 let anchor = p.slides.get(index).ok_or("Missing slide")?.id;
@@ -517,6 +524,27 @@ mod tests {
     fn edit(data:&[u8],v:J)->Vec<u8>{
         let j=v.to_string();
         bytes(ac_pptx_edit(data.as_ptr(),data.len(),j.as_ptr(),j.len()))
+    }
+    #[test]
+    fn theme_and_entrances_survive_pptx_and_can_be_removed() {
+        let data = bytes(ac_pptx_create(std::ptr::null(),0));
+        let with_shape = edit(&data,json!({"action":"add_shape","slide":0,"preset":"rect"}));
+        let mut current = edit(&with_shape,json!({"action":"slide_theme","slide":0,"theme":"Harbor"}));
+        for effect in ["fade","zoom","appear","none"] {
+            let model = load(&current).unwrap();
+            let id = model.slides[0].shapes.last().unwrap().id.0;
+            current = edit(&current,json!({"action":"object_animation","slide":0,"shape":id,"effect":effect}));
+            let reopened = load(&current).unwrap();
+            let view = preview(&reopened,&media::index(&reopened));
+            assert_eq!(view["slides"][0]["theme"],"Harbor");
+            let animations = view["slides"][0]["entrances"].as_array().unwrap();
+            if effect == "none" {
+                assert!(animations.is_empty());
+            } else {
+                assert_eq!(animations.len(),1);
+                assert_eq!(animations[0]["effect"],effect);
+            }
+        }
     }
     #[test]
     fn inserted_picture_keeps_ratio_and_media_through_export() {

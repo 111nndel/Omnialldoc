@@ -161,6 +161,13 @@ class FeaturesBackend implements DocumentBackend {
         final shapes = data['slides'][request['slide']]['shapes'] as List;
         shapes.firstWhere((s) => s['id'] == request['shape'])['text'] =
             request['text'];
+      case 'slide_theme':
+        data['slides'][request['slide']]['theme']=request['theme'];
+      case 'object_animation':
+        data['slides'][request['slide']]['entrances']=[
+          if(request['effect']!='none')
+            {'shape':request['shape'],'effect':request['effect'],'ms':500},
+        ];
       case 'add_shape':
         final shapes = data['slides'][request['slide']]['shapes'] as List;
         shapes.add({
