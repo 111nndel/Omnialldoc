@@ -707,23 +707,27 @@ class _NativeWordScreenState extends State<NativeWordScreen>
     toolPanel.currentState?.setExpanded(false);
   });
 
-  Future<void> editReference(int? id, Map<String,dynamic> request) => guarded(() async {
-    final previous = document!;
-    final result = await engine!.editAndInspect(previous, {...request, 'block':?id});
-    await updatePreview(result.bytes,preview:result.preview);
-    if (!mounted) return;
-    history.push(previous);
-    setState(() {
-      changed = true;
-      if (id!=null) selectedBlock = id;
-    });
-    toolPanel.currentState?.setExpanded(false);
-    if(request['action']=='insert_toc') {
-      revealBlock(0);
-    } else if(id!=null) {
-      revealBlock(request['action']=='insert_picture'? id+1 : id);
-    }
-  });
+  Future<void> editReference(int? id, Map<String, dynamic> request) =>
+      guarded(() async {
+        final previous = document!;
+        final result = await engine!.editAndInspect(previous, {
+          ...request,
+          'block': ?id,
+        });
+        await updatePreview(result.bytes, preview: result.preview);
+        if (!mounted) return;
+        history.push(previous);
+        setState(() {
+          changed = true;
+          if (id != null) selectedBlock = id;
+        });
+        toolPanel.currentState?.setExpanded(false);
+        if (request['action'] == 'insert_toc') {
+          revealBlock(0);
+        } else if (id != null) {
+          revealBlock(request['action'] == 'insert_picture' ? id + 1 : id);
+        }
+      });
 
   Future<void> editTable(int id, Map<String,dynamic> command) => guarded(() async {
     final previous = document!;

@@ -1,7 +1,7 @@
 //! One bounded raster contract for OCR and editor image insertion.
-use std::io::Cursor;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde_json::Value;
+use std::io::Cursor;
 
 pub(crate) struct Raster {
     pub w: u32,
@@ -52,7 +52,12 @@ pub(crate) fn decode_png(bytes: &[u8]) -> Result<Raster, String> {
     {
         return Err("PNG frame geometry does not match its pixel buffer".into());
     }
-    Ok(Raster { w, h, channels, buffer })
+    Ok(Raster {
+        w,
+        h,
+        channels,
+        buffer,
+    })
 }
 
 pub(crate) struct Picture {
@@ -63,20 +68,30 @@ pub(crate) struct Picture {
 
 impl Picture {
     pub fn from_request(request: &Value) -> Result<Self, String> {
-        let percent = request["widthPercent"].as_u64().filter(|v| (10..=100).contains(v))
+        let percent = request["widthPercent"]
+            .as_u64()
+            .filter(|v| (10..=100).contains(v))
             .ok_or("Invalid image width")?;
-        let encoded = request["png"].as_str().filter(|s| s.len() <= 4_000_000)
+        let encoded = request["png"]
+            .as_str()
+            .filter(|s| s.len() <= 4_000_000)
             .ok_or("Missing or oversized picture")?;
-        let data = STANDARD.decode(encoded).map_err(|_| "Invalid picture data")?;
+        let data = STANDARD
+            .decode(encoded)
+            .map_err(|_| "Invalid picture data")?;
         let raster = decode_png(&data)?;
-        Ok(Self { data, raster, fraction: percent as f64 / 100.0 })
+        Ok(Self {
+            data,
+            raster,
+            fraction: percent as f64 / 100.0,
+        })
     }
 
     pub fn fit(&self, width: f64, height: f64) -> Result<(f64, f64), String> {
         if !width.is_finite() || !height.is_finite() || width < 1.0 || height < 1.0 {
             return Err("Invalid picture area".into());
         }
-        let (w,h) = (self.raster.w as f64, self.raster.h as f64);
+        let (w, h) = (self.raster.w as f64, self.raster.h as f64);
         let k = (width * self.fraction / w).min(height / h);
         Ok((w * k, h * k))
     }
@@ -89,7 +104,9 @@ pub(crate) fn sample() -> Value {
         let mut encoder = png::Encoder::new(&mut png, 2, 1);
         encoder.set_color(png::ColorType::Rgba);
         let mut writer = encoder.write_header().unwrap();
-        writer.write_image_data(&[220,20,20,255,0,0,0,130]).unwrap();
+        writer
+            .write_image_data(&[220, 20, 20, 255, 0, 0, 0, 130])
+            .unwrap();
     }
     serde_json::json!({"action":"insert_picture","png":STANDARD.encode(png),"widthPercent":50})
 }

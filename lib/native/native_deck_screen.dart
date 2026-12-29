@@ -410,44 +410,93 @@ class _NativeDeckScreenState extends State<NativeDeckScreen>
     final current = slides.isEmpty ? null : slides[index];
     final steps = current?['entrances'];
     final shape = current == null ? null : selectedShape;
-    final step = steps is List ? steps.whereType<Map>()
-        .where((s)=>s['shape']==selectedObject).firstOrNull : null;
-    return EditorTool('Анимация объекта', Icons.animation, children: [
-      if (steps == null)
-        EditorTool('Сложная анимация', Icons.lock_outline, inline: true,
-            builder: (_) => const UiText('Сложная анимация сохранена без изменений'))
-      else if (!objectEditing || shape?['movable'] != true)
-        EditorTool('Выбрать фигуру', Icons.open_with, inline: true,
-            builder: (_) => const UiText('Включите «Правка объектов» и выберите фигуру на слайде.'))
-      else ...[
-        for (final (label, effect) in [
-          ('Появление', 'appear'), ('Плавное появление', 'fade'),
-          ('Приближение', 'zoom'), ('Без анимации', 'none'),
-        ])
-          EditorTool(label, (step?['effect'] ?? 'none') == effect ? Icons.check : Icons.play_arrow,
-            onPressed: busy || (step?['effect'] ?? 'none') == effect ? null
-                : () => editObject({'action':'object_animation','effect':effect})),
+    final step = steps is List
+        ? steps
+              .whereType<Map>()
+              .where((s) => s['shape'] == selectedObject)
+              .firstOrNull
+        : null;
+    return EditorTool(
+      'Анимация объекта',
+      Icons.animation,
+      children: [
+        if (steps == null)
+          EditorTool(
+            'Сложная анимация',
+            Icons.lock_outline,
+            inline: true,
+            builder: (_) =>
+                const UiText('Сложная анимация сохранена без изменений'),
+          )
+        else if (!objectEditing || shape?['movable'] != true)
+          EditorTool(
+            'Выбрать фигуру',
+            Icons.open_with,
+            inline: true,
+            builder: (_) => const UiText(
+              'Включите «Правка объектов» и выберите фигуру на слайде.',
+            ),
+          )
+        else ...[
+          for (final (label, effect) in [
+            ('Появление', 'appear'),
+            ('Плавное появление', 'fade'),
+            ('Приближение', 'zoom'),
+            ('Без анимации', 'none'),
+          ])
+            EditorTool(
+              label,
+              (step?['effect'] ?? 'none') == effect
+                  ? Icons.check
+                  : Icons.play_arrow,
+              onPressed: busy || (step?['effect'] ?? 'none') == effect
+                  ? null
+                  : () => editObject({
+                      'action': 'object_animation',
+                      'effect': effect,
+                    }),
+            ),
+        ],
       ],
-    ]);
+    );
   }
 
-  EditorTool themeTool() => EditorTool('Тема', Icons.palette_outlined, builder: (_) =>
-    Column(crossAxisAlignment: CrossAxisAlignment.stretch, children:[
-      const UiText('Тема для слайдов с общим образцом'),
-      for(final theme in themes)
-        ListTile(
-          title: Text(theme['name'] as String),
-          subtitle: Text(theme['font'] as String? ?? ''),
-          leading: Row(mainAxisSize: MainAxisSize.min, children: [
-            for(final color in theme['colors'] as List? ?? const [])
-              Container(width: 10, height: 24, color: DocumentColors.explicitRgb(color)),
-          ]),
-          trailing: slides.isNotEmpty && slides[index]['theme']==theme['name']
-              ? const Icon(Icons.check) : null,
-          onTap: busy || slides.isEmpty ? null : () =>
-            editObject({'action':'slide_theme','theme':theme['name']}),
-        ),
-    ]));
+  EditorTool themeTool() => EditorTool(
+    'Тема',
+    Icons.palette_outlined,
+    builder: (_) => Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const UiText('Тема для слайдов с общим образцом'),
+        for (final theme in themes)
+          ListTile(
+            title: Text(theme['name'] as String),
+            subtitle: Text(theme['font'] as String? ?? ''),
+            leading: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final color in theme['colors'] as List? ?? const [])
+                  Container(
+                    width: 10,
+                    height: 24,
+                    color: DocumentColors.explicitRgb(color),
+                  ),
+              ],
+            ),
+            trailing:
+                slides.isNotEmpty && slides[index]['theme'] == theme['name']
+                ? const Icon(Icons.check)
+                : null,
+            onTap: busy || slides.isEmpty
+                ? null
+                : () => editObject({
+                    'action': 'slide_theme',
+                    'theme': theme['name'],
+                  }),
+          ),
+      ],
+    ),
+  );
 
   EditorTool fillTool({bool background = false}) {
     final shape = selectedShape;
@@ -980,7 +1029,9 @@ class _NativeDeckScreenState extends State<NativeDeckScreen>
             .toLowerCase() ??
         '';
     final isOval = geometry.contains('ellipse') || geometry.contains('oval');
-    final radius = geometry.contains('round') ? BorderRadius.circular(12) : null;
+    final radius = geometry.contains('round')
+        ? BorderRadius.circular(12)
+        : null;
     final border = BorderSide(
       color:
           (picked ? Theme.of(context).colorScheme.primary : stroke) ??
@@ -989,7 +1040,8 @@ class _NativeDeckScreenState extends State<NativeDeckScreen>
               : Colors.transparent),
       width: picked ? 2 : (stroke == null ? 0.7 : 1.5),
     );
-    final surface = fill ?? DocumentColors.explicitRgb(slides[slide]['backgroundRgb']);
+    final surface =
+        fill ?? DocumentColors.explicitRgb(slides[slide]['backgroundRgb']);
     final ink = surface == null
         ? (colors.dark ? colors.ink : const Color(0xff273341))
         : colors.readableInk(
@@ -999,76 +1051,82 @@ class _NativeDeckScreenState extends State<NativeDeckScreen>
             surface,
           );
     final content = GestureDetector(
-        key: interactive ? ValueKey('deck-object-$slide-$id') : null,
-        behavior: canDrag ? HitTestBehavior.opaque : null,
-        onTap: canDrag
-            ? () => setState(() => selectedObject = id)
-            : interactive && editable && !editing
-            ? () {
-                selectSlide(slide);
-                changeText(shape);
-              }
-            : null,
-        onPanStart: canDrag ? (_) => beginObjectDrag(id, original) : null,
-        onPanUpdate: canDrag
-            ? (event) => updateObjectDrag(event.delta, width, height)
-            : null,
-        onPanEnd: canDrag ? (_) => finishObjectDrag() : null,
-        onPanCancel: canDrag ? cancelObjectDrag : null,
-        child: Container(
-          clipBehavior: Clip.hardEdge,
-          padding: EdgeInsets.all(text.isEmpty ? 0 : 4),
-          decoration: isOval
-              ? ShapeDecoration(color: fill, shape: OvalBorder(side: border))
-              : BoxDecoration(
-                  color: fill,
-                  borderRadius: radius,
-                  border: Border.fromBorderSide(border),
-                ),
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              if (shape['imageId'] case final int id)
-                _DeckPicture(
-                  source: (slides, slide, id),
-                  thumbnail: thumbnail,
-                  load: () => _picture(slide, id),
-                ),
-              if (text.isNotEmpty)
-                Align(
-                  alignment: Alignment.topLeft,
-                  child: Text(
-                    text,
-                    maxLines: 8,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: ink,
-                      fontSize: (width / 960 * 19).clamp(8.0, 24.0),
-                    ),
+      key: interactive ? ValueKey('deck-object-$slide-$id') : null,
+      behavior: canDrag ? HitTestBehavior.opaque : null,
+      onTap: canDrag
+          ? () => setState(() => selectedObject = id)
+          : interactive && editable && !editing
+          ? () {
+              selectSlide(slide);
+              changeText(shape);
+            }
+          : null,
+      onPanStart: canDrag ? (_) => beginObjectDrag(id, original) : null,
+      onPanUpdate: canDrag
+          ? (event) => updateObjectDrag(event.delta, width, height)
+          : null,
+      onPanEnd: canDrag ? (_) => finishObjectDrag() : null,
+      onPanCancel: canDrag ? cancelObjectDrag : null,
+      child: Container(
+        clipBehavior: Clip.hardEdge,
+        padding: EdgeInsets.all(text.isEmpty ? 0 : 4),
+        decoration: isOval
+            ? ShapeDecoration(
+                color: fill,
+                shape: OvalBorder(side: border),
+              )
+            : BoxDecoration(
+                color: fill,
+                borderRadius: radius,
+                border: Border.fromBorderSide(border),
+              ),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            if (shape['imageId'] case final int id)
+              _DeckPicture(
+                source: (slides, slide, id),
+                thumbnail: thumbnail,
+                load: () => _picture(slide, id),
+              ),
+            if (text.isNotEmpty)
+              Align(
+                alignment: Alignment.topLeft,
+                child: Text(
+                  text,
+                  maxLines: 8,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: ink,
+                    fontSize: (width / 960 * 19).clamp(8.0, 24.0),
                   ),
                 ),
-            ],
-          ),
+              ),
+          ],
         ),
+      ),
     );
     Widget child = content;
     if (effect != null) {
       final shown = effect['shown'] == true;
-      if (MediaQuery.disableAnimationsOf(context) || effect['effect']=='appear') {
+      if (MediaQuery.disableAnimationsOf(context) ||
+          effect['effect'] == 'appear') {
         child = Visibility(visible: shown, child: content);
       } else {
         child = TweenAnimationBuilder<double>(
-          key: ValueKey(('deck-entrance',slide,id)),
+          key: ValueKey('deck-entrance-$slide-$id'),
           tween: Tween(begin: 0.0, end: shown ? 1.0 : 0.0),
-          duration: Duration(milliseconds: (effect['ms'] as int? ?? 500).clamp(0,2500)),
+          duration: Duration(
+            milliseconds: (effect['ms'] as int? ?? 500).clamp(0, 2500),
+          ),
           child: content,
-          builder: (_,t,body) => effect['effect']=='zoom'
-              ? Transform.scale(scale:t, child:body)
-              : Opacity(opacity:t, child:body),
+          builder: (_, t, body) => effect['effect'] == 'zoom'
+              ? Transform.scale(scale: t, child: body)
+              : Opacity(opacity: t, child: body),
         );
       }
     }
-    return Positioned(left:x, top:y, width:w, height:h, child:child);
+    return Positioned(left: x, top: y, width: w, height: h, child: child);
   }
 
   @override
@@ -1749,7 +1807,9 @@ class _SlideShowState extends State<_SlideShow> {
   bool controls = true;
 
   int step = 0;
-  int get count => (widget.slides[widget.order[position]]['entrances'] as List?)?.length ?? 0;
+  int get count =>
+      (widget.slides[widget.order[position]]['entrances'] as List?)?.length ??
+      0;
 
   void advance(int direction) {
     if (direction > 0 && step < count || direction < 0 && step > 0) {
@@ -1763,7 +1823,10 @@ class _SlideShowState extends State<_SlideShow> {
     if (next < 0 || next >= widget.order.length || next == position) return;
     setState(() {
       previous = widget.order[position];
-      step = next < position ? (widget.slides[widget.order[next]]["entrances"] as List?)?.length ?? 0 : 0;
+      step = next < position
+          ? (widget.slides[widget.order[next]]["entrances"] as List?)?.length ??
+                0
+          : 0;
       position = next;
     });
   }
