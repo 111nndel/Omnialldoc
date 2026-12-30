@@ -478,7 +478,7 @@ void main() {
       final query = find.byKey(const Key('grid-find-input'));
       await tester.enterText(query, 'ЧаЙ');
       await tester.pumpAndSettle();
-      await press(tester, 'Найти в Excel');
+      await press(tester, 'Найти в таблице');
       await until(tester, () => find.text('Результат 1 из 3').evaluate().isNotEmpty,
           'first Excel match');
       expect(cellInput(tester), 'Новый чай');
@@ -505,7 +505,7 @@ void main() {
       await tester.ensureVisible(find.byKey(const Key('grid-find-workbook')));
       await tester.tap(find.byKey(const Key('grid-find-workbook')));
       await tester.pumpAndSettle();
-      await press(tester, 'Найти в Excel');
+      await press(tester, 'Найти в таблице');
       await until(tester, () => find.text('Результат 1 из 3').evaluate().isNotEmpty,
           'whole workbook search');
       await tester.tap(find.byTooltip('Предыдущее совпадение'));
@@ -515,7 +515,7 @@ void main() {
       await tool(tester, 'Главная', 'Найти');
       await tester.enterText(query, 'SUM');
       await tester.pumpAndSettle();
-      await press(tester, 'Найти в Excel');
+      await press(tester, 'Найти в таблице');
       await until(tester, () => find.text('Совпадений не найдено').evaluate().isNotEmpty,
           'formulas excluded from value search');
       await tester.ensureVisible(find.byKey(const Key('grid-find-look-in')));
@@ -523,7 +523,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Формулы').last);
       await tester.pumpAndSettle();
-      await press(tester, 'Найти в Excel');
+      await press(tester, 'Найти в таблице');
       await until(tester, () => cellInput(tester) == '=SUM(B1:B2)', 'formula match');
       expect(find.text('Результат 1 из 1'), findsOneWidget);
       await tester.tap(find.byTooltip('Закрыть поиск'));
@@ -576,7 +576,7 @@ void main() {
         true,
       );
       expect(tester.widget<TextField>(query).controller!.text, '=sum(b1:b2)');
-      await press(tester, 'Найти в Excel');
+      await press(tester, 'Найти в таблице');
       await until(
         tester,
         () =>
@@ -594,14 +594,14 @@ void main() {
           find.byKey(const Key('grid-find-match-case'))).value,
         true,
       );
-      await press(tester, 'Найти в Excel');
+      await press(tester, 'Найти в таблице');
       await until(
         tester,
         () => find.text('Совпадений не найдено').evaluate().isNotEmpty,
         'case-sensitive search rejects a different formula case',
       );
       await enterQuery('=SUM(B1:B2)');
-      await press(tester, 'Найти в Excel');
+      await press(tester, 'Найти в таблице');
       await until(
         tester,
         () => find.text('Результат 1 из 1').evaluate().isNotEmpty,

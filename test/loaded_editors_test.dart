@@ -193,6 +193,32 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('Blank paragraphs stay empty and editable', (tester) async {
+    final backend = FakeDocumentBackend(NativeDocumentKind.word)..text = '';
+    await setup(
+      tester,
+      const Size(393, 873),
+      1.6,
+      NativeWordScreen(
+        backend: backend,
+        launch: const EditorLaunch(create: true),
+      ),
+    );
+    final line = find.byKey(const ValueKey(('word-paragraph', 0)));
+    expect(tester.getSize(line).height, greaterThan(20));
+    expect(
+      find.text('Коснитесь, чтобы начать писать', findRichText: true),
+      findsNothing,
+    );
+    expect(find.bySemanticsLabel('Пустой абзац'), findsOneWidget);
+    await tester.tap(line);
+    await tester.pumpAndSettle();
+    final input = find.byKey(const Key('word-inline-input'));
+    expect(tester.widget<TextField>(input).decoration?.hintText, isNull);
+    await tester.enterText(input, 'Новый текст');
+    expect(find.text('Новый текст'), findsOneWidget);
+  });
+
   for (final size in [const Size(393, 873), const Size(800, 360)]) {
     testWidgets('Inline Word with keyboard and 160 percent text at $size', (
       tester,

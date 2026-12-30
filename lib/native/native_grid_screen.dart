@@ -209,7 +209,7 @@ class _NativeGridScreenState extends State<NativeGridScreen>
       if (!mounted || generation != _findRun) return;
       setState(() {
         _finding = false;
-        _findMessage = 'Не удалось выполнить поиск Excel';
+        _findMessage = 'Не удалось выполнить поиск по таблице';
       });
     }
   });
@@ -350,7 +350,7 @@ class _NativeGridScreenState extends State<NativeGridScreen>
           style: FilledButton.styleFrom(minimumSize: const Size(48, 48)),
           onPressed: busy || _findText.text.trim().isEmpty ? null : _find,
           icon: const Icon(Icons.search),
-          label: const UiText('Найти в Excel'),
+          label: const UiText('Найти в таблице'),
         ),
         if (_findMessage != null) UiText(_findMessage!),
         if (_findLimited) const UiText('Показано до 512 найденных ячеек'),
@@ -1211,7 +1211,7 @@ class _NativeGridScreenState extends State<NativeGridScreen>
                     t.column <= range.endColumn &&
                     t.endColumn >= range.column,
               )
-          ? 'Выберите диапазон без объединённых ячеек и таблиц Excel'
+          ? 'Выберите диапазон без объединённых ячеек и форматированных таблиц'
           : null);
 
   Future<void> applyRangeEdit(String command, {
@@ -1819,7 +1819,7 @@ class _NativeGridScreenState extends State<NativeGridScreen>
                 t.column <= range.endColumn &&
                 t.endColumn >= range.column,
           )
-          ? 'Объединение и разъединение недоступны внутри таблицы Excel'
+          ? 'Объединение и разъединение недоступны внутри форматированной таблицы'
           : null);
 
   Future<void> mergeCells(String mode) => run(() async {
@@ -2451,7 +2451,7 @@ class _NativeGridScreenState extends State<NativeGridScreen>
               Icons.search,
               builder: (_) => bridge is GridSearchDocuments
                   ? _findPanel()
-                  : const UiText('Поиск по Excel недоступен'),
+                  : const UiText('Поиск по таблице недоступен'),
             ),
             EditorTool(
               'Стиль',

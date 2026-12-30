@@ -1,3 +1,8 @@
+import 'dart:convert';
+
+import 'package:artofficecraft_mobile/capture/capture_screen.dart';
+import 'package:artofficecraft_mobile/platform/application_storage.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:artofficecraft_mobile/capture/capture_data.dart';
 import 'package:artofficecraft_mobile/capture/passport_mrz.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -20,6 +25,47 @@ void main() {
   final b = born + digit(born);
   final c = '<' * 7 + extra + digit(extra);
   final line = '${a}RUS${b}M$c${digit(a + b + c)}';
+
+  testWidgets(
+    'Validated foreign passport keeps corrected fields without a domestic scan',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(410, 1150));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final photo = base64Decode(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+      );
+      var calls = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: CaptureScreen(
+              storage: const AndroidApplicationStorage(),
+              openFile: (_, _, _) async {},
+              recoveredPhoto: photo,
+              recognizePhoto: (_) async {
+                calls++;
+                return 'P<UTOERIKSSON<<ANNA<MARIA<<<<<<<<<<<<<<<<<<<\nL898902C36UTO7408122F1204159ZE184226B<<<<<10';
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('ERIKSSON ANNA MARIA'), findsOneWidget);
+      expect(find.text('Дополнить поля'), findsNothing);
+      expect(find.textContaining('Поля не найдены'), findsNothing);
+      await tester.enterText(
+        find.byType(TextFormField).first,
+        'ANNA MARIA ERIKSSON',
+      );
+      await tester.tap(find.text('Текст'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Поля документа'));
+      await tester.pumpAndSettle();
+      expect(find.text('ANNA MARIA ERIKSSON'), findsOneWidget);
+      expect(calls, 1);
+    },
+  );
 
   test('validated domestic passport becomes separate literal-valued fields', () {
     final fields = parseRussianPassportMrz('$heading\n$line');

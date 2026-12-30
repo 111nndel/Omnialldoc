@@ -1558,20 +1558,11 @@ class _NativeWordScreenState extends State<NativeWordScreen>
                       ),
                       textAlign: alignment,
                       style: style,
-                      decoration: InputDecoration.collapsed(
-                        hintText: tr(context, 'Начните писать'),
-                      ),
+                      decoration: const InputDecoration.collapsed(hintText: null),
                     )
                   : Text.rich(
                       TextSpan(
-                        text: runs.isEmpty
-                            ? (text.isNotEmpty
-                                  ? text
-                                  : reading ? '' : tr(
-                                      context,
-                                      'Коснитесь, чтобы начать писать',
-                                    ))
-                            : null,
+                        text: runs.isEmpty ? text : null,
                         children: [
                           for (final run in runs)
                             TextSpan(
@@ -1585,6 +1576,9 @@ class _NativeWordScreenState extends State<NativeWordScreen>
                             ),
                         ],
                       ),
+                      semanticsLabel: !reading && text.isEmpty && canType(block)
+                          ? tr(context, 'Пустой абзац')
+                          : null,
                       textAlign: alignment,
                       style: style,
                     ),

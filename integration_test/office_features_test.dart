@@ -449,7 +449,7 @@ void main() {
         ))['paragraphs'],
         ['First', '', 'Middle draft 😀', 'Last'],
       );
-      await tester.tap(find.text('Коснитесь, чтобы начать писать'));
+      await tester.tap(find.byKey(const ValueKey(('word-paragraph', 1))));
       await tester.pumpAndSettle();
       await tester.enterText(
         find.byKey(const Key('word-inline-input')),
@@ -1102,8 +1102,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('TXT сохранён'), findsOneWidget);
     for (final (kind, label) in [
-      (EditorKind.excel, 'В Excel'),
-      (EditorKind.word, 'В Word'),
+      (EditorKind.excel, 'В таблицу'),
+      (EditorKind.word, 'В документ'),
     ]) {
       await tester.scrollUntilVisible(
         find.text(label),

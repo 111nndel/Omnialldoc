@@ -468,8 +468,8 @@ const english = <String, String>{
   "Перед текущим абзацем": "Before current paragraph",
   "После текущего абзаца": "After current paragraph",
   "В конце документа": "At document end",
-  "Объединение и разъединение недоступны внутри таблицы Excel":
-      "Merge and unmerge are unavailable inside an Excel table",
+  "Объединение и разъединение недоступны внутри форматированной таблицы":
+      "Merge and unmerge are unavailable inside a formatted table",
   "Выделите минимум две ячейки для объединения.":
       "Select at least two cells to merge.",
   "Объединение ячеек": "Merge cells",
@@ -697,8 +697,9 @@ const english = <String, String>{
   "Ч": "U",
   "Абзац": "Paragraph",
   "Новый абзац": "New paragraph",
-  "Коснитесь, чтобы начать писать": "Tap to start writing",
-  "Начните писать": "Start writing",
+  "Не удалось дополнить поля. Распознанные данные сохранены на экране.":
+      "Could not read additional fields. You can still use the fields shown.",
+  "Пустой абзац": "Empty paragraph",
   "Оформление текста и абзаца": "Text and paragraph formatting",
   "Форматирование выделенного текста": "Selected text formatting",
   "Нет выделения — форматирование всего абзаца":
@@ -798,8 +799,8 @@ const english = <String, String>{
   "Строка заголовка должна быть видимой": "The header row must be visible",
   "Этот тип автофильтра пока нельзя изменить":
       "This AutoFilter type cannot be edited yet",
-  "Выберите диапазон без объединённых ячеек и таблиц Excel":
-      "Select a range without merged cells or Excel tables",
+  "Выберите диапазон без объединённых ячеек и форматированных таблиц":
+      "Select a range without merged cells or formatted tables",
   "В диапазоне есть строки, скрытые вручную или группировкой":
       "The range includes manually hidden or grouped rows",
   "В столбце слишком много разных значений для фильтра":
@@ -881,8 +882,8 @@ const english = <String, String>{
   "Дизайн": "Design",
   "Тема": "Theme",
   "Тёмные документы": "Dark documents",
-  "Меняет цвета при просмотре Word, Excel, PowerPoint, PDF и DjVu.":
-      "Changes the display colors of Word, Excel, PowerPoint, PDF and DjVu.",
+  "Меняет цвета при просмотре файлов.":
+      "Changes display colors when viewing files.",
   "Не удалось сохранить цвета документов. Повторите выбор.":
       "Could not save document colors. Select them again.",
   "Формат объекта": "Object format",
@@ -917,7 +918,7 @@ const english = <String, String>{
   "Номер слайда": "Slide number",
   "Введите число от 1 до {0}": "Enter a number from 1 to {0}",
   "Найти": "Find",
-  "Поиск по Excel недоступен": "Excel search is unavailable",
+  "Поиск по таблице недоступен": "Spreadsheet search is unavailable",
   "Значения ячеек": "Cell values",
   "Искать в": "Look in",
   "Во всей книге": "Entire workbook",
@@ -927,10 +928,10 @@ const english = <String, String>{
       "Match the entire cell contents",
   "По умолчанию поиск на текущем листе": "Search the current sheet by default",
   "Проверено ячеек: {0}": "Cells checked: {0}",
-  "Найти в Excel": "Find in Excel",
+  "Найти в таблице": "Find in spreadsheet",
   "Показано до 512 найденных ячеек": "Showing up to 512 matching cells",
   "Ячейка скрыта": "Hidden cell",
-  "Не удалось выполнить поиск Excel": "Could not search the workbook",
+  "Не удалось выполнить поиск по таблице": "Could not search the workbook",
   "Поиск по PDF недоступен": "PDF search is unavailable",
   "Текст для поиска": "Text to find",
   "Найти в PDF": "Find in PDF",
@@ -1287,8 +1288,8 @@ const english = <String, String>{
   "Код подразделения": "Issuing authority code",
   "Поле": "Field",
   "Значение": "Value",
-  "В Excel": "Open in Excel",
-  "В Word": "Open in Word",
+  "В таблицу": "Create spreadsheet",
+  "В документ": "Create document",
   "Проверьте распознанное поле": "Review this recognized field",
   "Слушаю…": "Listening…",
   "Создаём файл…": "Creating file…",

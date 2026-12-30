@@ -17,7 +17,7 @@ String gridFilterError(Object error) => switch (error) {
   FormatException(
     message: 'Select a range without merged cells or Excel tables',
   ) =>
-    'Выберите диапазон без объединённых ячеек и таблиц Excel',
+    'Выберите диапазон без объединённых ячеек и форматированных таблиц',
   FormatException(
     message: 'Filter range includes manually hidden or grouped rows',
   ) =>

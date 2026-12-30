@@ -56,7 +56,7 @@ function screenshot(name) {
   tap(await waitFor(n=>(n.text.startsWith('Документ\n') || n.text.startsWith('Document\n')),'Create document'));
   // Android may merge this label into the whole page semantics bounds.
   // Touch the visible first line near the top, rather than the blank page center.
-  tap(await waitFor(n=>(n.text.includes('Коснитесь, чтобы начать писать') || n.text.includes('Tap to start writing')),'Empty paragraph'),0.1);
+  tap(await waitFor(n=>(n.text.includes('Пустой абзац') || n.text.includes('Empty paragraph')),'Empty paragraph'),0.1);
   await waitFor(n=>n.class==='android.widget.EditText','Inline text field');
   const text='RECOVERY_FORCE_STOP_014';
   command(['shell','input','text',text]);
