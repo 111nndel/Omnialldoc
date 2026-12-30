@@ -103,7 +103,7 @@ fn open(data: &[u8], sessions: &mut Sessions) -> Result<Vec<u8>, String> {
     if sessions.books.len() >= 2 {
         return Err("Close another DjVu book first".into());
     }
-    let doc = parse(data)?;
+    let doc = reader_document(data)?;
     let count = doc.page_count();
     let mut pages = Vec::with_capacity(count);
     for index in 0..count {
@@ -550,6 +550,30 @@ mod tests {
     }
 
     #[test]
+    fn scanner_density_fallback_is_local_to_the_reader() {
+        let data = fixture("irish");
+        let doc = reader_document(&data).unwrap();
+        assert_eq!(doc.page(0).unwrap().dpi(), 300);
+        let pdf = edit::create(&doc, &[], &json!({"op":"exportPdf","page":0})).unwrap();
+        assert!(crate::office_pdf::verified(pdf, Some(1)).is_ok());
+        let output = edit::create(
+            &doc,
+            &data,
+            &json!({"size":data.len(),"action":"metadata","title":"Ireland","author":""}),
+        )
+        .unwrap();
+        assert_eq!(parse(&output).unwrap().page(0).unwrap().dpi(), 1);
+    }
+
+    #[test]
+    fn large_colour_scan_prints_inside_the_reader_pixel_limit() {
+        let data = fixture("big-scanned-page");
+        let doc = parse(&data).unwrap();
+        let pdf = edit::create(&doc, &[], &json!({"op":"exportPdf","page":0})).unwrap();
+        assert!(crate::office_pdf::verified(pdf, Some(1)).is_ok());
+    }
+
+    #[test]
     fn metadata_copy_and_pdf_range_reopen() {
         let data = fixture("DjVu3Spec_bundled");
         let doc = parse(&data).unwrap();
@@ -622,7 +646,49 @@ mod tests {
     }
 }
 
+// Some scanners write 0 or 1 dpi into INFO. The PDF writer uses this value
+// for both physical page size and sampling. Use the decoder's missing-DPI
+// default only in the reader session. Copy operations still use the original.
+fn reader_document(data: &[u8]) -> Result<Document, String> {
+    let doc = parse(data)?;
+    let mut fix = Vec::new();
+    for index in 0..doc.page_count() {
+        let page = doc.inner().page(index).map_err(|e| e.to_string())?;
+        if page.dpi() > 1 {
+            continue;
+        }
+        let Some(range) = doc.inner().page_byte_range(index) else {
+            continue;
+        };
+        let Some(bytes) = data.get(range.start as usize..range.end as usize) else {
+            continue;
+        };
+        // Single-page ranges include the magic, bundled ranges start at FORM.
+        let form = bytes.strip_prefix(b"AT&T").unwrap_or(bytes);
+        if form.starts_with(b"FORM")
+            && form.get(8..16) == Some(b"DJVUINFO")
+            && let Some(info) = page.raw_chunk(b"INFO").filter(|info| info.len() >= 8)
+            && form.get(20..28) == info.get(..8)
+        {
+            fix.push(range.end as usize - form.len() + 26);
+        }
+    }
+    if fix.is_empty() {
+        return Ok(doc);
+    }
+    drop(doc);
+    let mut copy = data.to_vec();
+    for offset in fix {
+        copy[offset..offset + 2].copy_from_slice(&300u16.to_le_bytes());
+    }
+    parse_owned(copy)
+}
+
 fn parse(data: &[u8]) -> Result<Document, String> {
+    parse_owned(data.to_vec())
+}
+
+fn parse_owned(data: Vec<u8>) -> Result<Document, String> {
     if !data.starts_with(b"AT&TFORM") {
         return Err("Expected DjVu".into());
     }
@@ -635,11 +701,9 @@ fn parse(data: &[u8]) -> Result<Document, String> {
         .with_max_page_pixels(Some(MAX_SOURCE_PIXELS))
         .with_max_decoded_bytes(Some(4 * MAX_SOURCE_PIXELS))
         .with_max_render_pixels(Some(MAX_PIXELS));
-    let doc = Document::from_bytes_with_options(
-        data.to_vec(),
-        &ParseOptions::default().with_limits(Some(limits)),
-    )
-    .map_err(|e| e.to_string())?;
+    let doc =
+        Document::from_bytes_with_options(data, &ParseOptions::default().with_limits(Some(limits)))
+            .map_err(|e| e.to_string())?;
     let count = doc.page_count();
     if !(1..=MAX_PAGES).contains(&count) {
         return Err("Invalid DjVu page count".into());

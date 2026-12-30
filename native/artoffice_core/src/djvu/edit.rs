@@ -38,10 +38,40 @@ fn range(doc: &Document, req: &Value) -> Result<std::ops::RangeInclusive<usize>,
     crate::item_range(req, page, doc.page_count())
 }
 
+// The streaming writer accepts one target DPI for the entire selection.
+// Fit even its largest colour raster inside the reader's existing pixel
+// budget. Physical page size, text coordinates and native JB2 masks are
+// independent of this setting. Match RenderSize::at_dpi rounding exactly.
+fn print_dpi(doc: &Document, pages: &[usize]) -> Result<u32, String> {
+    let mut dpi = djvu_rs::pdf::PdfOptions::default().dpi;
+    for &index in pages {
+        let p = doc.inner().page(index).map_err(message)?;
+        if p.find_chunk(b"Sjbz").is_some() && p.find_chunk(b"BG44").is_none() {
+            continue;
+        }
+        let native = f32::from(p.dpi().max(1));
+        while dpi > 0 {
+            let scale = (dpi as f32 / native).min(1.0);
+            let dimension = |v: u16| ((f32::from(v) * scale).round() as u64).max(1);
+            if dimension(p.width()) * dimension(p.height()) <= super::MAX_PIXELS {
+                break;
+            }
+            dpi -= 1;
+        }
+        if dpi == 0 {
+            return Err("Scan cannot fit the print pixel budget".into());
+        }
+    }
+    Ok(dpi)
+}
+
 fn pdf(doc: &Document, req: &Value) -> Result<Vec<u8>, String> {
     let pages: Vec<_> = range(doc, req)?.collect();
     let count = pages.len();
-    let opts = djvu_rs::pdf::PdfOptions::default().with_pages(Some(pages));
+    let dpi = print_dpi(doc, &pages)?;
+    let opts = djvu_rs::pdf::PdfOptions::default()
+        .with_dpi(dpi)
+        .with_pages(Some(pages));
     let mut buffer = PdfBuffer(Vec::new());
     djvu_rs::pdf::djvu_to_pdf_writer_with_observer(doc.inner(), &opts, &mut buffer, &mut Trim(doc))
         .map_err(message)?;

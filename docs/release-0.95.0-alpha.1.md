@@ -14,4 +14,4 @@
 
 - File inputs, the combined size of a merge and each output are limited to 64 MiB. DjVu support requires a self-contained file.
 - DjVu edits create separate files. Open the saved file to continue editing it. Existing text layers are protected.
-- The PDF preview is read-only. Fonts and complex layouts may differ from Microsoft Office. Workbook export accepts up to 1,999 print pages.
+- DjVu export lowers the raster resolution of the selected range when a colour scan would exceed 4.2 megapixels. Scans marked as 0 or 1 dpi use 300 dpi for printing. The PDF preview is read-only. Fonts and complex layouts may differ from Microsoft Office. Workbook export accepts up to 1,999 print pages.
