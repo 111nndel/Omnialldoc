@@ -8,6 +8,17 @@ import 'package:artofficecraft_mobile/workspace/live_document.dart';
 import 'package:artofficecraft_mobile/workspace/workspace_store.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+class _RejectDestination extends LiveDocument {
+  _RejectDestination(WorkspaceStore store) : super(store, EditorKind.word);
+  bool reject = true;
+
+  @override
+  Future<void> savedAs(String path, Uint8List bytes, String name) async {
+    if (reject) throw StateError('Destination unavailable');
+    await super.savedAs(path, bytes, name);
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late Directory dir;
@@ -25,6 +36,25 @@ void main() {
   });
   tearDown(() async {
     await dir.delete(recursive: true);
+  });
+
+  test('Only a successful change of destination clears recovery', () async {
+    final live = _RejectDestination(store);
+    await live.start(initial, 'План.docx');
+    final draft = DraftSession(drafts, EditorKind.word, live: live);
+    draft.update(
+      bytes: initial, name: 'План.docx', dirty: true,
+      editor: const {'text': 'unsaved'}, pending: const {'value': 'unsaved'},
+      apply: (_) async => throw const FormatException(),
+    );
+    await draft.flush();
+    final other = await File('${dir.path}/Копия.docx').writeAsBytes(initial);
+    await expectLater(draft.savedAs(other.path, initial, 'План.docx'), throwsStateError);
+    expect((await drafts.read(draft.id)).editor['text'], 'unsaved');
+    live.reject = false;
+    expect(await draft.savedAs(other.path, initial, 'План.docx'), 'Копия.docx');
+    expect(drafts.items, isEmpty);
+    await draft.close();
   });
 
   test('Coalesced typing, committed changes and undo write the same file, including on exit', () async {

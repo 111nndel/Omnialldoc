@@ -43,7 +43,7 @@ void main() {
     (NativeDocumentKind.word, 'Включить комментарии', {'comments': true}),
     (
       NativeDocumentKind.grid,
-      'Текущий лист',
+      'Все видимые листы',
       {'all': true, 'sheet': 2, 'fit': false, 'name': 'Отчёт.2.xlsx'},
     ),
     (

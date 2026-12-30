@@ -15,6 +15,7 @@ import 'grid_protection.dart';
 import '../ui/office_tool_sections.dart';
 import '../ui/editor_tools.dart';
 import 'document_backend.dart';
+import 'editor_file_actions.dart';
 import 'office_pdf_export.dart';
 import 'grid_window.dart';
 import 'grid_view_cache.dart';
@@ -455,12 +456,8 @@ class _NativeGridScreenState extends State<NativeGridScreen>
     return selectedCell['input']?.toString() ?? '';
   }
 
-  void tip(String msg) {
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: UiText(msg), duration: const Duration(seconds: 3)),
-      );
-    }
+  void tip(String value) {
+    if (mounted) editorNotice(context, value);
   }
 
   Future<void> run(Future<void> Function() task) async {
@@ -655,27 +652,29 @@ class _NativeGridScreenState extends State<NativeGridScreen>
 
   Future<void> save() => run(() async {
     if (restoringDraft) {
-      throw const FormatException(
-        'Черновик восстановлен не полностью. Он сохранён на главном экране.',
-      );
+      tip('Черновик восстановлен не полностью. Он сохранён на главном экране.');
+      return;
     }
     if (book == null) return;
     await flushInput();
-    final name = filename;
-    final path = await widget.files.save(
-      kind: EditorKind.excel,
-      bytes: book!,
-      name: name,
-    );
-    if (path == null) return;
-    final savedName = await widget.draft?.savedAs(path, book!, filename);
     if (!mounted) return;
-    setState(() {
-      if (savedName != null) filename = savedName;
-      modified = false;
-    });
-    await rememberCurrent();
-    tip('Сохранена новая копия XLSX');
+    final snapshot = book!;
+    await saveEditorAs(
+      files: widget.files,
+      kind: EditorKind.excel,
+      bytes: snapshot,
+      name: filename,
+      draft: widget.draft,
+      remember: widget.onRemember,
+      notify: tip,
+      onSaved: (name) {
+        if (!mounted || !identical(book, snapshot)) return;
+        setState(() {
+          filename = name;
+          modified = false;
+        });
+      },
+    );
   });
   List<Map<String, dynamic>> parsedSheets(Map<String, dynamic> parsed) {
     final list = parsed['sheets'];
@@ -2181,18 +2180,6 @@ class _NativeGridScreenState extends State<NativeGridScreen>
             cell('${gridColumnName(col)}${row + 1}'),
         onWindowChanged: visibleWindow,
       ),
-      if (ModalRoute.of(context)?.isCurrent ?? true)
-        Positioned(
-          top: 0,
-          left: 0,
-          right: 0,
-          child: ValueListenableBuilder(
-            valueListenable: _loadingView,
-            builder: (_, loading, _) => loading || busy
-                ? const LinearProgressIndicator()
-                : const SizedBox.shrink(),
-          ),
-        ),
       if (viewFailed)
         Positioned(
           top: 28,
@@ -2276,17 +2263,8 @@ class _NativeGridScreenState extends State<NativeGridScreen>
     );
   }
 
-  Future<void> rememberCurrent() async {
-    final bytes = book;
-    if (bytes == null || widget.onRemember == null) return;
-    try {
-      await widget.onRemember!(bytes, filename);
-    } catch (_) {
-      tip(
-        'Рабочая копия не добавлена в историю. Выберите «Сохранить как…» в меню файла.',
-      );
-    }
-  }
+  Future<void> rememberCurrent() =>
+      rememberEditorFile(widget.onRemember, book, filename, tip);
 
   Widget editorPanel() {
     EditorTool action(
@@ -3084,8 +3062,9 @@ class _NativeGridScreenState extends State<NativeGridScreen>
                   ),
                 ],
               ),
-        body: SafeArea(
-          bottom: false,
+        body: EditorSurface(
+          busy: busy,
+          loading: _loadingView,
           child: !online
               ? const Center(
                   child: UiText(

@@ -2,6 +2,7 @@ import 'document_bookmarks.dart';
 import 'open_files.dart';
 import '../l10n/app_strings.dart';
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:material_ui/material_ui.dart';
 
 import 'document_color_settings.dart';
@@ -408,6 +409,28 @@ class EditorToolPanelState extends State<EditorToolPanel> {
   }
 }
 
+/// Overlay progress without moving the caret, page or selected cell.
+class EditorSurface extends StatelessWidget {
+  const EditorSurface({super.key, required this.busy, required this.child, this.loading, this.bottom=false});
+  final bool busy, bottom;
+  final Widget child;
+  final ValueListenable<bool>? loading;
+  @override
+  Widget build(BuildContext context) {
+    final active=loading;
+    Widget indicator(bool visible)=>visible
+      ? LinearProgressIndicator(semanticsLabel:tr(context,'Обработка документа'))
+      : const SizedBox.shrink();
+    return SafeArea(bottom:bottom, child:Stack(fit:StackFit.expand,children:[
+      child,
+      if (ModalRoute.isCurrentOf(context) ?? true)
+        Positioned(top:0,left:0,right:0,child:IgnorePointer(child:active==null
+          ? indicator(busy)
+          : ValueListenableBuilder(valueListenable:active,builder:(_,value,_)=>indicator(busy||value)))),
+    ]));
+  }
+}
+
 enum _FileAction { save, exportPdf, bookmarks, darkDocuments }
 
 /// Home owns opening and creation. Format-specific tools belong in the panel.
@@ -478,7 +501,7 @@ class EditorFileMenu extends StatelessWidget {
             _FileAction.save,
             Icons.save_outlined,
             live == null ? label : 'Сохранить как…',
-            enabled: onSave != null,
+            enabled: !busy && onSave != null,
           ),
         if (onExportPdf != null)
           item(_FileAction.exportPdf, Icons.picture_as_pdf_outlined,

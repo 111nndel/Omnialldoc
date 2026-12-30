@@ -20,6 +20,8 @@ import '../workspace/draft_store.dart';
 import '../ui/office_tool_sections.dart';
 import '../ui/editor_tools.dart';
 import 'document_backend.dart';
+import 'editor_file_actions.dart';
+import 'pdf_export.dart';
 import 'picture_panel.dart';
 import 'document_history.dart';
 import '../ui/editor_file_title.dart';
@@ -51,6 +53,9 @@ typedef _PdfNote = ({
 });
 
 class NativePdfScreen extends StatefulWidget {
+  static NativePdfScreen preview(EditorLaunch launch, DocumentFiles files) =>
+      NativePdfScreen(previewOnly: true, launch: launch, files: files);
+
   const NativePdfScreen({
     super.key,
     this.launch,
@@ -417,12 +422,8 @@ class _NativePdfScreenState extends State<NativePdfScreen>
     return Size(width, height);
   }
 
-  void tip(String msg) {
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: UiText(msg), duration: const Duration(seconds: 3)),
-      );
-    }
+  void tip(String value) {
+    if (mounted) editorNotice(context, value);
   }
 
   Future<void> execute(Future<void> Function() task) async {
@@ -673,26 +674,32 @@ class _NativePdfScreenState extends State<NativePdfScreen>
 
   Future<void> save() => execute(() async {
     if (restoringDraft) {
-      throw const FormatException(
-        'Черновик восстановлен не полностью. Он сохранён на главном экране.',
-      );
+      tip('Черновик восстановлен не полностью. Он сохранён на главном экране.');
+      return;
     }
     if (contents == null) return;
-    final name = filename;
-    final path = await widget.files.save(
+    final snapshot = contents!;
+    if (widget.previewOnly) {
+      await saveEditorCopy(files: widget.files, kind: EditorKind.pdf, bytes: snapshot,
+        name: filename, notify: tip, success: 'PDF сохранён');
+      return;
+    }
+    await saveEditorAs(
+      files: widget.files,
       kind: EditorKind.pdf,
-      bytes: contents!,
-      name: name,
+      bytes: snapshot,
+      name: filename,
+      draft: widget.draft,
+      remember: widget.onRemember,
+      notify: tip,
+      onSaved: (name) {
+        if (!mounted || !identical(contents, snapshot)) return;
+        setState(() {
+          filename = name;
+          changed = false;
+        });
+      },
     );
-    if (path == null) return;
-    final savedName = await widget.draft?.savedAs(path, contents!, filename);
-    if (!mounted) return;
-    setState(() {
-      if (savedName != null) filename = savedName;
-      changed = false;
-    });
-    await rememberCurrent();
-    tip(widget.previewOnly ? 'PDF сохранён' : 'Копия PDF сохранена. Подписи могут стать недействительными.');
   });
   Future<void> exportPages(
     int first, int last, {String? subset, List<int>? order}
@@ -714,14 +721,38 @@ class _NativePdfScreenState extends State<NativePdfScreen>
       RegExp(r'\.pdf$', caseSensitive: false),
       '',
     );
-    final path = await widget.files.save(
+    await saveEditorCopy(
+      files: widget.files,
       kind: EditorKind.pdf,
       bytes: bytes,
       name: order != null
           ? '$stem-selection.pdf'
           : '$stem-${first + 1}-${last + 1}${subset == null ? '' : '-$subset'}.pdf',
+      notify: tip,
+      success: 'Диапазон страниц сохранён',
     );
-    if (path != null) tip('Диапазон страниц сохранён');
+  });
+
+  Future<void> printDjvu({PdfSelection? selection}) => execute(() async {
+    final session = _session;
+    final renderer = _pageRenderer;
+    if (session == null || !djvuTools || renderer is! NativePdfPageRenderer ||
+        pages.isEmpty) { return; }
+    final choice = selection ?? await chooseDjvuPdf(context, selected, pages.length);
+    if (!mounted || choice == null || session != _session) return;
+    final all = choice.first == 0 && choice.last == pages.length - 1;
+    await exportPdfSnapshot(
+      context,
+      destination: choice.destination,
+      name: all ? pdfOutputName(filename)
+          : pdfOutputName(filename, first: choice.first, last: choice.last),
+      files: widget.files,
+      notify: tip,
+      preview: NativePdfScreen.preview,
+      generate: () => renderer.djvuCopy(session, {
+        'page': choice.first, 'through': choice.last,
+      }),
+    );
   });
 
   Future<void> djvuCopy(String action, {
@@ -773,18 +804,19 @@ class _NativePdfScreenState extends State<NativePdfScreen>
       options.addAll({'title': title, 'author': author});
     }
     if (!mounted || session != _session) return;
-    final pdf = action == 'pdf';
     final output = await renderer.djvuCopy(session, options,
-      source: pdf ? null : source, append: append);
+      source: source, append: append);
     if (!mounted || session != _session) return;
     final stem = filename.replaceFirst(RegExp(r'\.djvu?$', caseSensitive: false), '');
     final suffix = first != null && last != null ? '-${first+1}-${last+1}' : '';
-    final path = await widget.files.save(
-      kind: pdf ? EditorKind.pdf : EditorKind.djvu,
+    await saveEditorCopy(
+      files: widget.files,
+      kind: EditorKind.djvu,
       bytes: output,
-      name: pdf ? '$stem$suffix.pdf' : '$stem-$action$suffix.djvu',
+      name: '$stem-$action$suffix.djvu',
+      notify: tip,
+      success: 'Копия DjVu сохранена',
     );
-    if (path != null && mounted) tip(pdf ? 'PDF сохранён' : 'Копия DjVu сохранена');
   });
 
   Future<void> mergePdf() => execute(() async {
@@ -809,12 +841,14 @@ class _NativePdfScreenState extends State<NativePdfScreen>
       secondTitle: secondTitle,
     );
     if (!mounted) return;
-    final saved = await widget.files.save(
+    await saveEditorCopy(
+      files: widget.files,
       kind: EditorKind.pdf,
       bytes: bytes,
       name: '$firstTitle-merged.pdf',
+      notify: tip,
+      success: 'Объединённый PDF сохранён',
     );
-    if (saved != null) tip('Объединённый PDF сохранён');
   });
 
   Future<void> deletePages({({int first, int last})? range, List<int>? order}) async {
@@ -896,10 +930,12 @@ class _NativePdfScreenState extends State<NativePdfScreen>
       if (!mounted || contents != source) return;
       final stem = filename.replaceFirst(RegExp(r'\.pdf$', caseSensitive: false), '');
       final suffix = signing ? 'signed' : rects == null ? 'encrypted' : 'redacted';
-      final saved = await widget.files.save(
+      await saveEditorCopy(
+        files: widget.files,
         kind: EditorKind.pdf, bytes: output, name: '$stem-$suffix.pdf',
+        notify: tip,
+        success: 'Копия PDF сохранена',
       );
-      if (saved != null) tip('Копия PDF сохранена');
     } finally {
       identity?.fillRange(0, identity.length, 0);
     }
@@ -1489,17 +1525,8 @@ class _NativePdfScreenState extends State<NativePdfScreen>
     queueDraft();
   }
 
-  Future<void> rememberCurrent() async {
-    final bytes = contents;
-    if (bytes == null || widget.onRemember == null) return;
-    try {
-      await widget.onRemember!(bytes, filename);
-    } catch (_) {
-      tip(
-        'Рабочая копия не добавлена в историю. Выберите «Сохранить как…» в меню файла.',
-      );
-    }
-  }
+  Future<void> rememberCurrent() =>
+      rememberEditorFile(widget.onRemember, contents, filename, tip);
 
   static const rotations = [
     ('Повернуть влево', Icons.rotate_left, 'rotate_ccw'),
@@ -1595,8 +1622,12 @@ class _NativePdfScreenState extends State<NativePdfScreen>
             initialLast: pages.length - 1,
             count: pages.length,
             actions: [
+              (label: 'Предпросмотр', icon: Icons.preview_outlined,
+                onPressed: busy ? null : (first, last) => printDjvu(selection:
+                    (first: first, last: last, destination: PdfDestination.preview))),
               (label: 'Сохранить PDF', icon: Icons.save_outlined,
-                onPressed: busy ? null : (first, last) => djvuCopy('pdf', first: first, last: last)),
+                onPressed: busy ? null : (first, last) => printDjvu(selection:
+                    (first: first, last: last, destination: PdfDestination.save))),
             ],
           )),
         'Читать вслух': EditorTool('Читать вслух', Icons.volume_up_outlined,
@@ -2011,6 +2042,7 @@ class _NativePdfScreenState extends State<NativePdfScreen>
                             : 'PDF · на устройстве')
                       : 'Rust недоступен',
                   color: kind.tint,
+                  showSaveStatus: !readOnly,
                 ),
                 actions: [
                   EditorFileMenu(
@@ -2021,11 +2053,12 @@ class _NativePdfScreenState extends State<NativePdfScreen>
                     copyLabel: readOnly && !widget.previewOnly ? null : 'Сохранить PDF',
                     onSave: (!readOnly || widget.previewOnly) && contents != null && !busy ? save : null,
                     onExportPdf: djvuTools && contents != null
-                        ? () => djvuCopy('pdf', first: 0, last: pages.length - 1) : null,
+                        ? printDjvu : null,
                   ),
                 ],
               ),
-        body: SafeArea(
+        body: EditorSurface(
+          busy: busy && !prompting,
           bottom: focusMode,
           child: !available
               ? const Center(child: UiText('PDFCraft Rust недоступен'))
@@ -2091,7 +2124,6 @@ class _NativePdfScreenState extends State<NativePdfScreen>
                         ),
                       ),
                     ],
-                    if (busy && !prompting) const LinearProgressIndicator(),
                   ],
                 ),
         ),

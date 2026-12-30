@@ -12,6 +12,7 @@ import '../ui/office_tool_sections.dart';
 import '../ui/editor_tools.dart';
 import '../ui/page_reading.dart';
 import 'document_backend.dart';
+import 'editor_file_actions.dart';
 import 'office_pdf_export.dart';
 import 'picture_panel.dart';
 import 'deck_search_panel.dart';
@@ -109,11 +110,7 @@ class _NativeDeckScreenState extends State<NativeDeckScreen>
   final _pictures = <(int, int), Future<Uint8List?>>{};
   bool get loaded => data != null;
   void message(String value) {
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: UiText(value), duration: const Duration(seconds: 3)),
-      );
-    }
+    if (mounted) editorNotice(context, value);
   }
 
   Future<void> action(Future<void> Function() work) async {
@@ -209,27 +206,29 @@ class _NativeDeckScreenState extends State<NativeDeckScreen>
 
   Future<void> save() => action(() async {
     if (restoringDraft) {
-      throw const FormatException(
-        'Черновик восстановлен не полностью. Он сохранён на главном экране.',
-      );
+      message('Черновик восстановлен не полностью. Он сохранён на главном экране.');
+      return;
     }
     if (!loaded) return;
     if (textDraftDirty) await applyTextDraft();
-    final saveName = filename;
-    final destination = await widget.files.save(
-      kind: EditorKind.slides,
-      bytes: data!,
-      name: saveName,
-    );
-    if (destination == null) return;
-    final savedName = await widget.draft?.savedAs(destination, data!, filename);
     if (!mounted) return;
-    setState(() {
-      if (savedName != null) filename = savedName;
-      modified = false;
-    });
-    await rememberCurrent();
-    message('Копия PPTX сохранена.');
+    final snapshot = data!;
+    await saveEditorAs(
+      files: widget.files,
+      kind: EditorKind.slides,
+      bytes: snapshot,
+      name: filename,
+      draft: widget.draft,
+      remember: widget.onRemember,
+      notify: message,
+      onSaved: (name) {
+        if (!mounted || !identical(data, snapshot)) return;
+        setState(() {
+          filename = name;
+          modified = false;
+        });
+      },
+    );
   });
   final deckText = TextEditingController();
   Map<String, dynamic>? textEdit;
@@ -1318,17 +1317,8 @@ class _NativeDeckScreenState extends State<NativeDeckScreen>
     queueDraft();
   }
 
-  Future<void> rememberCurrent() async {
-    final bytes = data;
-    if (bytes == null || widget.onRemember == null) return;
-    try {
-      await widget.onRemember!(bytes, filename);
-    } catch (_) {
-      message(
-        'Рабочая копия не добавлена в историю. Выберите «Сохранить как…» в меню файла.',
-      );
-    }
-  }
+  Future<void> rememberCurrent() =>
+      rememberEditorFile(widget.onRemember, data, filename, message);
 
   Widget editorPanel() => EditorToolPanel(
     key: toolPanel,
@@ -1699,7 +1689,7 @@ class _NativeDeckScreenState extends State<NativeDeckScreen>
                 title: EditorFileTitle(
                   filename: filename,
                   status: enabled
-                      ? (modified
+                      ? (modified || textDraftDirty
                             ? 'PPTX · есть изменения${tr(context, widget.draft?.status ?? '')}'
                             : 'PPTX · на устройстве')
                       : 'Rust недоступен',
@@ -1718,8 +1708,8 @@ class _NativeDeckScreenState extends State<NativeDeckScreen>
                   ),
                 ],
               ),
-        body: SafeArea(
-          bottom: false,
+        body: EditorSurface(
+          busy: busy,
           child: !enabled
               ? const Center(
                   child: UiText('DeckCraft Rust недоступен на этом устройстве'),
@@ -1833,7 +1823,6 @@ class _NativeDeckScreenState extends State<NativeDeckScreen>
                           },
                         ),
                       ),
-                    if (busy) const LinearProgressIndicator(),
                   ],
                 ),
         ),
