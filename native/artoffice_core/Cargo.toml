@@ -10,12 +10,14 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 wordcraft-doc = { path = "../../upstream/staged/wordcraft/v0.22.0-e059dd7ec2d5/crates/doc" }
+wordcraft-pdf = { path = "../../upstream/staged/wordcraft/v0.22.0-e059dd7ec2d5/crates/pdf" }
 wordcraft-docx = { path = "../../upstream/staged/wordcraft/v0.22.0-e059dd7ec2d5/crates/docx" }
 wordcraft-docbin = { path = "../../upstream/staged/wordcraft/v0.22.0-e059dd7ec2d5/crates/docbin" }
 wordcraft-formats = { path = "../../upstream/staged/wordcraft/v0.22.0-e059dd7ec2d5/crates/formats" }
 deckcraft-ppt = { path = "../../upstream/staged/deckcraft/v0.21.0-fc21937dcc04/crates/ppt" }
+deckcraft-pdf = { path = "../../upstream/staged/deckcraft/v0.21.0-fc21937dcc04/crates/pdf" }
 deckcraft-format = { path = "../../upstream/staged/deckcraft/v0.21.0-fc21937dcc04/crates/format" }
-djvu-rs = { path = "../../upstream/staged/djvu-rs/main-e73a383a8f09" }
+djvu-rs = { path = "../../upstream/staged/djvu-rs/main-8cbd20093f1d", features = ["pdf"] }
 serde_json = "1"
 getrandom = "0.4"
 zeroize = "1"
@@ -54,4 +56,5 @@ hayro-jbig2 = { git = "https://github.com/storytold/craft-libs", rev = "9888a585
 lopdf = { path = "../../upstream/staged/pdfcraft/v0.23.2-1955e5635f37/vendor/lopdf" }
 vello_common = { path = "../../upstream/staged/pdfcraft/v0.23.2-1955e5635f37/vendor/vello_common" }
 vello_cpu = { path = "../../upstream/staged/pdfcraft/v0.23.2-1955e5635f37/vendor/vello_cpu" }
+krilla = { git = "https://github.com/storytold/craft-libs", rev = "c7f3ca30aba60683533097983e3a3a18eace6348" }
 # END ArtOfficeCraft reviewed PDF dependency patches

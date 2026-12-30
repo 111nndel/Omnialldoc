@@ -109,6 +109,14 @@ abstract interface class PdfSearchDocuments {
   );
 }
 
+abstract interface class FormatExportDocuments {
+  Future<Uint8List> exportFormat(Uint8List bytes, Map<String, dynamic> options);
+}
+
+abstract interface class PdfExportDocuments {
+  Future<Uint8List> exportPdf(Uint8List bytes, Map<String, dynamic> options);
+}
+
 abstract interface class PdfMergeDocuments {
   Future<Uint8List> mergePdf(
     Uint8List first,
@@ -278,6 +286,8 @@ final class NativeDocumentBackend
         PdfImageDocuments,
         PdfSearchDocuments,
         PdfMergeDocuments,
+        PdfExportDocuments,
+        FormatExportDocuments,
         GridDocuments,
         GridFilterDocuments,
         GridSearchDocuments,
@@ -335,6 +345,14 @@ final class NativeDocumentBackend
     _started = true;
     return _worker.request(operation, payload);
   }
+
+  @override
+  Future<Uint8List> exportFormat(Uint8List bytes, Map<String, dynamic> options) async =>
+      _bytes(await _call('exportFormat', bytes, options));
+
+  @override
+  Future<Uint8List> exportPdf(Uint8List bytes, Map<String, dynamic> options) async =>
+      _bytes(await _call('exportPdf', bytes, options));
 
   Uint8List _bytes(Object? value) {
     return _own((value as TransferableTypedData).materialize().asUint8List());
@@ -666,6 +684,13 @@ class _NativeEngine {
     Map<String, dynamic> request, {
     bool cacheDeckImages = true,
   }) {
+    if (operation == 'exportPdf' || operation == 'exportFormat') {
+      close(); // Release parsed workbook and slide readers before exporting.
+      return NativeDocumentCall(
+        openNativeCore(libraryPath: library),
+        operation == 'exportPdf' ? 'ac_office_pdf' : 'ac_office_export',
+      )(bytes!, {...request, 'kind': kind.name}, maxBytes: maxPdfDocumentBytes);
+    }
     final bridge = _bridge ??= _open();
     switch (kind) {
       case NativeDocumentKind.word:

@@ -52,6 +52,9 @@ def pdf_patch_block(folder, cargo_base):
             raise RuntimeError('Upstream patch package name mismatch')
         relative = target.relative_to(folder.resolve()).as_posix()
         lines.append(f'{name} = {{ path = {json.dumps(cargo_base + relative)} }}')
+    # WordCraft and DeckCraft use the same Krilla tree (6c1d73c19243).
+    # Its print and metadata APIs are missing in the registry release.
+    lines.append('krilla = { git = "https://github.com/storytold/craft-libs", rev = "c7f3ca30aba60683533097983e3a3a18eace6348" }')
     return '\n'.join([*lines, PATCH_END])
 
 
@@ -82,9 +85,9 @@ def main():
         print(f'{name}: {v["tag"]} {v["commit"][:12]} verified')
     cargo=CARGO.read_text(encoding='utf-8')
     crates = {
-        'wordcraft': ('doc','docx','docbin','formats'),
+        'wordcraft': ('doc','docx','docbin','formats','pdf'),
         'gridcraft': ('core','model','xlsx','calc','numfmt','engine'),
-        'deckcraft': ('model','pptx','ppt','format'),
+        'deckcraft': ('model','pptx','ppt','format','pdf'),
         'pdfcraft': ('cos','model','annot','edit','forms','crypt','redact','sign','fonts','organize','render'),
         'djvu-rs': ('',),
     }

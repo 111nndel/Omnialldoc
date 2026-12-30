@@ -114,7 +114,7 @@ fn deck(ext: &str, data: &[u8]) -> Result<Vec<u8>, String> {
     super::deck::save(&deck)
 }
 
-fn convert(data: &[u8], target: &str, ext: &str) -> Result<Vec<u8>, String> {
+pub(super) fn convert(data: &[u8], target: &str, ext: &str) -> Result<Vec<u8>, String> {
     if data.is_empty()
         || data.len() > MAX_INPUT_BYTES
         || ext.is_empty()

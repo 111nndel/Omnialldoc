@@ -19,6 +19,9 @@ import 'word_table.dart';
 import 'word_navigation_panel.dart';
 import 'document_history.dart';
 import 'document_backend.dart';
+import 'editor_file_actions.dart';
+import 'office_pdf_export.dart';
+import 'office_format_export.dart';
 import 'picture_panel.dart';
 import 'word_references.dart';
 import 'word_revisions.dart';
@@ -622,11 +625,8 @@ class _NativeWordScreenState extends State<NativeWordScreen>
     super.dispose();
   }
 
-  void inform(String text) {
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: UiText(text), duration: const Duration(seconds: 4)),
-    );
+  void inform(String value) {
+    if (mounted) editorNotice(context, value);
   }
 
   Future<void> updatePreview(
@@ -803,29 +803,56 @@ class _NativeWordScreenState extends State<NativeWordScreen>
     }
     setState(() => changed = true);
   });
+  Future<void> exportCopy({bool asPdf = true}) => guarded(() async {
+    if (restoringDraft || document == null) return;
+    if (!mounted) return;
+    if (!asPdf) {
+      await exportOfficeFormat(
+        context,
+        backend: engine as FormatExportDocuments,
+        kind: EditorKind.word,
+        bytes: document!,
+        name: filename,
+        originalName: widget.launch?.name,
+        files: widget.files,
+        notify: inform,
+      );
+      return;
+    }
+    await exportOfficePdf(
+      context,
+      backend: engine as PdfExportDocuments,
+      kind: NativeDocumentKind.word,
+      bytes: document!,
+      name: filename,
+      files: widget.files,
+      notify: inform,
+    );
+  });
+
   Future<void> saveAs() => guarded(() async {
     if (restoringDraft) {
-      throw const FormatException(
-        'Черновик восстановлен не полностью. Он сохранён на главном экране.',
-      );
+      inform('Черновик восстановлен не полностью. Он сохранён на главном экране.');
+      return;
     }
     if (document == null) return;
-    final bytes = document!;
-    final suggested = filename;
-    final path = await widget.files.save(
+    final snapshot = document!;
+    await saveEditorAs(
+      files: widget.files,
       kind: EditorKind.word,
-      bytes: bytes,
-      name: suggested,
+      bytes: snapshot,
+      name: filename,
+      draft: widget.draft,
+      remember: widget.onRemember,
+      notify: inform,
+      onSaved: (name) {
+        if (!mounted || !identical(document, snapshot)) return;
+        setState(() {
+          filename = name;
+          changed = false;
+        });
+      },
     );
-    if (path == null) return;
-    final savedName = await widget.draft?.savedAs(path, bytes, filename);
-    if (!mounted) return;
-    setState(() {
-      if (savedName != null) filename = savedName;
-      changed = false;
-    });
-    await rememberCurrent();
-    inform('DOCX сохранён в выбранное место');
   });
 
   @override
@@ -893,17 +920,8 @@ class _NativeWordScreenState extends State<NativeWordScreen>
     queueDraft();
   }
 
-  Future<void> rememberCurrent() async {
-    final bytes = document;
-    if (bytes == null || widget.onRemember == null) return;
-    try {
-      await widget.onRemember!(bytes, filename);
-    } catch (_) {
-      inform(
-        'Рабочая копия не добавлена в историю. Выберите «Сохранить как…» в меню файла.',
-      );
-    }
-  }
+  Future<void> rememberCurrent() =>
+      rememberEditorFile(widget.onRemember, document, filename, inform);
 
   Future<void> setPageOption(String option, Object value) => guarded(() async {
     if (document == null || !pageEditable) return;
@@ -1542,20 +1560,11 @@ class _NativeWordScreenState extends State<NativeWordScreen>
                       ),
                       textAlign: alignment,
                       style: style,
-                      decoration: InputDecoration.collapsed(
-                        hintText: tr(context, 'Начните писать'),
-                      ),
+                      decoration: const InputDecoration.collapsed(hintText: null),
                     )
                   : Text.rich(
                       TextSpan(
-                        text: runs.isEmpty
-                            ? (text.isNotEmpty
-                                  ? text
-                                  : reading ? '' : tr(
-                                      context,
-                                      'Коснитесь, чтобы начать писать',
-                                    ))
-                            : null,
+                        text: runs.isEmpty ? text : null,
                         children: [
                           for (final run in runs)
                             TextSpan(
@@ -1569,6 +1578,9 @@ class _NativeWordScreenState extends State<NativeWordScreen>
                             ),
                         ],
                       ),
+                      semanticsLabel: !reading && text.isEmpty && canType(block)
+                          ? tr(context, 'Пустой абзац')
+                          : null,
                       textAlign: alignment,
                       style: style,
                     ),
@@ -1653,6 +1665,10 @@ class _NativeWordScreenState extends State<NativeWordScreen>
                 ),
                 actions: [
                   EditorFileMenu(
+                    onExportFormat: document != null && !restoringDraft && engine is FormatExportDocuments
+                        ? () => exportCopy(asPdf: false) : null,
+                    onExportPdf: document != null && !restoringDraft && engine is PdfExportDocuments
+                        ? exportCopy : null,
                     bookmarks: document != null && !busy && !operationPending
                         ? (current: _bookmarkPlace, jump: _jumpToBookmark)
                         : null,
@@ -1662,8 +1678,8 @@ class _NativeWordScreenState extends State<NativeWordScreen>
                   ),
                 ],
               ),
-        body: SafeArea(
-          bottom: false,
+        body: EditorSurface(
+          busy: busy,
           child: Column(
             children: [
               if (!enabled)
@@ -1679,7 +1695,6 @@ class _NativeWordScreenState extends State<NativeWordScreen>
               else if (document != null) ...[
                 Expanded(child: documentViewport()),
               ],
-              if (busy) const LinearProgressIndicator(),
             ],
           ),
         ),

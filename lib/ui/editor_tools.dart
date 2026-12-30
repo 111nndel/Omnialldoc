@@ -2,6 +2,7 @@ import 'document_bookmarks.dart';
 import 'open_files.dart';
 import '../l10n/app_strings.dart';
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:material_ui/material_ui.dart';
 
 import 'document_color_settings.dart';
@@ -408,7 +409,29 @@ class EditorToolPanelState extends State<EditorToolPanel> {
   }
 }
 
-enum _FileAction { save, bookmarks, darkDocuments }
+/// Overlay progress without moving the caret, page or selected cell.
+class EditorSurface extends StatelessWidget {
+  const EditorSurface({super.key, required this.busy, required this.child, this.loading, this.bottom=false});
+  final bool busy, bottom;
+  final Widget child;
+  final ValueListenable<bool>? loading;
+  @override
+  Widget build(BuildContext context) {
+    final active=loading;
+    Widget indicator(bool visible)=>visible
+      ? LinearProgressIndicator(semanticsLabel:tr(context,'Обработка документа'))
+      : const SizedBox.shrink();
+    return SafeArea(bottom:bottom, child:Stack(fit:StackFit.expand,children:[
+      child,
+      if (ModalRoute.isCurrentOf(context) ?? true)
+        Positioned(top:0,left:0,right:0,child:IgnorePointer(child:active==null
+          ? indicator(busy)
+          : ValueListenableBuilder(valueListenable:active,builder:(_,value,_)=>indicator(busy||value)))),
+    ]));
+  }
+}
+
+enum _FileAction { save, exportFormat, exportPdf, bookmarks, darkDocuments }
 
 /// Home owns opening and creation. Format-specific tools belong in the panel.
 class EditorFileMenu extends StatelessWidget {
@@ -417,11 +440,15 @@ class EditorFileMenu extends StatelessWidget {
     required this.busy,
     this.copyLabel,
     this.onSave,
+    this.onExportPdf,
+    this.onExportFormat,
     this.bookmarks,
   });
   final bool busy;
   final String? copyLabel;
   final VoidCallback? onSave;
+  final VoidCallback? onExportPdf;
+  final VoidCallback? onExportFormat;
   final BookmarkNavigation? bookmarks;
 
   @override
@@ -453,11 +480,15 @@ class EditorFileMenu extends StatelessWidget {
     final menu = PopupMenuButton<_FileAction>(
       tooltip: tr(context, 'Меню файла'),
       icon: const Icon(Icons.more_horiz),
-      enabled: label != null || hasMarks || colors != null,
+      enabled: label != null || onExportFormat != null || onExportPdf != null || hasMarks || colors != null,
       onSelected: (action) async {
         switch (action) {
           case _FileAction.save:
             onSave?.call();
+          case _FileAction.exportFormat:
+            onExportFormat?.call();
+          case _FileAction.exportPdf:
+            onExportPdf?.call();
           case _FileAction.bookmarks:
             if (hasMarks) {
               await showDocumentBookmarks(context, live, navigation);
@@ -474,12 +505,18 @@ class EditorFileMenu extends StatelessWidget {
             _FileAction.save,
             Icons.save_outlined,
             live == null ? label : 'Сохранить как…',
-            enabled: onSave != null,
+            enabled: !busy && onSave != null,
           ),
+        if (onExportFormat != null)
+          item(_FileAction.exportFormat, Icons.file_copy_outlined,
+            'Сохранить в другом формате…', enabled: !busy),
+        if (onExportPdf != null)
+          item(_FileAction.exportPdf, Icons.picture_as_pdf_outlined,
+            'Экспорт в PDF', enabled: !busy),
         if (hasMarks)
           item(_FileAction.bookmarks, Icons.bookmarks_outlined, 'Закладки'),
         if (colors != null) ...[
-          if (label != null || hasMarks) const PopupMenuDivider(),
+          if (label != null || onExportFormat != null || onExportPdf != null || hasMarks) const PopupMenuDivider(),
           CheckedPopupMenuItem<_FileAction>(
             key: const Key('editor-dark-documents'),
             value: _FileAction.darkDocuments,

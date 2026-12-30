@@ -21,6 +21,7 @@ class CaptureScreen extends StatefulWidget {
     required this.storage,
     required this.openFile,
     this.recoveredPhoto,
+    this.recognizePhoto,
     this.saveData = MobileDocumentFiles.saveData,
   });
 
@@ -28,6 +29,7 @@ class CaptureScreen extends StatefulWidget {
   final Future<void> Function(EditorKind kind, Uint8List bytes, String name)
   openFile;
   final Uint8List? recoveredPhoto;
+  final Future<String> Function(Uint8List)? recognizePhoto;
   final SaveDocumentData saveData;
 
   @override
@@ -102,11 +104,12 @@ class _CaptureScreenState extends State<CaptureScreen> {
   Future<void> _recognizePhoto(Uint8List photo) async {
     setState(() => _showCamera = false);
     final ocr = bundledPdfImageOcr(widget.storage);
-    final text = (await ocr.recognizePhoto(photo)).trim();
+    final read = widget.recognizePhoto ?? ocr.recognizePhoto;
+    final text = (await read(photo)).trim();
     if (!mounted) return;
     final passport = looksLikePassport(text);
-    var fields = <CaptureField>[];
-    if (passport) {
+    var fields = passport ? parsePassportMrz(text) : <CaptureField>[];
+    if (passport && fields.isEmpty) {
       try {
         fields = await recognizePassportPhoto(photo, ocr.recognizeMrz);
       } catch (_) {
@@ -117,7 +120,10 @@ class _CaptureScreenState extends State<CaptureScreen> {
     setState(() {
       _photo = photo;
       _fields = fields;
-      _fieldsComplete = false;
+      // The visual field model has templates for Russian passports only.
+      _fieldsComplete = fields.any(
+        (field) => field.label == 'Государство выдачи' && field.value != 'RUS',
+      );
       _showFields = fields.isNotEmpty;
       _text.text = text;
     });
@@ -126,7 +132,7 @@ class _CaptureScreenState extends State<CaptureScreen> {
         'Текст не распознан. Попробуйте фото с лучшим освещением.',
       );
     }
-    if (passport) {
+    if (passport && !_fieldsComplete) {
       setState(() => _status = 'Распознаём поля…');
       await _readDocumentFields(photo);
     }
@@ -135,7 +141,7 @@ class _CaptureScreenState extends State<CaptureScreen> {
   Future<void> _recognizeDocumentFields() async {
     final photo = _photo;
     if (photo == null) return;
-    if (_fieldsComplete) {
+    if (_fields.isNotEmpty && !_showFields) {
       setState(() {
         _showFields = true;
         _error = null;
@@ -151,6 +157,10 @@ class _CaptureScreenState extends State<CaptureScreen> {
       final structured = await readStructuredDocument(photo);
       if (!mounted) return;
       if (structured == null || structured.fields.isEmpty) {
+        if (_fields.isNotEmpty) {
+          setState(() => _fieldsComplete = true);
+          return;
+        }
         throw const FormatException(
           'Поля не найдены. Можно использовать распознанный текст.',
         );
@@ -173,6 +183,11 @@ class _CaptureScreenState extends State<CaptureScreen> {
         _showFields = true;
       });
     } on PlatformException {
+      if (_fields.isNotEmpty) {
+        throw const FormatException(
+          'Не удалось дополнить поля. Распознанные данные сохранены на экране.',
+        );
+      }
       throw const FormatException(
         'Не удалось распознать поля. Можно использовать распознанный текст.',
       );
@@ -406,13 +421,13 @@ class _CaptureScreenState extends State<CaptureScreen> {
                 ? null
                 : () => _openOffice(EditorKind.excel),
             icon: const Icon(Icons.table_chart_outlined),
-            label: const UiText('В Excel'),
+            label: const UiText('В таблицу'),
           ),
           OutlinedButton(
             onPressed: _busy || !_hasResult
                 ? null
                 : () => _openOffice(EditorKind.word),
-            child: const UiText('В Word'),
+            child: const UiText('В документ'),
           ),
         ],
       ),

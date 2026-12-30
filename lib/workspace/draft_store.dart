@@ -487,41 +487,59 @@ class DraftSession extends ChangeNotifier with WidgetsBindingObserver {
   Future<String> savedAs(String path, Uint8List bytes, String name) async {
     final active = live;
     if (active == null) return name;
-    await clear();
-    final selected = await savedDocumentName(path, name);
-    await active.savedAs(path, bytes, selected);
-    workspaceId = active.id;
-    _status(' · Сохранено');
+    // Leave the recovery journal intact until the new destination is durable.
+    final revision = _revision;
+    _timer?.cancel();
+    late String selected;
+    try {
+      await _serialize(() async {
+        selected = await savedDocumentName(path, name);
+        await active.savedAs(path, bytes, selected);
+        workspaceId = active.id;
+        _recovered = null;
+        if (_revision == revision) _cancelPending();
+        if ((_hasCheckpoint || _base != null) && !await _removeCheckpoint()) return;
+        if (_revision == revision) _status(' · Сохранено');
+      });
+    } catch (_) {
+      if (_latest != null) unawaited(flush());
+      rethrow;
+    }
     return selected;
+  }
+
+  void _cancelPending() {
+    _timer?.cancel();
+    _timer = null;
+    _latest = null;
+    _epoch++;
+  }
+
+  Future<bool> _removeCheckpoint() async {
+    try {
+      await store.remove(id);
+      _hasCheckpoint = false;
+      _baseBytes = null;
+      _base = null;
+      return true;
+    } catch (_) {
+      _status(' · Черновик не удалён');
+      _report();
+      return false;
+    }
   }
 
   Future<void> clear() {
     _recovered = null;
-    _timer?.cancel();
-    _timer = null;
-    _latest = null;
-    _epoch++;
+    _cancelPending();
     if (!_hasCheckpoint && _base == null && status.isEmpty) return _queue;
     _status('');
-    return _serialize(() async {
-      try {
-        await store.remove(id);
-        _hasCheckpoint = false;
-        _baseBytes = null;
-        _base = null;
-      } catch (_) {
-        _status(' · Черновик не удалён');
-        _report();
-      }
-    });
+    return _serialize(_removeCheckpoint);
   }
 
   Future<void> discard() async {
     _recovered = null;
-    _timer?.cancel();
-    _timer = null;
-    _latest = null;
-    _epoch++;
+    _cancelPending();
     _discarded = true;
     try {
       await _serialize(() => store.remove(id));

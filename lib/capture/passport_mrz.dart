@@ -39,7 +39,12 @@ List<CaptureField> parsePassportMrz(String text) {
       .toUpperCase()
       .split('\n')
       .map((line) => line.replaceAll(RegExp(r'\s+'), ''));
-  final headers = lines.where(_td3Header.hasMatch).toSet();
+  // The full photo can also contain an all-letter heading such as
+  // "PASSPORT UNITED STATES OF AMERICA". Require an MRZ separator so it
+  // cannot become the name or make a valid header look ambiguous.
+  final headers = lines
+      .where((line) => line.contains('<') && _td3Header.hasMatch(line))
+      .toSet();
   if (headers.length != 1) return const [];
   final header = _td3Header.firstMatch(headers.single)!;
   final name = header[1]!.split(_separator).where((part) => part.isNotEmpty);

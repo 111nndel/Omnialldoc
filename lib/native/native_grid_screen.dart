@@ -15,6 +15,9 @@ import 'grid_protection.dart';
 import '../ui/office_tool_sections.dart';
 import '../ui/editor_tools.dart';
 import 'document_backend.dart';
+import 'editor_file_actions.dart';
+import 'office_pdf_export.dart';
+import 'office_format_export.dart';
 import 'grid_window.dart';
 import 'grid_view_cache.dart';
 import 'grid_review.dart';
@@ -208,7 +211,7 @@ class _NativeGridScreenState extends State<NativeGridScreen>
       if (!mounted || generation != _findRun) return;
       setState(() {
         _finding = false;
-        _findMessage = 'Не удалось выполнить поиск Excel';
+        _findMessage = 'Не удалось выполнить поиск по таблице';
       });
     }
   });
@@ -349,7 +352,7 @@ class _NativeGridScreenState extends State<NativeGridScreen>
           style: FilledButton.styleFrom(minimumSize: const Size(48, 48)),
           onPressed: busy || _findText.text.trim().isEmpty ? null : _find,
           icon: const Icon(Icons.search),
-          label: const UiText('Найти в Excel'),
+          label: const UiText('Найти в таблице'),
         ),
         if (_findMessage != null) UiText(_findMessage!),
         if (_findLimited) const UiText('Показано до 512 найденных ячеек'),
@@ -454,12 +457,8 @@ class _NativeGridScreenState extends State<NativeGridScreen>
     return selectedCell['input']?.toString() ?? '';
   }
 
-  void tip(String msg) {
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: UiText(msg), duration: const Duration(seconds: 3)),
-      );
-    }
+  void tip(String value) {
+    if (mounted) editorNotice(context, value);
   }
 
   Future<void> run(Future<void> Function() task) async {
@@ -469,6 +468,10 @@ class _NativeGridScreenState extends State<NativeGridScreen>
       await task();
     } catch (e) {
       tip(switch (e) {
+        FormatException(message: 'Invalid goal seek cells' || 'Invalid changing cell') =>
+          'Выберите формулу и укажите отдельную числовую ячейку.',
+        FormatException(message: 'Goal seek did not converge') =>
+          'Решение не найдено. Значение сохранено без изменений.',
         FormatException(message: 'Could not unlock sheet') =>
           'Не удалось снять защиту. Проверьте пароль.',
         FormatException(message: 'Could not protect sheet') => 'Не удалось защитить лист',
@@ -632,29 +635,61 @@ class _NativeGridScreenState extends State<NativeGridScreen>
       edited: true,
     );
   });
+  Future<void> exportCopy({bool asPdf = true}) => run(() async {
+    if (restoringDraft || book == null) return;
+    await flushInput();
+    if (!mounted) return;
+    if (!asPdf) {
+      await exportOfficeFormat(
+        context,
+        backend: bridge as FormatExportDocuments,
+        kind: EditorKind.excel,
+        bytes: book!,
+        name: filename,
+        originalName: widget.launch?.name,
+        files: widget.files,
+        sheet: sheetIndex,
+        notify: tip,
+      );
+      return;
+    }
+    await exportOfficePdf(
+      context,
+      backend: bridge as PdfExportDocuments,
+      kind: NativeDocumentKind.grid,
+      bytes: book!,
+      name: filename,
+      files: widget.files,
+      sheet: sheetIndex,
+      notify: tip,
+    );
+  });
+
   Future<void> save() => run(() async {
     if (restoringDraft) {
-      throw const FormatException(
-        'Черновик восстановлен не полностью. Он сохранён на главном экране.',
-      );
+      tip('Черновик восстановлен не полностью. Он сохранён на главном экране.');
+      return;
     }
     if (book == null) return;
     await flushInput();
-    final name = filename;
-    final path = await widget.files.save(
-      kind: EditorKind.excel,
-      bytes: book!,
-      name: name,
-    );
-    if (path == null) return;
-    final savedName = await widget.draft?.savedAs(path, book!, filename);
     if (!mounted) return;
-    setState(() {
-      if (savedName != null) filename = savedName;
-      modified = false;
-    });
-    await rememberCurrent();
-    tip('Сохранена новая копия XLSX');
+    final snapshot = book!;
+    await saveEditorAs(
+      files: widget.files,
+      kind: EditorKind.excel,
+      bytes: snapshot,
+      name: filename,
+      draft: widget.draft,
+      remember: widget.onRemember,
+      notify: tip,
+      onSaved: (name) {
+        if (!mounted || !identical(book, snapshot)) return;
+        setState(() {
+          filename = name;
+          modified = false;
+        });
+      },
+    );
   });
   List<Map<String, dynamic>> parsedSheets(Map<String, dynamic> parsed) {
     final list = parsed['sheets'];
@@ -895,6 +930,52 @@ class _NativeGridScreenState extends State<NativeGridScreen>
     });
     inputFocus.unfocus();
   });
+  Future<void> goalSeek() => run(() async {
+    if (book == null || undoableEditBlocked != null) return;
+    final form = GlobalKey<FormState>();
+    String change = '';
+    double? target;
+    final accepted = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const UiText('Подбор параметра'),
+        scrollable: true,
+        content: Form(
+          key: form,
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Row(children: [const UiText('Ячейка с формулой'), const SizedBox(width: 8), Text(selected)]),
+            TextFormField(
+              decoration: const InputDecoration(label: UiText('Целевое значение')),
+              keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true),
+              validator: (v) {
+                target = double.tryParse((v ?? '').trim().replaceAll(',', '.'));
+                return target?.isFinite == true ? null : tr(ctx, 'Введите число');
+              },
+            ),
+            TextFormField(
+              decoration: const InputDecoration(label: UiText('Изменяемая ячейка'), hintText: 'B2'),
+              validator: (v) {
+                change = (v ?? '').trim().toUpperCase();
+                return change != selected && RegExp(r'^[A-Z]{1,3}[1-9][0-9]{0,6}$').hasMatch(change)
+                    ? null : tr(ctx, 'Укажите другую ячейку');
+              },
+            ),
+          ]),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const UiText('Отмена')),
+          FilledButton(onPressed: () {
+            if (form.currentState!.validate()) Navigator.pop(ctx, true);
+          }, child: const UiText('Подобрать')),
+        ],
+      ),
+    );
+    if (!mounted || accepted != true) return;
+    if (await applyUndoableEdit({'action': 'goal_seek', 'target': target, 'changing': change}, focus: change)) {
+      tip('Решение найдено. Изменение можно отменить.');
+    }
+  });
+
   Future<void> recalculate() => run(() async {
     if (book == null) return;
     await flushInput();
@@ -1144,7 +1225,7 @@ class _NativeGridScreenState extends State<NativeGridScreen>
                     t.column <= range.endColumn &&
                     t.endColumn >= range.column,
               )
-          ? 'Выберите диапазон без объединённых ячеек и таблиц Excel'
+          ? 'Выберите диапазон без объединённых ячеек и форматированных таблиц'
           : null);
 
   Future<void> applyRangeEdit(String command, {
@@ -1752,7 +1833,7 @@ class _NativeGridScreenState extends State<NativeGridScreen>
                 t.column <= range.endColumn &&
                 t.endColumn >= range.column,
           )
-          ? 'Объединение и разъединение недоступны внутри таблицы Excel'
+          ? 'Объединение и разъединение недоступны внутри форматированной таблицы'
           : null);
 
   Future<void> mergeCells(String mode) => run(() async {
@@ -2114,18 +2195,6 @@ class _NativeGridScreenState extends State<NativeGridScreen>
             cell('${gridColumnName(col)}${row + 1}'),
         onWindowChanged: visibleWindow,
       ),
-      if (ModalRoute.of(context)?.isCurrent ?? true)
-        Positioned(
-          top: 0,
-          left: 0,
-          right: 0,
-          child: ValueListenableBuilder(
-            valueListenable: _loadingView,
-            builder: (_, loading, _) => loading || busy
-                ? const LinearProgressIndicator()
-                : const SizedBox.shrink(),
-          ),
-        ),
       if (viewFailed)
         Positioned(
           top: 28,
@@ -2209,17 +2278,8 @@ class _NativeGridScreenState extends State<NativeGridScreen>
     );
   }
 
-  Future<void> rememberCurrent() async {
-    final bytes = book;
-    if (bytes == null || widget.onRemember == null) return;
-    try {
-      await widget.onRemember!(bytes, filename);
-    } catch (_) {
-      tip(
-        'Рабочая копия не добавлена в историю. Выберите «Сохранить как…» в меню файла.',
-      );
-    }
-  }
+  Future<void> rememberCurrent() =>
+      rememberEditorFile(widget.onRemember, book, filename, tip);
 
   Widget editorPanel() {
     EditorTool action(
@@ -2384,7 +2444,7 @@ class _NativeGridScreenState extends State<NativeGridScreen>
               Icons.search,
               builder: (_) => bridge is GridSearchDocuments
                   ? _findPanel()
-                  : const UiText('Поиск по Excel недоступен'),
+                  : const UiText('Поиск по таблице недоступен'),
             ),
             EditorTool(
               'Стиль',
@@ -2820,6 +2880,10 @@ class _NativeGridScreenState extends State<NativeGridScreen>
             Icons.functions,
             onPressed: busy || book == null ? null : insertAggregate,
           ),
+          'Подбор параметра': EditorTool(
+            'Подбор параметра', Icons.adjust,
+            onPressed: busy || book == null || undoableEditBlocked != null ? null : goalSeek,
+          ),
           'Пересчитать': EditorTool(
             'Пересчитать',
             Icons.refresh,
@@ -3002,6 +3066,10 @@ class _NativeGridScreenState extends State<NativeGridScreen>
                 ),
                 actions: [
                   EditorFileMenu(
+                    onExportFormat: book != null && !restoringDraft && bridge is FormatExportDocuments
+                        ? () => exportCopy(asPdf: false) : null,
+                    onExportPdf: book != null && !restoringDraft && bridge is PdfExportDocuments
+                        ? exportCopy : null,
                     bookmarks: book != null && sheets.isNotEmpty && !busy
                         ? (current: _bookmarkPlace, jump: _jumpToBookmark)
                         : null,
@@ -3011,8 +3079,9 @@ class _NativeGridScreenState extends State<NativeGridScreen>
                   ),
                 ],
               ),
-        body: SafeArea(
-          bottom: false,
+        body: EditorSurface(
+          busy: busy,
+          loading: _loadingView,
           child: !online
               ? const Center(
                   child: UiText(

@@ -327,7 +327,7 @@ void main() {
       await open(tester, table);
       await select(tester, 'A1:B2');
       expect(
-        find.text('Объединение и разъединение недоступны внутри таблицы Excel'),
+        find.text('Объединение и разъединение недоступны внутри форматированной таблицы'),
         findsOneWidget,
       );
       expect(

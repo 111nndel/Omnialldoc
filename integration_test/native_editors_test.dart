@@ -445,6 +445,16 @@ void main() {
       final backend = NativeDocumentBackend.tryOpen(engine)!;
       try {
         expect(jsonEncode(await backend.inspect(copy.bytes)), contains('Probe'));
+        final output = await (backend as PdfExportDocuments).exportPdf(copy.bytes, {'sheet': 0});
+        final printReader = NativePdfPageRenderer();
+        final printed = await printReader.openInspected(output);
+        try {
+          expect(printed.summary!['pages'], isNotEmpty);
+          final preview = await printReader.render(printed.session, 0, width: 256);
+          expect(preview.take(4), [137, 80, 78, 71]);
+        } finally {
+          await printReader.close(printed.session);
+        }
       } finally {
         await closeDocumentBackend(backend);
       }
@@ -468,6 +478,25 @@ void main() {
       expect(scanned.hits, isEmpty);
       expect(scanned.incomplete, isTrue);
       expect(scanned.next, inInclusiveRange(1, 2));
+      final extracted = await reader.djvuCopy(opened.session, {
+        'action': 'extract', 'page': 1,
+      }, source: book);
+      final copy = await reader.openInspected(extracted);
+      try {
+        expect(copy.summary!['pages'], hasLength(1));
+        expect(await reader.render(copy.session, 0, width: 128), orderedEquals(second));
+      } finally {
+        await reader.close(copy.session);
+      }
+      final pdf = await reader.djvuCopy(opened.session, {'page': 0, 'through': 1});
+      final printReader = NativePdfPageRenderer();
+      final printed = await printReader.openInspected(pdf);
+      try {
+        expect(printed.summary!['pages'], hasLength(2));
+      } finally {
+        await printReader.close(printed.session);
+      }
+      expect(await reader.render(opened.session, 0, width: 128), orderedEquals(first));
     } finally {
       await reader.close(opened.session);
     }

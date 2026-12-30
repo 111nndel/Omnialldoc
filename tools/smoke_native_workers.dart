@@ -18,6 +18,30 @@ void check(bool condition, String message) {
 Future<void> main() async {
   final info = await readNativeBuildInfo();
   check(info?['abi'] == 1, 'Native build info/ABI unavailable');
+  {
+    // Same two-page synthetic scan as the Android import test.
+    final source = base64Decode(
+        'QVQmVEZPUk0AAACSREpWTURJUk0AAAAmgQACAAAAPgAAAG7//8iJKoJGiR7qzgE8LbuAzkny'
+        '41yENwyy/OlGT1JNAAAAKERKVlVJTkZPAAAACgAgABgYACwBFgBTamJ6AAAACoPptUXlOfmZ'
+        'CLxGT1JNAAAAKERKVlVJTkZPAAAACgAgABgYACwBFgBTamJ6AAAACoPptUXlOfmZB+0=',
+    );
+    final reader = NativePdfPageRenderer(djvu: true);
+    final original = await reader.open(source);
+    try {
+      final result = await reader.djvuCopy(original, {
+        'action':'ocr','page':0,
+        'words':[{'text':'Поиск','rect':[0.1,0.2,0.5,0.4]}],
+      },source:source);
+      final copy = await reader.open(result);
+      try {
+        check((await reader.readText(copy, 0)).text == 'Поиск', 'DjVu text lost');
+        final pdf = await reader.djvuCopy(copy, {'page':0});
+        check(String.fromCharCodes(pdf.take(5)) == '%PDF-', 'DjVu print failed');
+        check((await reader.readText(original, 0)).text.isEmpty, 'DjVu source changed');
+      } finally { await reader.close(copy); }
+    } finally { await reader.close(original); }
+    stdout.writeln('PASS DjVu worker: OCR copy, reopen, PDF export');
+  }
   final directory = await Directory.systemTemp.createTemp('aoc-native-worker-');
   try {
     for (final kind in NativeDocumentKind.values) {
@@ -72,6 +96,16 @@ Future<void> main() async {
         };
         final edited = await backend.editAndInspect(created, request);
         final file = File('${directory.path}/${kind.name}.bin');
+        if (kind != NativeDocumentKind.pdf) {
+          final format = kind == NativeDocumentKind.grid ? 'csv' : 'txt';
+          final output = await (backend as FormatExportDocuments).exportFormat(
+            edited.bytes, {'format': format, 'sheet': 0},
+          );
+          check(utf8.decode(output).trim().isNotEmpty, 'Empty ${kind.name} export');
+          final pdf = await (backend as PdfExportDocuments).exportPdf(edited.bytes, {'sheet': 0});
+          check(pdf.length > 100 && String.fromCharCodes(pdf.take(5)) == '%PDF-',
+              'Invalid print output for ${kind.name}');
+        }
         await file.writeAsBytes(edited.bytes, flush: true);
         final preview = await backend.inspect(await file.readAsBytes());
         switch (kind) {

@@ -1,7 +1,6 @@
 # Platform boundaries
 
-Omnialldoc packages the same Flutter editors and Rust document engines for
-Android, Windows x64 and Linux x64. Camera access, file dialogs and storage
+Android is the active target. Archived Windows x64 and Linux x64 builds share the Flutter editors and Rust engines. Camera access, file dialogs and storage
 locations are supplied by each platform.
 
 ## Contracts

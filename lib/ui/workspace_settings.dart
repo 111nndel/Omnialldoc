@@ -206,7 +206,7 @@ class _WorkspaceSettingsState extends State<WorkspaceSettings> {
                     ),
                     title: const UiText('Тёмные документы'),
                     subtitle: const UiText(
-                      'Меняет цвета при просмотре Word, Excel, PowerPoint, PDF и DjVu.',
+                      'Меняет цвета при просмотре файлов.',
                     ),
                     value: colors.value,
                     onChanged: (value) =>

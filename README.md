@@ -1,56 +1,57 @@
 # Omnialldoc
 
-Edit Office documents and PDFs and read DjVu books offline on Android, Windows and Linux.
-The interface supports English and Russian.
+Open-source Android office suite for documents, spreadsheets, presentations, PDF and DjVu. Five Rust engines, a Flutter interface written in Dart, and English and Russian menus.
 
-**[Download Omnialldoc](https://github.com/111nndel/Omnialldoc/releases)** · [Portable desktop setup](docs/desktop-portable.txt) · [Build and contribute](CONTRIBUTING.md)
+**Offline OCR** reads text from a photo or the camera and fills in supported document fields. Review the values, then create an editable document or spreadsheet. You can also copy the text, save it as TXT or dictate directly into a document.
 
-| Editor | What you can do |
+**[Download the Android APK](https://github.com/111nndel/Omnialldoc/releases)** · [Scanner and dictation](docs/capture.md) · [Build and contribute](CONTRIBUTING.md)
+
+<details>
+<summary>See passport recognition in English</summary>
+
+<img src="docs/images/passport-ocr.png" width="300" alt="Five editable passport fields with options to create a spreadsheet or document">
+
+The scanner read the [U.S. Department of State sample passport](https://travel.state.gov/en/passports/apply/help/security-design.html). The name and number are flagged for review.
+
+</details>
+
+## Editors
+
+| File | Tools |
 | --- | --- |
-| DOCX | Edit hyperlinks, split and join paragraphs, format text, navigate headings, edit simple tables and dictate in Russian. |
-| XLSX | Split and join columns, adjust values in bulk, fill gaps, replace text, edit formulas, calculate totals, sort and filter. |
-| PPTX | Present slides with transitions, hide slides, replace text in slides and notes, arrange objects and reorder slide groups. |
-| PDF | Search, annotate, export a page to PNG, rotate, delete or extract selected pages and add searchable text to scans. |
-| DjVu | Read single-page and bundled DJVU/DJV files, zoom into scans, search embedded text and export PNG or text with offline OCR fallback. |
+| Documents · DOCX | Format text, edit tables, track changes, add citations and dictate. |
+| Spreadsheets · XLSX | Edit formulas, sort, filter, fill ranges, use Goal Seek and inspect charts. |
+| Presentations · PPTX | Edit slides and notes, arrange objects and present with transitions. |
+| PDF | Search, annotate, fill forms, number pages and run OCR on scans. |
+| DjVu | Search, read aloud, combine files, extract pages, edit metadata and add a text layer. |
 
-On **Home**, tap **Open file** and choose a format to browse your device. The four cards marked **+** create documents. The **DjVu** card opens the book picker directly.
+Use **File menu → Export to PDF** to preview a document, spreadsheet, presentation or DjVu file before saving. [All editor tools](docs/editor-tools.md)
 
-In DOCX, XLSX and PPTX, enable **Whole words only** under **Find and replace** to skip matches inside longer words or identifiers. Search is case-sensitive. In Word, use the microphone on the bottom toolbar to dictate.
+## Saving files
 
-In PDF and DjVu, choose **Export → Extract text** for the current page, a page list or the whole file. For example, `1, 5-3` reads pages 1, 5, 4 and 3. Pages without a text layer use offline OCR when available. Search highlights words or lines when the book provides text coordinates. For a scan without text, choose **Export → Scan and OCR**. In DjVu and PDF, the full-screen control hides the toolbars. Tap the page or press Back to restore them.
+Writable DOCX, XLSX, PPTX and PDF files autosave to the original. **Save as** switches autosave to the new file. Imported files use a local working copy. DjVu edits and exports always create separate copies.
 
-See [editor command coverage](docs/editor-tools.md) for Word revisions, worksheet protection, frozen panes, presentation layouts, PDF forms and offline read-aloud.
+**File menu → Save in another format** creates a copy and leaves the current file open. The app preselects the imported format when a matching writer is available.
 
-In PDF, the protection tools save separate copies. Choose password encryption, select rectangles to remove content or sign with a P12 or PFX file. Review redacted copies before sharing. Encrypted and digitally signed files open read-only.
-
-## Autosave and open files
-
-Edits to writable DOCX, XLSX, PPTX and PDF files are written back to the file you opened. Short typing bursts are combined for 180 ms. Leaving the editor waits for pending changes. Save As keeps the suggested filename and directs subsequent edits to the chosen destination. A new document is kept in the app until you select a destination.
-
-If the provider only allows reading, the source changed elsewhere, or the document needs conversion, the app keeps a local working copy. On Android the system picker grants access to the selected document. A provider may revoke it later. Check the save status in the title bar. Keep an independent backup of important files, especially digitally signed PDFs.
-
-Tap the file count at the top to switch tabs, star a file or close a tab without deleting its copy. A filename search appears above the list when more than five files are open. Inactive documents keep their place on disk and release the editor and its native renderer. Reopen a tab after restarting to resume reading, editing a sheet or reviewing slides.
-
-For more than one place in a file, choose **Bookmarks** from the file menu. Add a name or keep the suggested location. Tap a bookmark to return or use its pencil to rename or delete it. Bookmarks are local to the working copy. They point to positions, so moving or removing content can change what you see there.
-
-## Opening other formats
-
-Choose a document type under **Home → Open file**. The app creates an editable working copy in the format shown below. The source stays untouched. Layout, macros, embedded objects and formulas may change or be lost.
-
-| Working copy | Import formats |
+| Editor | Other export formats |
 | --- | --- |
-| DOCX | DOC, DOT, DOCM, DOTX, DOTM, ODT, OTT, FODT, RTF, TXT, TEXT, MD, MARKDOWN, HTML, HTM, XHTML, MHT, MHTML, TEX, LTX, LATEX, Word XML, WordCraft JSON |
-| XLSX | XLS, XLT, XLSB, XLSM, XLTX, XLTM, ODS, CSV, TSV, TAB, TXT, SLK, HTML and HTM tables, GridCraft JSON and SCJSON |
-| PPTX | PPT, PPS, POT, PPTM, PPSM, PPSX, POTM, POTX, DECKCRAFT, TXT, RTF, MD and MARKDOWN outlines |
+| Documents | ODT, OTT, FODT, RTF, TXT, Markdown, HTML, TeX |
+| Spreadsheets | CSV or TSV with the current sheet’s values, without formulas or styling |
+| Presentations | DeckCraft with all slides, or a TXT or RTF outline of visible slides |
 
-On Android, a shared text file opens in Word by default. Choose Spreadsheet or Presentation in the app to interpret the same text as a table or slide outline. Password-protected imports and indirect multi-file DjVu books are unsupported.
+<details>
+<summary>Import formats and limits</summary>
 
-**Android upgrade.** On 0.83.0 or earlier, install the next signed APK from Releases over the existing app once. The repository address has changed.
+- **Documents** open DOC, DOT, DOCM, DOTX, DOTM, ODT, OTT, FODT, RTF, TXT, TEXT, MD, MARKDOWN, HTML, HTM, XHTML, MHT, MHTML, TEX, LTX, LATEX, WordprocessingML and WordCraft JSON.
+- **Spreadsheets** open XLS, XLT, XLSB, XLSM, XLTX, XLTM, ODS, CSV, TSV, TAB, TXT, SLK, HTML and HTM tables, GridCraft JSON and SCJSON.
+- **Presentations** open PPT, PPS, POT, PPTM, PPSM, PPSX, POTM, POTX, DeckCraft, TXT, RTF and Markdown outlines.
 
-**Preview software.** Save a copy and check complex layouts before sharing.
-Documents and recognition stay on your device. Android uses the internet for optional updates.
+Conversion can lose macros, embedded objects, formulas and formatting. Check complex files before sharing. Text imports and exports are limited to 4 MiB. Document packages are limited to 64 MiB. DjVu requires a self-contained file.
 
-[Offline models](docs/capture.md) · [Platform support](docs/platform-boundaries.md) · [Build verification](docs/CI_AND_SIGNING.md)
+</details>
 
-Independent project. Product names identify file formats and compatible software.
-[MIT license](LICENSE) · [Third-party licenses and notices](THIRD_PARTY_NOTICES.md)
+On version 0.83.0 or earlier, install the signed APK from Releases over the existing app once to restore updates.
+
+Android is the active platform. [Windows and Linux builds are archived](docs/desktop-portable.txt). Additional e-book formats are planned.
+
+[MIT license](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md) · [Build checks](docs/CI_AND_SIGNING.md)

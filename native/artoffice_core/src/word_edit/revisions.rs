@@ -1,6 +1,6 @@
 //! Text revisions in simple body paragraphs. Do not resolve moves, paragraph
 //! marks, object anchors or formatting changes as if they were typed text.
-use super::{Arc, Block, Document, J, Paragraph, editable, json};
+use super::{Arc, Block, Document, J, Paragraph, editable};
 use wordcraft_doc::{Revision, RevisionKind};
 
 pub(super) fn simple(p: &Paragraph) -> bool {
@@ -212,6 +212,7 @@ pub(super) fn apply(doc: &mut Document, j: &J, action: &str) -> Result<(), Strin
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
     use super::super::tests::edit;
     use super::*;
     fn original() -> Vec<u8> {

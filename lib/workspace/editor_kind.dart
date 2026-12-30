@@ -48,6 +48,11 @@ extension EditorInfo on EditorKind {
   List<String> get openMimeTypes =>
       {mimeType, for (final ext in extensions) ...?_types[ext]}.toList();
 
+  String mimeForSave(String name) {
+    final ext = name.split('.').last.toLowerCase();
+    return extensions.contains(ext) ? _types[ext]?.first ?? mimeType : mimeType;
+  }
+
   String? extensionForMime(String? type) {
     if (type == mimeType) return extension;
     if (type == null) return null;
