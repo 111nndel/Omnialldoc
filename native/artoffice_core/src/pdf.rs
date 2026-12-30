@@ -3,6 +3,7 @@
 mod forms;
 mod marks;
 mod pictures;
+mod security;
 use std::{fmt::Write as _, sync::Arc};
 use pdfcraft_annot::{
     Meta, NewAnnotation, NoteIcon, Shape, Style, add_annotation, delete_annotation, set_contents,
@@ -390,6 +391,8 @@ pub(super) fn summary(doc: &Document, all: &[Page]) -> J {
     })).collect();
     json!({
         "type": "pdf", "engine": "pdfcraft-cos-model", "pageCount": meta.len(),
+        "signed": pdfcraft_sign::has_signatures(doc),
+        "encrypted": doc.security().is_some(),
         "canModify": doc.permissions().is_none_or(|permission| permission.modify()),
         "canAnnotate": can_annotate(doc),
         "canCopy": doc.permissions().is_none_or(|permissions| permissions.copy()),
@@ -487,6 +490,9 @@ pub extern "C" fn ac_pdf_edit(data:*const u8,n:usize,req:*const u8,req_len:usize
         let mut all=pages(&doc);
         if all.len()>10000{return Err("PDF too many pages".into());}
         if index>=all.len(){return Err("PDF page out of range".into());}
+        if matches!(action, "encrypt_pdf" | "sign_pdf" | "redact_pdf") {
+            return security::export(&mut doc, &all[index], index, &j, action);
+        }
         if matches!(action, "draw" | "add_note" | "edit_note" | "delete_note") && !can_annotate(&doc) {
             return Err("This PDF restricts annotation editing".into());
         }
@@ -672,7 +678,7 @@ mod tests{
         super::super::ac_result_free(r);
         if code==0{Ok(data)}else{Err(String::from_utf8_lossy(&data).into_owned())}
     }
-    fn apply(input: &[u8], request: J) -> Result<Vec<u8>, String> {
+    pub(super) fn apply(input: &[u8], request: J) -> Result<Vec<u8>, String> {
         let request = request.to_string();
         result(ac_pdf_edit(input.as_ptr(), input.len(), request.as_ptr(), request.len()))
     }

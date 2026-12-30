@@ -85,7 +85,7 @@ def main():
         'wordcraft': ('doc','docx','docbin','formats'),
         'gridcraft': ('core','model','xlsx','calc','numfmt','engine'),
         'deckcraft': ('model','pptx','ppt','format'),
-        'pdfcraft': ('cos','model','annot','edit','forms','fonts','organize','render'),
+        'pdfcraft': ('cos','model','annot','edit','forms','crypt','redact','sign','fonts','organize','render'),
         'djvu-rs': ('',),
     }
     roots = {}

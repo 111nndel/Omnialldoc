@@ -17,6 +17,9 @@ if(-not $ndk){
 $linker = Join-Path $ndk 'toolchains\llvm\prebuilt\windows-x86_64\bin\aarch64-linux-android24-clang.cmd'
 if(-not (Test-Path $linker)){throw "NDK ARM64 linker missing: $linker"}
 $env:CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$linker
+$env:CC_aarch64_linux_android=$linker
+$env:AR_aarch64_linux_android=Join-Path (Split-Path $linker) "llvm-ar.exe"
+$env:ANDROID_NDK_HOME=$ndk
 $args = @('build','--locked','--manifest-path',(Join-Path $root 'native\artoffice_core\Cargo.toml'),'--target','aarch64-linux-android')
 if($Release){$args+='--release'}
 & cargo @args

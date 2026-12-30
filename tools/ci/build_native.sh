@@ -22,6 +22,10 @@ variable="${target^^}"
 variable="${variable//-/_}"
 export "CARGO_TARGET_${variable}_LINKER=$sdk/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin/$clang"
 export "CARGO_TARGET_${variable}_RUSTFLAGS=-C link-arg=-Wl,-z,max-page-size=16384"
+export ANDROID_NDK_HOME="$sdk/ndk/28.2.13676358"
+bin="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+export "CC_${target//-/_}=$bin/$clang"
+export "AR_${target//-/_}=$bin/llvm-ar"
 cargo build --locked --release --target "$target" --manifest-path native/artoffice_core/Cargo.toml
 git diff --exit-code -- native/artoffice_core/Cargo.toml native/artoffice_core/Cargo.lock
 mkdir -p build/native-candidate

@@ -38,7 +38,13 @@ pub extern "C" fn ac_pdf_render(data: *const u8, len: usize, request: *const u8,
                 if sessions.documents.len() >= 2 { return Err("Close an existing PDF raster session first".into()); }
                 if !bytes.starts_with(b"%PDF-") { return Err("Expected PDF header %PDF-".into()); }
                 let shared = Arc::new(bytes.to_vec());
-                let doc = pdfcraft_cos::Document::open(shared.clone()).map_err(|e| e.to_string())?;
+                let password = request["password"].as_str();
+                let doc = pdfcraft_cos::Document::open_with_password(shared.clone(), password)
+                    .map_err(|e| match e {
+                        pdfcraft_cos::CosError::NeedsPassword => "PDF password required".to_owned(),
+                        pdfcraft_cos::CosError::WrongPassword => "Wrong PDF password".to_owned(),
+                        _ => e.to_string(),
+                    })?;
                 let pages = pdfcraft_model::pages(&doc);
                 if pages.is_empty() || pages.len() > 10000 { return Err("Invalid PDF raster page count".into()); }
                 let sizes: Vec<_> = pages.iter().map(|p| p.display_size(&doc)).collect();
@@ -50,7 +56,7 @@ pub extern "C" fn ac_pdf_render(data: *const u8, len: usize, request: *const u8,
                 let copy_allowed = doc.permissions().is_none_or(|permission| permission.copy());
                 drop(pages);
                 drop(doc);
-                let renderer = PageRenderer::new(shared, RenderConfig { reject_oversize: true, ..RenderConfig::default() });
+                let renderer = PageRenderer::new(shared, RenderConfig { password: password.map(Arc::from), reject_oversize: true, ..RenderConfig::default() });
                 if renderer.page_count() != sizes.len() { return Err("PDF raster page-tree mismatch".into()); }
                 let count = sizes.len();
                 let id = sessions.next.checked_add(1).filter(|id| *id <= i64::MAX as u64).ok_or("PDF session IDs exhausted")?;
@@ -198,6 +204,17 @@ mod tests {
         for session in [id,second["session"].as_u64().unwrap(),id] { call(&[],json!({"op":"close","session":session})).unwrap(); }
         assert!(call(&[],json!({"op":"page","session":id,"page":0,"width":600})).is_err());
         assert!(call(&[],json!({"op":"text","session":id,"page":0})).is_err());
+        let req = json!({"action":"encrypt_pdf","password":"Secure 42","page":0}).to_string();
+        let bytes = take(crate::pdf::ac_pdf_edit(pdf.as_ptr(),pdf.len(),req.as_ptr(),req.len())).unwrap();
+        assert_eq!(call(&bytes,json!({"op":"open"})).unwrap_err(),"PDF password required");
+        assert_eq!(call(&bytes,json!({"op":"open","password":"bad"})).unwrap_err(),"Wrong PDF password");
+        let info: Value = serde_json::from_slice(
+            &call(&bytes,json!({"op":"open","password":"Secure 42","inspect":true})).unwrap()
+        ).unwrap();
+        assert_eq!(info["summary"]["encrypted"],true);
+        let id = info["session"].as_u64().unwrap();
+        assert!(call(&[],json!({"op":"page","session":id,"page":0,"width":200})).unwrap().starts_with(b"\x89PNG"));
+        call(&[],json!({"op":"close","session":id})).unwrap();
         let with_layer = json!({
             "action": "add_ocr_layer", "page": 0, "words": [
                 {"text": "Кириллица", "rect": [0.15,0.1,0.28,0.14]},
