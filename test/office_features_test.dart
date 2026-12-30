@@ -60,7 +60,7 @@ Future<void> historyAction(WidgetTester tester, bool undo) async {
 
 void main() {
   for (final (kind, pending) in {
-    'word': {'Цитаты и источники', 'Исправления', 'Сравнение и слияние'},
+    'word': {'Исправления', 'Сравнение и слияние'},
     'grid': {
       'Диаграмма',
       'Сводная таблица',
@@ -180,6 +180,17 @@ void main() {
     await tester.tap(find.byType(FilledButton).last);
     await tester.pumpAndSettle();
     expect(backend.requests.last['action'], 'footnote');
+    await historyAction(tester, true);
+    await tool(tester, 'Ссылки', 'Цитаты и источники');
+    await tester.enterText(find.byKey(const Key('word-source-title')), 'Книга');
+    await tester.pumpAndSettle();
+    await press(tester, 'Добавить источник и цитату');
+    expect(backend.requests.last['action'], 'cite');
+    expect(backend.requests.last['block'], 0);
+    await tool(tester, 'Ссылки', 'Цитаты и источники');
+    await press(tester, 'Книга');
+    expect(backend.requests.last['tag'], 'Ref1');
+    await historyAction(tester, true);
     await historyAction(tester, true);
     await tool(tester, 'Ссылки', 'Оглавление');
     await press(tester, 'Вставить оглавление в начало');

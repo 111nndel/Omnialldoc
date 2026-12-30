@@ -40,6 +40,8 @@ class FeaturesBackend implements DocumentBackend {
     switch (request['action']) {
       case 'add_comment':
         data['review']={'comments':[{'id':1,'block':request['block'],'text':request['text']}]};
+      case 'cite':
+        data['review']={'sources':[{'title':request['title'],'tag':'Ref1','usable':true}]};
       case 'footnote':
         data['review']={'footnotes':[{'block':request['block'],'text':request['text']}]};
       case 'resolve_comment':

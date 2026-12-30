@@ -59,7 +59,17 @@ pub(crate) fn summary(doc: &Document) -> J {
             "resolved":c.resolved, "text":excerpt(c.part)})
         })
         .collect();
-    json!({"comments":comments,"footnotes":notes,"more":more,"hasToc":has_toc})
+    let sources: Vec<_> = doc
+        .sources
+        .iter()
+        .take(MAX_LIST)
+        .map(|s| {
+            let short = |v: &str| v.chars().take(256).collect::<String>();
+            json!({"tag":short(&s.tag),"title":short(&s.title),
+            "author":short(author(s)),"year":short(&s.year),"usable":valid_tag(&s.tag)})
+        })
+        .collect();
+    json!({"sources":sources,"moreSources":doc.sources.len()>MAX_LIST,"comments":comments,"footnotes":notes,"more":more,"hasToc":has_toc})
 }
 
 fn contains_toc(p: &Paragraph) -> bool {
@@ -119,6 +129,92 @@ fn insert_toc(doc: &mut Document, title: &str) -> Result<(), String> {
     Ok(())
 }
 
+fn author(s: &wordcraft_doc::Source) -> &str {
+    if !s.corporate.is_empty() {
+        &s.corporate
+    } else if !s.author.is_empty() {
+        &s.author
+    } else {
+        &s.title
+    }
+}
+
+fn valid_tag(tag: &str) -> bool {
+    !tag.is_empty()
+        && tag.len() <= 256
+        && tag
+            .chars()
+            .all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '.'))
+}
+
+fn cite(doc: &mut Document, req: &J, index: usize, end: usize) -> Result<(), String> {
+    let source = if let Some(tag) = req.get("tag") {
+        let tag = tag
+            .as_str()
+            .filter(|t| valid_tag(t))
+            .ok_or("Invalid source tag")?;
+        doc.sources
+            .iter()
+            .find(|s| s.tag == tag)
+            .ok_or("Unknown source")?
+    } else {
+        let field = |key: &str, limit: usize| -> Result<String, String> {
+            let v = req[key].as_str().unwrap_or("").trim();
+            if v.encode_utf16().count() > limit
+                || v.contains(wordcraft_doc::para::OBJ)
+                || v.chars().any(char::is_control)
+            {
+                return Err("Invalid source".into());
+            }
+            Ok(v.to_owned())
+        };
+        let title = field("title", 256)?;
+        let year = field("year", 4)?;
+        if title.is_empty()
+            || (!year.is_empty() && (year.len() != 4 || !year.bytes().all(|b| b.is_ascii_digit())))
+        {
+            return Err("Enter a title and an optional four-digit year".into());
+        }
+        let taken = doc
+            .sources
+            .iter()
+            .map(|s| s.tag.to_ascii_lowercase())
+            .collect::<std::collections::HashSet<_>>();
+        let tag = (1..=taken.len() + 1)
+            .map(|i| format!("Ref{i}"))
+            .find(|t| !taken.contains(&t.to_ascii_lowercase()))
+            .ok_or("No available tag")?;
+        doc.sources.push(wordcraft_doc::Source {
+            tag,
+            title,
+            author: field("author", 256)?,
+            year,
+            kind: "book".into(),
+            ..Default::default()
+        });
+        doc.sources.last().unwrap()
+    };
+    let mut label = author(source).chars().take(256).collect::<String>();
+    if !source.year.is_empty() {
+        label.push_str(", ");
+        label.extend(source.year.chars().take(16));
+    }
+    doc.insert_object(
+        &Pos::body(index, end),
+        InlineObject::Field {
+            instr: format!("CITATION {}", source.tag),
+            result: format!("({label})"),
+            locked: false,
+            dirty: false,
+            code: false,
+            form: String::new(),
+        },
+        &CharProps::default(),
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
 pub(super) fn edit(doc: &mut Document, req: &J, action: &str) -> Result<(), String> {
     let mut parent = None;
     if matches!(action, "resolve_comment" | "reply_comment") {
@@ -140,20 +236,7 @@ pub(super) fn edit(doc: &mut Document, req: &J, action: &str) -> Result<(), Stri
         }
         parent = Some(id);
     }
-    let text = req["text"]
-        .as_str()
-        .map(str::trim)
-        .filter(|s| {
-            !s.is_empty()
-                && s.encode_utf16().count() <= MAX_CHARS
-                && !s.contains(wordcraft_doc::para::OBJ)
-                && !s.chars().any(|c| c.is_control() && !c.is_whitespace())
-        })
-        .ok_or("Invalid note text")?;
-    if action == "insert_toc" {
-        return insert_toc(doc, text);
-    }
-    let anchor = if parent.is_none() {
+    let anchor = if parent.is_none() && action != "insert_toc" {
         let index = req["block"]
             .as_u64()
             .and_then(|v| usize::try_from(v).ok())
@@ -168,6 +251,23 @@ pub(super) fn edit(doc: &mut Document, req: &J, action: &str) -> Result<(), Stri
     } else {
         None
     };
+    if action == "cite" {
+        let (index, range) = anchor.ok_or("Missing citation anchor")?;
+        return cite(doc, req, index, range.end);
+    }
+    let text = req["text"]
+        .as_str()
+        .map(str::trim)
+        .filter(|s| {
+            !s.is_empty()
+                && s.encode_utf16().count() <= MAX_CHARS
+                && !s.contains(wordcraft_doc::para::OBJ)
+                && !s.chars().any(|c| c.is_control() && !c.is_whitespace())
+        })
+        .ok_or("Invalid note text")?;
+    if action == "insert_toc" {
+        return insert_toc(doc, text);
+    }
     let blocks = text
         .lines()
         .map(|line| {

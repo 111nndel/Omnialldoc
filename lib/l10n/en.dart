@@ -1,5 +1,9 @@
 // English UI catalog. Placeholders preserve user data verbatim.
 const english = <String, String>{
+  "Год издания": "Year of publication",
+  "Автор": "Author",
+  "Название книги": "Book title",
+  "Добавить источник и цитату": "Add source and citation",
   "Сложная анимация": "Complex animation",
   "Сложная анимация сохранена без изменений": "Complex animation preserved without changes",
   "Появление": "Appear",

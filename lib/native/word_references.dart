@@ -75,8 +75,82 @@ class _WordReferencesState extends State<WordReferences> {
     );
   }
 
+  String author = '';
+  String year = '';
+  String title = '';
+
+  Widget citations() {
+    final sources = (widget.review['sources'] as List? ?? const [])
+        .whereType<Map>();
+    final range = selection;
+    final apply = widget.apply;
+    void cite(Map<String, dynamic> source) {
+      apply?.call({
+        'action': 'cite',
+        ...source,
+        if (range != null && range.isValid) ...{
+          'start': range.start,
+          'end': range.end,
+        },
+      });
+    }
+
+    Widget input(String key, String label, ValueChanged<String> onChanged) =>
+        TextField(
+          key: Key('word-source-$key'),
+          maxLength: key == 'year' ? 4 : 256,
+          keyboardType: key == 'year'
+              ? TextInputType.number
+              : TextInputType.text,
+          decoration: InputDecoration(
+            labelText: tr(context, label),
+            counterText: '',
+          ),
+          onChanged: (v) => setState(() => onChanged(v.trim())),
+        );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (apply == null) const UiText('Выберите редактируемый абзац'),
+        for (final s in sources)
+          ListTile(
+            title: Text(
+              s['title'] as String? ?? '',
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+            subtitle: Text(
+              [
+                s['author'],
+                s['year'],
+              ].whereType<String>().where((s) => s.isNotEmpty).join(', '),
+            ),
+            trailing: const Icon(Icons.format_quote),
+            enabled: apply != null && s['usable'] == true,
+            onTap: () => cite({'tag': s['tag']}),
+          ),
+        if (widget.review['moreSources'] == true)
+          const UiText('Список ограничен первыми 256 записями'),
+        if (apply != null) ...[
+          input('title', 'Название книги', (s) => title = s),
+          input('author', 'Автор', (s) => author = s),
+          input('year', 'Год издания', (s) => year = s),
+          FilledButton(
+            onPressed:
+                title.isEmpty ||
+                    (year.isNotEmpty && !RegExp(r'^[0-9]{4}$').hasMatch(year))
+                ? null
+                : () => cite({'title': title, 'author': author, 'year': year}),
+            child: const UiText('Добавить источник и цитату'),
+          ),
+        ],
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    if (widget.mode == 'cite') return citations();
     if (widget.mode == 'add_comment') {
       return widget.apply == null
           ? const UiText('Выберите редактируемый абзац')

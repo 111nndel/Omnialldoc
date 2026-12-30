@@ -1021,6 +1021,7 @@ class _NativeWordScreenState extends State<NativeWordScreen>
           for (final (label, mode, icon) in [
             ('Комментарий','add_comment', Icons.add_comment_outlined),
             ('Сноска','footnote', Icons.format_list_numbered),
+            ('Цитаты и источники','cite', Icons.format_quote),
             ('Комментарии','comments', Icons.forum_outlined),
           ])
             label: EditorTool(label, icon, builder: (_) => WordReferences(
