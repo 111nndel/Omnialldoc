@@ -5,6 +5,25 @@ import 'package:flutter_test/flutter_test.dart';
 
 Uint8List state(int id, int size) => Uint8List(size)..fillRange(0, size, id);
 void main() {
+  test(
+    'Multi-step restores inspect once, preserve positions and keep redo order',
+    () {
+      final h = DocumentHistory(byteBudget: 16);
+      h.push(state(1, 3), position: 1, label: 'A');
+      h.push(state(2, 3), position: 2, label: 'B');
+      h.push(state(3, 3), position: 3, label: 'C');
+      expect(h.peek(true, 2)!.position, 2);
+      expect(h.labels(true), ['C', 'B', 'A']);
+      expect(h.peek(true, 4), isNull);
+      final second = h.move(state(4, 11), undo: true, steps: 2, position: 4);
+      expect(second.first, 2);
+      expect(h.labels(false), ['B', 'C']);
+      expect(h.retainedBytes, lessThanOrEqualTo(16));
+      expect(h.peek(false, 2)!.position, 4);
+      expect(h.move(second, undo: false, steps: 2, position: 2).first, 4);
+    },
+  );
+
   test('Undo/redo share the byte budget, preserve nearest states, and clear branches', () {
     final history = DocumentHistory(byteBudget: 16, stepBudget: 5);
     history.push(state(1, 8));

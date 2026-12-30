@@ -32,6 +32,29 @@ Future<void> main() async {
         }
         check(rejected, '${kind.name} accepted an invalid document');
         final created = await backend.create('Portable document');
+        if (kind != NativeDocumentKind.grid) {
+          final image = base64Decode(
+            'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+          );
+          final doc = await backend.editAndInspect(created, {
+            'action': 'insert_picture', 'png': image, 'widthPercent': 50,
+            if (kind == NativeDocumentKind.word) 'block': 0,
+            if (kind == NativeDocumentKind.deck) 'slide': 0,
+            if (kind == NativeDocumentKind.pdf) 'page': 0,
+          });
+          final reopened = await backend.inspect(doc.bytes);
+          if (kind == NativeDocumentKind.word) {
+            final key = reopened['blocks'][1]['picture']['key'];
+            check(base64Encode(reopened['pictures'][key]) == base64Encode(image), 'DOCX image lost');
+          } else if (kind == NativeDocumentKind.deck) {
+            final id = (reopened['slides'][0]['shapes'] as List).last['imageId'] as int;
+            check(base64Encode(await (backend as DocumentImages).image(doc.bytes, 0, id)) == base64Encode(image), 'PPTX image lost');
+          } else {
+            final images = await (backend as PdfImageDocuments).pdfImages(doc.bytes, 0);
+            check(images['images'][0]['width'] == 1, 'PDF image lost');
+          }
+          stdout.writeln('PASS ${kind.name} picture insertion and reopen');
+        }
         final request = switch (kind) {
           NativeDocumentKind.word => <String, dynamic>{
             'action': 'paragraph', 'block': 0, 'text': 'Linux edit 😀',
@@ -130,6 +153,30 @@ Future<void> main() async {
                 'Portable PDF worker raster failed');
             } finally { await renderer.close(session); }
             stdout.writeln('PASS PDF raster: portable worker, real FFI, no OS fallback');
+            final encrypted = await backend.edit(edited.bytes, {
+              'action': 'encrypt_pdf', 'page': 0, 'password': 'Проверка 42',
+            });
+            for (final password in [null, 'Incorrect']) {
+              try {
+                if (password == null) {
+                  await renderer.openInspected(encrypted);
+                } else {
+                  await renderer.openProtected(encrypted, password);
+                }
+                throw StateError('Unexpected access to protected PDF');
+              } on FormatException catch (error) {
+                check(error.message == (password == null
+                    ? 'PDF password required' : 'Wrong PDF password'),
+                    'Unexpected password challenge');
+              }
+            }
+            final opened = await renderer.openProtected(encrypted, 'Проверка 42');
+            try {
+              check(opened.summary?['encrypted'] == true, 'Missing encryption flag');
+              final png = await renderer.render(opened.session, 1, width: 600);
+              check(png.length > 24, 'Encrypted page unavailable');
+            } finally { await renderer.close(opened.session); }
+            stdout.writeln('PASS PDF encrypted copy, password retry and rendering');
         }
         stdout.writeln('PASS ${kind.name}: default loader, worker, edit, reopen');
       } finally {

@@ -2,6 +2,8 @@
 use std::sync::Arc;
 
 mod media;
+mod tables;
+mod design;
 use deckcraft_model::{
     defaults, ColorRef, Fill, Geom, LayoutType, Presentation, Rgba, Shape, ShapeId, ShapeKind,
     SlideId, TextBody, Xfrm,
@@ -119,7 +121,7 @@ fn can_fill(shape: &Shape) -> bool {
 
 fn movable(shape: &Shape) -> bool {
     !shape.locked
-        && matches!(shape.kind, ShapeKind::Shape | ShapeKind::Picture { .. })
+        && (matches!(shape.kind, ShapeKind::Shape | ShapeKind::Picture { .. }) || tables::editable(shape))
         && shape.xfrm.is_some_and(|rect| {
             [rect.x, rect.y, rect.w, rect.h].into_iter().all(f64::is_finite)
                 && rect.w > 0.0 && rect.h > 0.0 && rect.rot == 0.0
@@ -137,6 +139,7 @@ pub extern "C" fn ac_pptx_inspect(data:*const u8,n:usize)->AcResult {
 
 fn preview(presentation: &Presentation, media: &media::MediaIndex<'_>) -> J {
     let mut slides = Vec::with_capacity(presentation.slides.len());
+    let mut table_budget = 512 * 1024;
     let mut note_budget = NOTES_PREVIEW_BYTES;
     for (i,slide) in presentation.slides.iter().enumerate() {
         let deletable = allow_delete(slide);
@@ -144,11 +147,16 @@ fn preview(presentation: &Presentation, media: &media::MediaIndex<'_>) -> J {
             Some(deckcraft_model::Background::Fill { fill }) => solid_rgb(fill),
             _ => None,
         };
+        let ctx = deckcraft_model::resolve::Ctx::for_slide(presentation, slide);
         let shapes:Vec<J>=slide.shapes.iter().take(MAX_PREVIEW_SHAPES).map(|shape|{
-            let rect=shape.xfrm.as_ref().map(|r|json!({
+            let rect = shape.xfrm.or_else(|| {
+                shape.ph.as_ref()?;
+                Some(deckcraft_model::resolve::xfrm(ctx.as_ref()?, shape))
+            }).map(|r|json!({
                 "x":r.x,"y":r.y,"w":r.w,"h":r.h,
             }));
-            let fill_rgb = shape.fill.as_ref().and_then(solid_rgb);
+            let fill_rgb = shape.fill.as_ref().and_then(solid_rgb)
+                .or_else(|| design::resolved_fill(ctx.as_ref()?, shape));
             let stroke_rgb = shape.line.as_ref().and_then(|l| l.fill.as_ref()).and_then(solid_rgb);
             let image_id = media::picture_id(shape)
                 .filter(|id| media.get(id).is_some_and(|item| media::previewable(item)))
@@ -160,6 +168,8 @@ fn preview(presentation: &Presentation, media: &media::MediaIndex<'_>) -> J {
                 "kind":shape.kind_name(),
                 "geometry":geometry,
                 "imageId":image_id,
+                "reusable":image_id.is_some() && !shape.locked && shape.xfrm.is_some(),
+                "table":tables::preview(shape, &mut table_budget),
                 "fillRgb":fill_rgb,
                 "strokeRgb":stroke_rgb,
                 "text":shape.text.as_ref().map(|t|t.text()).unwrap_or_default(),
@@ -179,6 +189,9 @@ fn preview(presentation: &Presentation, media: &media::MediaIndex<'_>) -> J {
         slides.push(json!({
             "index":i, "id":slide.id.0, "title":slide.title(),
             "name":slide.name, "shapes":shapes, "hidden":slide.hidden,
+            "layout":slide.layout.0,"graphics":slide.show_master_shapes,
+            "theme":ctx.as_ref().map(|c| &c.master.theme.name),
+            "entrances":design::entrances(slide),
             "transition":slide.transition.as_ref().map(|t| t.kind.as_str()),
             "durationMs":slide.transition.as_ref().map(|t| t.duration_ms),
             "notes":notes_editable.then_some(notes),
@@ -192,6 +205,11 @@ fn preview(presentation: &Presentation, media: &media::MediaIndex<'_>) -> J {
         "type":"pptx","engine":"deckcraft",
         "width":presentation.slide_size.width,"height":presentation.slide_size.height,
         "slides":slides,
+        "themes":design::themes(),
+        "layouts":presentation.masters.iter().flat_map(|m| m.layouts.iter().map(move |l|
+            json!({"id":l.id.0,"name":l.name,"master":m.name,"theme":m.theme.name})))
+            .take(256)
+            .collect::<Vec<_>>(),
         "warnings":["Simplified text, rectangular graphics, direct RGB fills/strokes and position preview only. Embedded PNG/JPEG/WebP images are available in the preview; external links, groups, charts, SmartArt, fonts, animations and exact PowerPoint layout are not rendered. DOCX-like round-trip fidelity not guaranteed for complex PPTX files."]
     })
 }
@@ -207,6 +225,27 @@ pub extern "C" fn ac_pptx_edit(data:*const u8,n:usize, request:*const u8, req_le
         if text.len()>MAX_SLIDE_TEXT_BYTES {return Err("Slide text exceeds 64 KiB".into())}
         let mut p=load(bytes)?;
         match action {
+            "add_table" | "edit_table" => tables::apply(&mut p, index, &value, action=="add_table")?,
+            "reuse_picture" => tables::reuse(&mut p, index, &value)?,
+            "slide_master" => design::set_master(&mut p, index, &value)?,
+            "slide_size" => design::resize(&mut p, &value)?,
+            "slide_theme" => design::theme(&mut p, index, &value)?,
+            "object_animation" => design::animate(&mut p, index, &value)?,
+            "insert_layout" => {
+                if p.slides.len() >= MAX_EDITABLE_SLIDES {return Err("Too many slides".into());}
+                let anchor = p.slides.get(index).ok_or("Missing slide")?.id;
+                let id = value["layout"].as_u64().ok_or("Missing layout")?;
+                let layout = p.masters.iter().flat_map(|m| &m.layouts)
+                    .find(|l| u64::from(l.id.0) == id).ok_or("Unknown layout")?.id;
+                let new = defaults::new_slide(&mut p, layout).ok_or("Could not allocate slide")?;
+                if let Some(section) = p.section_of(anchor) {
+                    let members = &mut p.sections[section].slides;
+                    let after = members.iter().position(|&id| id == anchor)
+                        .ok_or("Invalid slide sections")? + 1;
+                    members.insert(after, new.id);
+                }
+                p.slides.insert(index + 1, Arc::new(new));
+            },
             "add_slide"=>{
                 if p.slides.len()>=MAX_EDITABLE_SLIDES {return Err("Preview supports at most 256 slides".into())}
                 let layout=defaults::layout_of_kind(&p,LayoutType::Blank)
@@ -224,6 +263,24 @@ pub extern "C" fn ac_pptx_edit(data:*const u8,n:usize, request:*const u8, req_le
                 if p.slides.get(index).is_none(){return Err("Slide index out of bounds".into())}
                 if text.trim().is_empty() {return Err("Text must not be empty".into())}
                 add_text(&mut p,index,text,false)?;
+            },
+            "insert_picture" => {
+                let slide = p.slides.get(index).ok_or("Missing slide")?;
+                if slide.shapes.len() >= MAX_PREVIEW_SHAPES { return Err("Slide is full".into()); }
+                let picture = crate::pictures::Picture::from_request(&value)?;
+                let (w,h) = (p.slide_size.width, p.slide_size.height);
+                let (sw,sh) = picture.fit(w,h)?;
+                let media = p.add_media("picture.png", "image/png", picture.data).ok_or("Missing media id")?;
+                let id = ShapeId(p.alloc_id().ok_or("No free shape identifier")?);
+                let shape = Shape {
+                    id, name: format!("Picture {}", id.0),
+                    kind: ShapeKind::Picture { fill: deckcraft_model::style::PictureFill {
+                        media, ..Default::default()
+                    }},
+                    xfrm: Some(Xfrm::new((w-sw)/2.0, (h-sh)/2.0, sw, sh)),
+                    ..Default::default()
+                };
+                Arc::make_mut(&mut p.slides[index]).shapes.push(shape);
             },
             "add_shape" => {
                 let (preset, name) = match value["preset"].as_str() {
@@ -297,6 +354,9 @@ pub extern "C" fn ac_pptx_edit(data:*const u8,n:usize, request:*const u8, req_le
                     let (x, y, w, h) = (coordinate("x")?, coordinate("y")?, coordinate("w")?, coordinate("h")?);
                     if w < 1.0 || h < 1.0 { return Err("Shape size must be positive".into()); }
                     let rect = shape.xfrm.as_mut().ok_or("Missing shape geometry")?;
+                    if let ShapeKind::Table(t) = &mut shape.kind {
+                        tables::resize(t, w, h);
+                    }
                     rect.x = x;
                     rect.y = y;
                     rect.w = w;
@@ -474,9 +534,55 @@ mod tests {
         assert_eq!(status,0,"{}",String::from_utf8_lossy(&b));
         b
     }
-    fn edit(data:&[u8],v:J)->Vec<u8>{
+    pub(super) fn edit(data:&[u8],v:J)->Vec<u8>{
         let j=v.to_string();
         bytes(ac_pptx_edit(data.as_ptr(),data.len(),j.as_ptr(),j.len()))
+    }
+    #[test]
+    fn theme_and_entrances_survive_pptx_and_can_be_removed() {
+        let data = bytes(ac_pptx_create(std::ptr::null(),0));
+        let with_shape = edit(&data,json!({"action":"add_shape","slide":0,"preset":"rect"}));
+        let mut current = edit(&with_shape,json!({"action":"slide_theme","slide":0,"theme":"Harbor"}));
+        for effect in ["fade","zoom","appear","none"] {
+            let model = load(&current).unwrap();
+            let id = model.slides[0].shapes.last().unwrap().id.0;
+            current = edit(&current,json!({"action":"object_animation","slide":0,"shape":id,"effect":effect}));
+            let reopened = load(&current).unwrap();
+            let view = preview(&reopened,&media::index(&reopened));
+            assert_eq!(view["slides"][0]["theme"],"Harbor");
+            let animations = view["slides"][0]["entrances"].as_array().unwrap();
+            if effect == "none" {
+                assert!(animations.is_empty());
+            } else {
+                assert_eq!(animations.len(),1);
+                assert_eq!(animations[0]["effect"],effect);
+            }
+        }
+    }
+    #[test]
+    fn inserted_picture_keeps_ratio_and_media_through_export() {
+        let mut request = crate::pictures::sample();
+        request["slide"] = json!(0);
+        let doc = bytes(ac_pptx_create(std::ptr::null(),0));
+        let result = edit(&doc,request);
+        let deck = load(&result).unwrap();
+        let shape = deck.slides[0].shapes.last().unwrap();
+        let item = deck.media(media::picture_id(shape).unwrap()).unwrap();
+        assert!(media::previewable(item));
+        let rect = shape.xfrm.unwrap();
+        assert!((rect.w - rect.h * 2.0).abs() < 0.01);
+        assert!(movable(shape));
+    }
+    #[test]
+    fn insert_slide_uses_the_decks_own_placeholders() {
+        let data = bytes(ac_pptx_create(std::ptr::null(), 0));
+        let p = load(&data).unwrap();
+        let layout = p.masters.iter().flat_map(|m| &m.layouts)
+            .find(|l| l.shapes.iter().any(|s| s.ph.as_ref().is_some_and(|ph| !ph.kind.is_footer_kind()))).unwrap();
+        let updated = edit(&data, json!({"action":"insert_layout","slide":0,"layout":layout.id.0}));
+        let q = load(&updated).unwrap();
+        assert_eq!(q.slides.len(), p.slides.len() + 1);
+        assert!(q.slides[1].shapes.iter().any(|s| s.ph.is_some()));
     }
     #[test]
     fn inserted_shapes_export_as_visible_movable_presets() {
@@ -606,7 +712,16 @@ mod tests {
         assert_eq!(changed.slides[0].notes_text(), "До");
         assert_eq!(changed.slides[1].shape(id).unwrap().text.as_ref().unwrap().text(), "😀 До после До");
         request["notes"] = json!(true);
+        request["wholeWords"] = json!(true);
         request["through"] = json!(1);
+        let mut words = deck;
+        Arc::make_mut(&mut words.slides[0]).notes = TextBody::from_text("До Договор");
+        let filtered = load(&edit(&save(&words).unwrap(), json!({
+            "action":"replace_text","slide":0,"notes":true,"find":"До",
+            "replacement":"X","wholeWords":true
+        }))).unwrap();
+        assert_eq!(filtered.slides[0].notes_text(), "X Договор");
+        assert_eq!(filtered.slides[0].shape(id).unwrap().text.as_ref().unwrap().text(), "😀 X после X");
         let both = load(&edit(&raw, request)).unwrap();
         assert!(both.slides.iter().all(|s| s.notes_text() == "Январь"));
     }

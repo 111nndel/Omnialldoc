@@ -1,5 +1,7 @@
 import 'page_search.dart';
 import 'dart:isolate';
+import 'dart:convert';
+import 'dart:io';
 
 export 'page_search.dart' show PdfFindBatch, PdfFindHit;
 
@@ -27,7 +29,15 @@ abstract interface class DocumentBackend {
 final _ownedBytes = Expando<bool>('immutable document snapshot');
 Uint8List immutableDocumentBytes(Uint8List bytes) {
   if (_ownedBytes[bytes] == true) return bytes;
-  final owned = Uint8List.fromList(bytes).asUnmodifiableView();
+  return _own(Uint8List.fromList(bytes));
+}
+
+// A fresh file read and a transferred buffer have no writable aliases.
+Future<Uint8List> readDocumentSnapshot(File file) async =>
+    _own(await file.readAsBytes());
+
+Uint8List _own(Uint8List bytes) {
+  final owned = bytes.asUnmodifiableView();
   _ownedBytes[owned] = true;
   return owned;
 }
@@ -51,6 +61,7 @@ Object? _freeze(Object? value, [int depth = 0]) {
       value.map((k, v) => MapEntry(k as String, _freeze(v, depth + 1))),
     );
   }
+  if (value is Uint8List) return immutableDocumentBytes(value);
   if (value is List) {
     return List<dynamic>.unmodifiable(value.map((v) => _freeze(v, depth + 1)));
   }
@@ -81,6 +92,10 @@ abstract interface class DocumentImages {
 typedef PdfTextBlock = ({int id, String text});
 typedef PdfTextPage = ({List<PdfTextBlock> blocks, bool limited});
 
+abstract interface class PdfImageDocuments {
+  Future<Map<String, dynamic>> pdfImages(Uint8List bytes, int page);
+}
+
 abstract interface class PdfTextDocuments {
   Future<PdfTextPage> pdfTextBlocks(Uint8List bytes, int page);
 }
@@ -107,8 +122,9 @@ abstract interface class GridDocuments {
   Future<Map<String, dynamic>> gridView(
     Uint8List bytes,
     GridWindow window,
-    String selected,
-  );
+    String selected, {
+    bool reuseLayout = false,
+  });
   Future<DocumentSnapshot> editGridView(
     Uint8List bytes,
     Map<String, dynamic> edit,
@@ -194,11 +210,12 @@ extension GridTransactions on DocumentBackend {
   Future<Map<String, dynamic>> inspectGrid(
     Uint8List bytes,
     GridWindow window,
-    String selected,
-  ) async {
+    String selected, {
+    bool reuseLayout = false,
+  }) async {
     final backend = this;
     if (backend is GridDocuments) {
-      return (backend as GridDocuments).gridView(bytes, window, selected);
+      return (backend as GridDocuments).gridView(bytes, window, selected, reuseLayout: reuseLayout);
     }
     final parsed = await inspect(bytes);
     final sheets = parsed['sheets'] as List;
@@ -258,6 +275,7 @@ final class NativeDocumentBackend
         DocumentBackendLifetime,
         DocumentImages,
         PdfTextDocuments,
+        PdfImageDocuments,
         PdfSearchDocuments,
         PdfMergeDocuments,
         GridDocuments,
@@ -319,12 +337,7 @@ final class NativeDocumentBackend
   }
 
   Uint8List _bytes(Object? value) {
-    final bytes = (value as TransferableTypedData)
-        .materialize()
-        .asUint8List()
-        .asUnmodifiableView();
-    _ownedBytes[bytes] = true;
-    return bytes;
+    return _own((value as TransferableTypedData).materialize().asUint8List());
   }
 
   DocumentSnapshot _snapshot(Object? value) {
@@ -353,6 +366,10 @@ final class NativeDocumentBackend
   @override
   Future<Uint8List> image(Uint8List bytes, int slide, int media) async =>
       _bytes(await _call('image', bytes, {'slide': slide, 'media': media}));
+  @override
+  Future<Map<String, dynamic>> pdfImages(Uint8List bytes, int page) async =>
+      await _call('pdfImages', bytes, {'page': page}) as Map<String, dynamic>;
+
   @override
   Future<PdfTextPage> pdfTextBlocks(Uint8List bytes, int page) async {
     final result = await _call('pdfTextBlocks', bytes, {'page': page}) as Map;
@@ -384,9 +401,13 @@ final class NativeDocumentBackend
   Future<Map<String, dynamic>> gridView(
     Uint8List bytes,
     GridWindow window,
-    String selected,
-  ) async =>
-      await _call('gridInspect', bytes, window.request(selected))
+    String selected, {
+    bool reuseLayout = false,
+  }) async =>
+      await _call('gridInspect', bytes, {
+        ...window.request(selected),
+        if (reuseLayout) 'reuseLayout': true,
+      })
           as Map<String, dynamic>;
   @override
   Future<GridFindBatch> findGridCells(
@@ -505,6 +526,9 @@ void _documentWorkerMain((SendPort, Map<String, Object?>) bootstrap) {
     }
     final bytes = token == null ? null : currentBytes;
     final request = Map<String, dynamic>.from(payload['request'] as Map);
+    if (request['png'] case Uint8List image) {
+      request['png'] = base64Encode(image);
+    }
     if (operation == 'pdfMerge') {
       final source = (payload['source'] as TransferableTypedData)
           .materialize()
@@ -705,6 +729,9 @@ class _NativeEngine {
         if (operation == 'create') return engine.create();
         if (operation == 'inspect') return engine.inspect(bytes!);
         if (operation == 'pdfFind') return engine.find(bytes!, request);
+        if (operation == 'pdfImages') {
+          return engine.pageImages(bytes!, request['page'] as int);
+        }
         if (operation == 'pdfTextBlocks') {
           return engine.textBlocks(bytes!, request['page'] as int);
         }

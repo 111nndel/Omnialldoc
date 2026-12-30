@@ -7,6 +7,7 @@ pub(super) struct Replacement<'a> {
     pub find: &'a str,
     pub with: &'a str,
     pub count: usize,
+    whole_words: bool,
 }
 
 impl<'a> Replacement<'a> {
@@ -16,17 +17,38 @@ impl<'a> Replacement<'a> {
         let with = j["replacement"].as_str()
             .filter(|s| s.len() <= 65536 && !s.contains(['\0', '\u{fffc}']))
             .ok_or("Invalid replacement text")?;
-        Ok(Self { find, with, count: 0 })
+        let whole_words = match j.get("wholeWords") {
+            Some(value) => value.as_bool().ok_or("Invalid whole word option")?,
+            None => false,
+        };
+        Ok(Self { find, with, count: 0, whole_words })
+    }
+
+    // Same Unicode identifier boundaries as the Dart search index. This
+    // includes combining marks, digits and underscores next to the match.
+    pub fn accepts(&self, text: &str, start: usize, end: usize) -> bool {
+        !self.whole_words ||
+            (!text[..start].chars().next_back().is_some_and(unicode_ident::is_xid_continue)
+            && !text[end..].chars().next().is_some_and(unicode_ident::is_xid_continue))
     }
 
     pub fn spans(&mut self, text: &str) -> Result<Vec<(usize, usize)>, String> {
         let mut spans = Vec::new();
-        for (start, _) in text.match_indices(self.find) {
+        let mut cursor = 0;
+        while let Some(offset) = text[cursor..].find(self.find) {
+            let start = cursor + offset;
+            let end = start + self.find.len();
+            if !self.accepts(text, start, end) {
+                // A rejected phrase can overlap the next valid one.
+                cursor = start + self.find.chars().next().unwrap().len_utf8();
+                continue;
+            }
+            cursor = end;
             self.count += 1;
             if self.count > 10000 || self.count * self.with.len() > super::MAX_TEXT_BYTES {
                 return Err("Too many matches; narrow the search".into());
             }
-            spans.push((start, start + self.find.len()));
+            spans.push((start, end));
         }
         Ok(spans)
     }
@@ -116,5 +138,25 @@ impl TextWriter {
             if upper { out.extend(ch.to_uppercase()); }
             else { out.extend(ch.to_lowercase()); }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn word_boundaries_in_utf8_and_overlapping_phrases() {
+        let request = json!({"find":"акт","replacement":"отчёт","wholeWords":true});
+        let mut plan = Replacement::parse(&request).unwrap();
+        let text = "😀акт, контракт, акт2, _акт, акт\u{301} и акт!";
+        let spans = plan.spans(text).unwrap();
+        assert_eq!(spans, [(4,10), (text.len()-7, text.len()-1)]);
+        assert_eq!(plan.count, 2);
+        let phrase = json!({"find":"a a","replacement":"","wholeWords":true});
+        assert_eq!(Replacement::parse(&phrase).unwrap().spans("xa a a").unwrap(), [(3,6)]);
+        let invalid = json!({"find":"a","replacement":"","wholeWords":"false"});
+        assert!(Replacement::parse(&invalid).is_err());
     }
 }

@@ -12,6 +12,7 @@ import 'pdf_session_lifetime_test.dart' show MemoryPdfRenderer;
 import 'package:artofficecraft_mobile/ui/editor_tools.dart';
 import 'package:artofficecraft_mobile/workspace/editor_kind.dart';
 import 'package:artofficecraft_mobile/workspace/editor_launch.dart';
+import 'package:artofficecraft_mobile/workspace/live_document.dart';
 import 'package:artofficecraft_mobile/workspace/workspace_store.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -80,7 +81,7 @@ void main() {
         addTearDown(() => directory!.delete(recursive: true));
         final store = WorkspaceStore(directory: directory);
         await tester.runAsync(store.load);
-        final session = WorkspaceDocumentSession(store, kind);
+        var session = LiveDocument(store, kind);
         final nativeKind = switch (kind) {
           EditorKind.word => NativeDocumentKind.word,
           EditorKind.excel => NativeDocumentKind.grid,
@@ -93,7 +94,7 @@ void main() {
         var initialRemember = Completer<void>();
         Future<void> remember(Uint8List bytes, String name) async {
           calls.add('remember');
-          await session.remember(bytes, name);
+          await session.start(bytes, name);
           if (!initialRemember.isCompleted) initialRemember.complete();
         }
 
@@ -152,7 +153,7 @@ void main() {
         expect(find.text('Новый файл'), findsNothing);
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pumpAndSettle();
-        session.startDocument();
+        session = LiveDocument(store, kind);
         initialRemember = Completer<void>();
         final second = EditorLaunch(bytes: backend.bytes(), name: 'second.${kind.extension}');
         await tester.pumpWidget(MaterialApp(home: screen(second)));

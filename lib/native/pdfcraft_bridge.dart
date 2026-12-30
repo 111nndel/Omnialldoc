@@ -36,6 +36,9 @@ final class PdfCraftBridge {
   late final _DartTextBlocks _textBlocks = _library
       .lookupFunction<_NativeTextBlocks, _DartTextBlocks>('ac_pdf_text_blocks');
 
+  late final _DartTextBlocks _pageImages = _library
+      .lookupFunction<_NativeTextBlocks, _DartTextBlocks>('ac_pdf_page_images');
+
   late final DartCoreTwo _find = _library
       .lookupFunction<NativeCoreTwo, DartCoreTwo>('ac_pdf_find');
 
@@ -105,6 +108,11 @@ final class PdfCraftBridge {
   Map<String, dynamic> inspect(Uint8List bytes) =>
       _inspectWith(bytes, _inspect);
 
+  Map<String, dynamic> pageImages(Uint8List bytes, int page) {
+    if (page < 0) throw RangeError.value(page, 'page');
+    return _inspectWith(bytes, (input, len) => _pageImages(input, len, page));
+  }
+
   Map<String, dynamic> textBlocks(Uint8List bytes, int page) {
     if (page < 0) throw RangeError.value(page, 'page');
     return _inspectWith(bytes, (input, len) => _textBlocks(input, len, page));
@@ -131,6 +139,10 @@ final class PdfCraftBridge {
     try {
       return _memory.take(call(p, bytes.length, q, payload.length));
     } finally {
+      if (request.containsKey('password')) {
+        q.asTypedList(payload.length).fillRange(0, payload.length, 0);
+        payload.fillRange(0, payload.length, 0);
+      }
       _memory.release(q);
       _memory.release(p);
     }

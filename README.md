@@ -15,7 +15,13 @@ The interface supports English and Russian.
 
 On **Home**, tap **Open file** and choose a format to browse your device. The four cards marked **+** create documents. The **DjVu** card opens the book picker directly.
 
-In Word, use the microphone on the bottom toolbar to dictate. In PDF and DjVu, choose **Export → Extract text** to read the text layer. Search highlights words or lines when the book provides text coordinates. For a scan without text, choose **Export → Scan and OCR**. In DjVu and PDF, the full-screen control hides the toolbars. Tap the page or press Back to restore them.
+In DOCX, XLSX and PPTX, enable **Whole words only** under **Find and replace** to skip matches inside longer words or identifiers. Search is case-sensitive. In Word, use the microphone on the bottom toolbar to dictate.
+
+In PDF and DjVu, choose **Export → Extract text** for the current page, a page list or the whole file. For example, `1, 5-3` reads pages 1, 5, 4 and 3. Pages without a text layer use offline OCR when available. Search highlights words or lines when the book provides text coordinates. For a scan without text, choose **Export → Scan and OCR**. In DjVu and PDF, the full-screen control hides the toolbars. Tap the page or press Back to restore them.
+
+See [editor command coverage](docs/editor-tools.md) for Word revisions, worksheet protection, frozen panes, presentation layouts, PDF forms and offline read-aloud.
+
+In PDF, the protection tools save separate copies. Choose password encryption, select rectangles to remove content or sign with a P12 or PFX file. Review redacted copies before sharing. Encrypted and digitally signed files open read-only.
 
 ## Autosave and open files
 

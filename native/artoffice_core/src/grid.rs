@@ -7,6 +7,10 @@ use gridcraft_model::style::{Color, Fill, HAlign, NumFmt, PatternType, Underline
 use gridcraft_numfmt::{NumberFormat, format_value};
 use std::collections::HashMap;
 mod reader;
+mod review;
+mod protection;
+mod rules;
+mod analysis;
 use serde_json::{json, Value as Json};
 use super::{AcResult, decode, protect, MAX_INPUT_BYTES, MAX_TEXT_BYTES};
 
@@ -45,6 +49,7 @@ pub(super) fn put(w: &mut Workbook, sheet_index: usize, a1: &str, value: &str) -
     if value.len()>65535 {return Err("Cell input exceeds 65535 bytes".into());}
     let original=w.sheet(sheet_index).ok_or("Sheet index out of bounds")?;
     let text_format=w.styles.get(original.style_id(reference)).num_fmt.as_str()=="@";
+    review::check_entry(original, reference, value, text_format)?;
     let sh=w.sheet_mut(sheet_index).ok_or("Sheet index out of bounds")?;
     if sh.protection.is_some() {return Err("Protected sheets cannot be edited in this preview".into());}
     let style=sh.style_id(reference);
@@ -241,6 +246,20 @@ pub extern "C" fn ac_xlsx_set_cell(data:*const u8,n:usize, request:*const u8,req
         let address=req.get("address").and_then(Json::as_str).ok_or("Missing A1 address")?;
         let mut wb=workbook(bytes)?;
         let action=req.get("action").and_then(Json::as_str).unwrap_or("value");
+        if action == "sheet_protection" {
+            return protection::set(wb, idx, address, &req);
+        }
+        if matches!(action, "chart" | "delete_chart" | "pivot" | "refresh_pivot" | "table" | "sparkline" | "remove_sparkline") {
+            return analysis::edit(wb, idx, &req, action);
+        }
+        if action == "conditional" {
+            CellRef::parse(address).ok_or("Invalid A1 address")?;
+            rules::apply(&mut wb, idx, &req)?;
+            return write(&wb);
+        }
+        if matches!(action, "cell_note" | "validation") {
+            return review::edit(wb, idx, address, &req);
+        }
         if matches!(action, "fill_range" | "number_series" | "transform_text" | "replace_text" | "split_columns" |
             "fill_blanks" | "range_math" | "join_columns" | "remove_duplicates" | "range_totals") {
             return super::grid_fill::edit(wb, idx, address, &req);
@@ -263,8 +282,8 @@ pub extern "C" fn ac_xlsx_set_cell(data:*const u8,n:usize, request:*const u8,req
         if action == "import_text_rows" {
             return super::grid_clipboard::import_text_rows(wb, idx, address, &req);
         }
-        if !matches!(action,"value"|"format"|"rowHeight"|"columnWidth"|"autosum"|"recalculate"|"format_range"|"clear_range"|"paste_text") {return Err("Unknown cell action".into())}
-        if matches!(action,"autosum"|"recalculate") && req.get("value").is_some() {
+        if !matches!(action,"value"|"format"|"rowHeight"|"columnWidth"|"autosum"|"recalculate"|"calc_settings"|"format_range"|"clear_range"|"paste_text") {return Err("Unknown cell action".into())}
+        if matches!(action,"autosum"|"recalculate"|"calc_settings") && req.get("value").is_some() {
             return Err("Calculation actions do not accept a cell value".into())
         }
         if action=="paste_text" {return super::grid_clipboard::paste_text(wb,&req)}
@@ -274,12 +293,13 @@ pub extern "C" fn ac_xlsx_set_cell(data:*const u8,n:usize, request:*const u8,req
             return write(&wb)
         }
         if action=="autosum" {insert_aggregate(&mut wb,idx,address,req.get("function"))?;}
-        if action=="recalculate" {
+        if matches!(action, "recalculate" | "calc_settings") {
             CellRef::parse(address).ok_or("Invalid A1 reference")?;
             if wb.protected_structure || wb.sheets.iter().any(|s|s.protection.is_some()) {
                 return Err("Protected workbook cannot be recalculated in this preview".into())
             }
             wb.sheet(idx).ok_or("Sheet index out of bounds")?;
+            if action == "calc_settings" { rules::configure(&mut wb, &req)?; }
         }
         if action=="rowHeight" || action=="columnWidth" {
             let line=req.get("index").and_then(Json::as_u64).ok_or("Missing line index")?;
@@ -297,7 +317,7 @@ pub extern "C" fn ac_xlsx_set_cell(data:*const u8,n:usize, request:*const u8,req
             let value=req.get("value").and_then(Json::as_str).ok_or("Missing cell value")?;
             put(&mut wb,idx,address,value)?;
         }
-        if action=="value" || req.get("value").is_some() || matches!(action,"autosum"|"recalculate") {
+        if action=="value" || req.get("value").is_some() || matches!(action,"autosum"|"recalculate"|"calc_settings") {
             gridcraft_calc::Calc::new().recalc_all(&mut wb);
         }
         write(&wb)
@@ -350,7 +370,10 @@ fn sheet_layout(sheet: &Sheet) -> Json {
         "columns":axis_runs(&sheet.cols,sheet.default_col_width),
         "merges":sheet.merges.iter().map(|m|[m.start.row,m.start.col,m.end.row,m.end.col]).collect::<Vec<_>>(),
         "tables":sheet.tables.iter().map(|t|[t.range.start.row,t.range.start.col,t.range.end.row,t.range.end.col]).collect::<Vec<_>>(),
-        "showGridlines":sheet.show_gridlines,"usedRange":used})
+        "analysis":analysis::metadata(sheet),
+        "integerRules":review::range_limits(sheet),
+        "conditional":rules::metadata(sheet),
+        "freeze":sheet.freeze,"showGridlines":sheet.show_gridlines,"usedRange":used})
 }
 
 fn inspect_window(document: &reader::Document, req: &Json) -> Result<Vec<u8>, String> {
@@ -394,6 +417,8 @@ fn inspect_window(document: &reader::Document, req: &Json) -> Result<Vec<u8>, St
     let sh=wb.sheets.get(idx).ok_or("Sheet index out of bounds")?;
     selected=sh.merge_at(selected).map_or(selected,|m|m.start);
     let mut styles = HashMap::new();
+    let mut note_budget = 256 * 1024usize;
+    let highlights = rules::highlights(sh);
     let mut inspect = |loc: CellRef, style| {
         let (format, style_data) = styles.entry(style).or_insert_with(|| (
             NumberFormat::parse(wb.styles.get(style).num_fmt.as_str()),
@@ -407,6 +432,21 @@ fn inspect_window(document: &reader::Document, req: &Json) -> Result<Vec<u8>, St
         let mut record = json!({"address":loc.a1(),"input":input,"display":displayed.text,"numeric":displayed.numeric,
             "hasContent":cell.is_some_and(|c|c.formula.is_some() || c.py.is_some() || c.value!=Value::Empty) || sh.spill.contains_key(&loc),
             "formula":cell.is_some_and(|c|c.formula.is_some())});
+        if let Some(note) = sh.comments.get(&loc) {
+            if note.threaded || !note.replies.is_empty() || note.text.len() > note_budget ||
+                note.text.encode_utf16().count() > 4096 {
+                record["noteLocked"] = json!(true);
+            }
+            if note.text.len() <= note_budget && note.text.len() <= 16384 {
+                record["comment"] = json!(note.text);
+                note_budget -= note.text.len();
+            }
+        }
+        if !highlights.is_empty()
+            && let Some(n) = sh.value_ref(loc).and_then(Value::as_f64)
+            && let Some(rule) = highlights.iter().find(|r| r.matches(loc, n)) {
+                record["conditionalFill"] = json!(rule.color);
+        }
         record["style"] = style_data.clone();
         record
     };
@@ -415,7 +455,7 @@ fn inspect_window(document: &reader::Document, req: &Json) -> Result<Vec<u8>, St
         for &col in &col_indices {
             let loc = CellRef::new(row, col);
             let style = sh.style_id(loc);
-            if style != Default::default() || sh.cell(loc).is_some() || sh.spill.contains_key(&loc) {
+            if style != Default::default() || sh.cell(loc).is_some() || sh.spill.contains_key(&loc) || sh.comments.contains_key(&loc) {
                 cells.insert(loc.a1(), inspect(loc, style));
             }
         }
@@ -439,6 +479,8 @@ fn inspect_window(document: &reader::Document, req: &Json) -> Result<Vec<u8>, St
     for (i,s) in wb.sheets.iter().enumerate() {
         let mut sheet=json!({"index":i,"name":s.name,"visible":s.visibility==Visibility::Visible,
             "protected":s.protection.is_some() || wb.protected_structure,
+            "sheetProtected":s.protection.is_some(),
+            "passwordRequired":s.protection.as_ref().is_some_and(|p|p.password.is_some()||p.legacy_password_hash.is_some()),
             "tabColor":s.tab_color.and_then(|color| color.hex(&wb.theme))});
         // Move the active window once; serializing owned JSON through json! would clone it.
         sheet["cells"]=if i==idx {Json::Object(std::mem::take(&mut cells))} else {json!({})};
@@ -448,9 +490,13 @@ fn inspect_window(document: &reader::Document, req: &Json) -> Result<Vec<u8>, St
         "activeSheet":wb.active_sheet(),"structureProtected":wb.protected_structure,"warnings":document.warnings,
         "filterRange":sh.autofilter.as_ref().map(|f|f.range.a1()),
         "note":"Windowed cell view; imported layout is approximate and cached formula values may be stale."});
+    result["calculation"]=json!({"iterative":wb.calc.iterative,
+        "iterations":wb.calc.max_iterations,"change":wb.calc.max_change});
     result["sheets"]=Json::Array(sheets);
     result["selection"]=selection;
-    result["layout"]=document.layout(idx).clone();
+    if req["reuseLayout"] != true {
+        result["layout"]=document.layout(idx).clone();
+    }
     result["defaultCellStyle"]=style_json(wb,Default::default());
     serde_json::to_vec(&result).map_err(|e|e.to_string())
 }
@@ -464,6 +510,54 @@ mod window_tests {
         let data=unsafe{std::slice::from_raw_parts(r.ptr,r.len)}.to_vec();
         let status=r.status; super::super::ac_result_free(r);
         if status==0 {Ok(serde_json::from_slice(&data).unwrap())} else {Err(String::from_utf8_lossy(&data).into_owned())}
+    }
+    #[test]
+    fn scrolling_only_omits_layout_when_requested() {
+        let data = write(&Workbook::new()).unwrap();
+        let mut req=json!({"sheet":0,"row":0,"column":0,"rows":4,"columns":3,"selected":"A2"});
+        let mut full=view(&data,req.clone()).unwrap();
+        req["reuseLayout"]=json!(true);
+        let small=view(&data,req).unwrap();
+        assert!(full.as_object_mut().unwrap().remove("layout").is_some());
+        full["window"]["reuseLayout"]=json!(true);
+        assert_eq!(full,small);
+    }
+
+    #[test]
+    fn numeric_highlights_and_iterations_roundtrip_through_the_window() {
+        let mut wb = Workbook::new();
+        put(&mut wb, 0, "A1", "3").unwrap();
+        put(&mut wb, 0, "A2", "6").unwrap();
+        let data = write(&wb).unwrap();
+        let send = |input: &[u8], req: Json| -> Result<Vec<u8>, String> {
+            let query = req.to_string();
+            let r = ac_xlsx_set_cell(input.as_ptr(),input.len(),query.as_ptr(),query.len());
+            let bytes = unsafe { std::slice::from_raw_parts(r.ptr,r.len) }.to_vec();
+            let status = r.status;
+            super::super::ac_result_free(r);
+            if status == 0 { Ok(bytes) } else { Err(String::from_utf8_lossy(&bytes).into_owned()) }
+        };
+        let mut calc = json!({"sheet":0,"address":"A1","action":"calc_settings",
+            "iterative":true,"iterations":42,"change":0.0005});
+        let calculated = send(&data,calc.clone()).unwrap();
+        calc["iterations"] = json!(0);
+        assert!(send(&data,calc).is_err());
+        let mut req = json!({"sheet":0,"address":"A1","action":"conditional",
+            "range":"A1:A2","operator":"gt","threshold":4,"color":"#FFC7CE"});
+        let saved = send(&calculated,req.clone()).unwrap();
+        let window = json!({"sheet":0,"row":0,"column":0,"rows":4,"columns":3,"selected":"A2"});
+        let shown = view(&saved,window.clone()).unwrap();
+        assert_eq!(shown["calculation"],json!({"iterative":true,"iterations":42,"change":0.0005}));
+        assert_eq!(shown["selection"]["conditionalFill"],"#FFC7CE");
+        assert!(shown["sheets"][0]["cells"]["A1"]["conditionalFill"].is_null());
+        req["operator"] = json!("lt");
+        let updated = send(&saved,req.clone()).unwrap();
+        assert!(view(&updated,window).unwrap()["selection"]["conditionalFill"].is_null());
+        req["remove"] = json!(true);
+        req["range"] = json!("A2:A3");
+        assert!(send(&updated,req.clone()).is_err());
+        req["range"] = json!("A1:A2");
+        assert!(workbook(&send(&updated,req).unwrap()).unwrap().sheets[0].cond_formats.is_empty());
     }
     #[test]
     fn owned_readers_match_stateless_views_and_release_without_stale_data() {

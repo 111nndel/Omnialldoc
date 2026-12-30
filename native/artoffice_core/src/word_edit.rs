@@ -1,5 +1,9 @@
 //! Bounded paragraph editing through the pinned WordCraft document model.
 mod tables;
+mod revisions;
+mod page_setup;
+pub(crate) mod pictures;
+pub(crate) mod references;
 use std::{borrow::Cow, collections::HashMap, sync::Arc};
 use serde_json::{json, Value as J};
 use wordcraft_doc::{Block, CharProps, Document, ListKind, Paragraph};
@@ -207,7 +211,7 @@ fn replace_matches(doc:&mut wordcraft_doc::Document,j:&J,all:bool)->Result<(),St
         let ranges=if all {plan.spans(&p.text)?} else {
             let a=offset(&p.text,units(j,"start",u64::MAX)?)?;
             let b=offset(&p.text,units(j,"end",u64::MAX)?)?;
-            if p.text.get(a..b)!=Some(find) {return Err("The selected match has changed; find it again".into())}
+            if p.text.get(a..b)!=Some(find) || !plan.accepts(&p.text,a,b) {return Err("The selected match has changed; find it again".into())}
             plan.count = 1;
             vec![(a,b)]
         };
@@ -231,7 +235,22 @@ pub extern "C" fn ac_docx_edit(data:*const u8,len:usize,req:*const u8,req_len:us
         let action=j.get("action").and_then(J::as_str).ok_or("Missing Word action")?;
         let mut doc=wordcraft_docx::read(decode(data,len,MAX_INPUT_BYTES)?).map_err(|e|e.to_string())?;
         if doc.settings.protection.is_some() || doc.settings.protect_formatting {return Err("Protected DOCX cannot be edited".into())}
-        if doc.settings.track_changes {return Err("Track changes must be resolved in a full editor first".into())}
+        if doc.settings.track_changes || matches!(action, "resolve_revision" | "track_changes" | "merge_text") {
+            revisions::apply(&mut doc,&j,action)?;
+            return wordcraft_docx::write(&doc).map_err(|e|e.to_string());
+        }
+        if matches!(action, "add_comment" | "reply_comment" | "resolve_comment" | "footnote" | "insert_toc" | "cite") {
+            references::edit(&mut doc, &j, action)?;
+            return wordcraft_docx::write(&doc).map_err(|e| e.to_string());
+        }
+        if action == "insert_picture" {
+            pictures::insert(&mut doc, &j)?;
+            return wordcraft_docx::write(&doc).map_err(|e| e.to_string());
+        }
+        if action == "page_setup" {
+            page_setup::edit(&mut doc, &j)?;
+            return wordcraft_docx::write(&doc).map_err(|e| e.to_string());
+        }
         if action == "table" {
             tables::edit(&mut doc, &j)?;
             return wordcraft_docx::write(&doc).map_err(|e| e.to_string());
@@ -365,9 +384,27 @@ pub fn preview(doc:&Document)->Vec<J>{
             }
         };
         let mut off=0usize;
+        let mut objects = p.objects.iter();
         let runs:Vec<J>=p.runs.iter().map(|r|{let start=off;off=off.saturating_add(r.len).min(p.text.len());
             let mut run = char_preview(&r.props);
-            run["text"] = json!(p.text.get(start..off).unwrap_or(""));
+            if r.props.ins.is_some() { run["inserted"]=J::Bool(true); }
+            if r.props.del.is_some() { run["deleted"]=J::Bool(true); }
+            let raw = p.text.get(start..off).unwrap_or("");
+            run["text"] = if raw.contains(wordcraft_doc::para::OBJ) {
+                let mut parts = raw.split(wordcraft_doc::para::OBJ);
+                let mut shown = parts.next().unwrap_or_default().to_owned();
+                for tail in parts {
+                    match objects.next() {
+                        Some(wordcraft_doc::InlineObject::NoteRef { .. }) => shown.push('⁎'),
+                        Some(object) => shown.push_str(object.plain_text()),
+                        None => {}
+                    }
+                    shown.push_str(tail);
+                }
+                J::String(shown)
+            } else {
+                json!(raw)
+            };
             run
         }).collect();
         let editable = writable && editable(p);
@@ -407,6 +444,7 @@ pub fn preview(doc:&Document)->Vec<J>{
             "spaceBefore":p.props.space_before.or(inherited_before).unwrap_or(0.0),
             "spaceAfter":p.props.space_after.or(inherited_after).unwrap_or(9.0),
             "lineSpacing":match p.props.line_spacing {Some(LineSpacing::Multiple(v))=>Some(v),_=>None}});
+        revisions::describe(doc,p,&mut block);
         if p.props.page_break_before.or(inherited_break) == Some(true) {
             block["pageBreakBefore"] = J::Bool(true);
         }
@@ -424,7 +462,98 @@ pub fn preview(doc:&Document)->Vec<J>{
 mod tests{
  use super::*;
  fn bytes(r:AcResult)->Result<Vec<u8>,String>{let status=r.status;let v=if r.len==0{vec![]}else{unsafe{std::slice::from_raw_parts(r.ptr,r.len).to_vec()}};super::super::ac_result_free(r);if status==0{Ok(v)}else{Err(String::from_utf8_lossy(&v).into())}}
- fn edit(input:&[u8],request:J)->Result<Vec<u8>,String>{let request=request.to_string();bytes(ac_docx_edit(input.as_ptr(),input.len(),request.as_ptr(),request.len()))}
+ pub(super) fn edit(input:&[u8],request:J)->Result<Vec<u8>,String>{let request=request.to_string();bytes(ac_docx_edit(input.as_ptr(),input.len(),request.as_ptr(),request.len()))}
+ #[test]
+ fn docx_citation_and_reused_source_survive_reopening() {
+     let mut doc = Document::new();
+     doc.body = ["A😀B","Second"].map(|s|Arc::new(Block::Para(Paragraph::with_text(s,CharProps::default())))).into();
+     let raw = wordcraft_docx::write(&doc).unwrap();
+     let mut add = json!({"action":"cite","block":0,"end":2,"title":"Книга","author":"Автор","year":"2026"});
+     assert!(edit(&raw,add.clone()).is_err());
+     add["end"]=json!(3);
+     let saved = edit(&raw,add).unwrap();
+     let reopened = wordcraft_docx::read(&saved).unwrap();
+     assert_eq!(references::summary(&reopened)["sources"][0]["title"],"Книга");
+     assert_eq!(reopened.body[0].as_para().unwrap().plain_text(),"A😀(Автор, 2026)B");
+     assert!(edit(&saved,json!({"action":"cite","block":1,"tag":"missing"})).is_err());
+     let tag = &reopened.sources[0].tag;
+     let reused = edit(&saved,json!({"action":"cite","block":1,"tag":tag})).unwrap();
+     let doc = wordcraft_docx::read(&reused).unwrap();
+     assert_eq!(doc.sources.len(),1);
+     assert!(matches!(&doc.body[1].as_para().unwrap().objects[0],wordcraft_doc::InlineObject::Field{instr,..} if instr.trim()==format!("CITATION {tag}")));
+ }
+
+ #[test]
+ fn docx_notes_threads_and_toc_survive_reopening() {
+     let mut doc = Document::new();
+     let mut heading = Paragraph::with_text("Глава", CharProps::default());
+     heading.props.outline_level = Some(0);
+     doc.body = vec![Arc::new(Block::Para(heading))];
+     for line in ["Text 😀!", "Notes"] {
+         doc.body.push(Arc::new(Block::Para(Paragraph::with_text(line, CharProps::default()))));
+     }
+     let raw = wordcraft_docx::write(&doc).unwrap();
+     assert!(edit(&raw, json!({"action":"add_comment","block":1,"start":6,"text":"split"})).is_err());
+     let note = edit(&raw, json!({"action":"footnote","block":2,"end":2,"text":"Источник"})).unwrap();
+     let comment = edit(&note, json!({"action":"add_comment","block":1,"start":5,"end":7,"text":"Edit?"})).unwrap();
+     let first = references::summary(&wordcraft_docx::read(&comment).unwrap());
+     let id = first["comments"][0]["id"].as_u64().unwrap();
+     let reply = edit(&comment, json!({"action":"reply_comment","id":id,"text":"Да"})).unwrap();
+     let closed = edit(&reply, json!({"action":"resolve_comment","id":id,"resolved":true})).unwrap();
+     let toc = json!({"action":"insert_toc","text":"Оглавление"});
+     let saved = edit(&closed,toc.clone()).unwrap();
+     let reopened = wordcraft_docx::read(&saved).unwrap();
+     let review = references::summary(&reopened);
+     assert_eq!(review["comments"][0]["text"],"Edit?");
+     assert_eq!(review["comments"][0]["resolved"],true);
+     assert_eq!(review["comments"][1]["parent"],review["comments"][0]["id"]);
+     assert_eq!(review["comments"][1]["text"],"Да");
+     assert_eq!(review["footnotes"][0]["text"],"Источник");
+     assert_eq!(review["hasToc"],true);
+     let view = preview(&reopened);
+     assert_eq!(view[1]["text"],"Глава");
+     assert_eq!(view[review["comments"][0]["block"].as_u64().unwrap() as usize]["text"],"Text 😀!");
+     assert!(edit(&saved,toc).is_err());
+ }
+ #[test]
+ fn image_paragraph_survives_reopen_and_keeps_adjacent_text() {
+     let mut doc = Document::new();
+     doc.body = ["A","B"].iter().map(|s| Arc::new(Block::Para(
+         Paragraph::with_text(s, CharProps::default())))).collect();
+     let original = wordcraft_docx::write(&doc).unwrap();
+     let mut request = crate::pictures::sample();
+     request["block"] = json!(0);
+     let saved = edit(&original,request.clone()).unwrap();
+     let reopened = wordcraft_docx::read(&saved).unwrap();
+     let mut view = preview(&reopened);
+     let media = pictures::attach(&reopened, &mut view);
+     assert_eq!(view[0]["text"], "A");
+     assert_eq!(view[2]["text"], "B");
+     assert_eq!(media[view[1]["picture"]["key"].as_str().unwrap()],request["png"]);
+     request["png"] = json!("broken");
+     assert!(edit(&original,request).is_err());
+ }
+ #[test]
+ fn page_settings_survive_reopening_in_all_sections() {
+     let mut doc = Document::new();
+     let mut first = Paragraph::with_text("First", CharProps::default());
+     first.section = Some(Box::default());
+     doc.body = vec![Arc::new(Block::Para(first)),
+         Arc::new(Block::Para(Paragraph::with_text("Second", CharProps::default())))];
+     let mut bytes = wordcraft_docx::write(&doc).unwrap();
+     for (option, value) in [("orientation", json!(true)), ("size", json!("A5")),
+                             ("columns", json!(2)), ("margin", json!(15))] {
+         bytes = edit(&bytes, json!({"action":"page_setup","option":option,"value":value})).unwrap();
+     }
+     let reopened = wordcraft_docx::read(&bytes).unwrap();
+     for section in [&reopened.last_section, reopened.body[0].as_para().unwrap().section.as_deref().unwrap()] {
+         assert!(section.landscape);
+         assert!((section.page_h - 419.55).abs() < 0.1);
+         assert!((section.margin_left - 42.52).abs() < 0.1);
+         assert_eq!(section.columns.count, 2);
+     }
+     assert!(edit(&bytes,json!({"action":"page_setup","option":"columns","value":0})).is_err());
+ }
  #[test]
  fn page_break_before_roundtrips_with_text_and_style_overrides() {
      let mut doc = Document::new();
@@ -694,6 +823,14 @@ mod tests{
   assert_eq!(preview(&wordcraft_docx::read(&one).unwrap())[0]["text"],"До X / cat 😀");
   assert_eq!(preview(&wordcraft_docx::read(&styled).unwrap())[0]["text"],text);
   assert!(edit(&styled,json!({"action":"replace_one","block":0,"start":3,"end":6,"find":"dog","replacement":"X"})).is_err());
+ }
+ #[test]fn whole_words_apply_to_both_single_and_bulk_replacements() {
+  let text="акт контракт акт2";
+  let raw=bytes(super::super::ac_docx_create(text.as_ptr(),text.len())).unwrap();
+  let out=edit(&raw,json!({"action":"replace_all","find":"акт","replacement":"отчёт","wholeWords":true})).unwrap();
+  assert_eq!(preview(&wordcraft_docx::read(&out).unwrap())[0]["text"],"отчёт контракт акт2");
+  assert!(edit(&raw,json!({"action":"replace_one","block":0,"start":9,"end":12,
+      "find":"акт","replacement":"x","wholeWords":true})).is_err());
  }
  #[test]fn replacement_limits_and_document_protection_are_atomic(){
   let text="a".repeat(10001);let original=bytes(super::super::ac_docx_create(text.as_ptr(),text.len())).unwrap();

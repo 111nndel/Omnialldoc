@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../l10n/app_strings.dart';
 import '../platform/document_files.dart';
 import '../ui/plain_text_actions.dart';
+import 'document_range_panel.dart';
 import 'pdf_page_renderer.dart';
 
 String pdfTextFilename(String pdfName, {int? page}) {
@@ -36,18 +37,82 @@ class PdfTextExportDialog extends StatefulWidget {
   State<PdfTextExportDialog> createState() => _PdfTextExportDialogState();
 }
 
+enum _Scope { current, list, all }
+
 class _PdfTextExportDialogState extends State<PdfTextExportDialog> {
   static const _previewLimit = 12000;
   static const _exportLimit = 2 * 1024 * 1024;
-  bool _whole = false, _busy = false, _stop = false, _incomplete = false;
+  bool _busy = false, _stop = false, _incomplete = false;
+  final _input = TextEditingController();
+  _Scope _scope = _Scope.current;
+  List<int>? _pages;
+
+  // Per dialog only. Never retain images, coordinates, partial or failed OCR.
+  final _cache = <int, String>{};
+  int _cachedChars = 0;
+  static const _cacheLimit = 256 * 1024;
   int _processed = 0;
   String? _result;
   bool _failed = false;
 
-  int get _count => _whole ? widget.pageCount : 1;
+  int get _count => switch (_scope) {
+    _Scope.current => 1,
+    _Scope.all => widget.pageCount,
+    _Scope.list => _pages?.length ?? 0,
+  };
+
+  int _pageAt(int i) => switch (_scope) {
+    _Scope.current => widget.page,
+    _Scope.all => i,
+    _Scope.list => _pages![i],
+  };
+
+  String get _filename {
+    if (_scope == _Scope.all) return pdfTextFilename(widget.filename);
+    if (_count == 1) return pdfTextFilename(widget.filename, page: _pageAt(0));
+    final name = pdfTextFilename(widget.filename);
+    return name.replaceFirst(RegExp(r'\.txt$'), '-pages.txt');
+  }
+
+  @override
+  void dispose() {
+    _input.dispose();
+    super.dispose();
+  }
+
+  Future<PdfReadingText> _read(int page) async {
+    final hit = _cache.remove(page);
+    if (hit != null) {
+      _cache[page] = hit;
+      return (text: hit, truncated: false);
+    }
+    final result = await widget.readPage(page);
+    var text = result.text.trim();
+    final recognize = widget.recognizePage;
+    if (mounted &&
+        !_stop &&
+        text.isEmpty &&
+        !result.truncated &&
+        recognize != null) {
+      text = (await recognize(page)).text.trim();
+    }
+    if (mounted &&
+        !_stop &&
+        !result.truncated &&
+        text.isNotEmpty &&
+        text.length <= _cacheLimit) {
+      while (_cache.length >= 32 || _cachedChars + text.length > _cacheLimit) {
+        _cachedChars -= _cache.remove(_cache.keys.first)!.length;
+      }
+      _cache[page] = text;
+      _cachedChars += text.length;
+    }
+    return (text: text, truncated: result.truncated);
+  }
 
   Future<void> _extract() async {
-    if (_busy) return;
+    if (_busy || _count == 0) return;
+    FocusManager.instance.primaryFocus?.unfocus();
     setState(() {
       _result = null;
       _failed = false;
@@ -56,22 +121,15 @@ class _PdfTextExportDialogState extends State<PdfTextExportDialog> {
       _stop = false;
       _processed = 0;
     });
-    final first = _whole ? 0 : widget.page;
     final output = StringBuffer();
     var incomplete = false;
     try {
       for (var i = 0; i < _count; i++) {
         if (!mounted || _stop) break;
-        final page = first + i;
-        final result = await widget.readPage(page);
+        final result = await _read(_pageAt(i));
         if (!mounted || _stop) break;
-        var text = result.text.trim();
+        final text = result.text;
         incomplete |= result.truncated;
-        final recognize = widget.recognizePage;
-        if (text.isEmpty && !result.truncated && recognize != null) {
-          text = (await recognize(page)).text.trim();
-          if (!mounted || _stop) break;
-        }
         if (text.isNotEmpty) {
           final separator = output.isEmpty ? '' : '\n\n';
           final remaining = _exportLimit - output.length - separator.length;
@@ -112,10 +170,13 @@ class _PdfTextExportDialogState extends State<PdfTextExportDialog> {
     );
   }
 
-  void _setScope(bool whole) {
-    if (_whole == whole) return;
+  void _setScope(_Scope scope) {
+    if (_busy) return;
     setState(() {
-      _whole = whole;
+      _scope = scope;
+      _pages = scope == _Scope.list
+          ? parsePageList(_input.text, widget.pageCount)
+          : null;
       _result = null;
       _failed = false;
       _incomplete = false;
@@ -127,7 +188,9 @@ class _PdfTextExportDialogState extends State<PdfTextExportDialog> {
     final result = _result;
     return AlertDialog(
       scrollable: true,
-      title: UiText(widget.djvu ? 'Извлечь текст из DjVu' : 'Извлечь текст из PDF'),
+      title: UiText(
+        widget.djvu ? 'Извлечь текст из DjVu' : 'Извлечь текст из PDF',
+      ),
       content: SizedBox(
         width: 480,
         child: Column(
@@ -137,16 +200,30 @@ class _PdfTextExportDialogState extends State<PdfTextExportDialog> {
               Wrap(
                 spacing: 8,
                 children: [
-                  for (final (whole, label) in [
-                    (false, 'Текущая страница'),
-                    (true, widget.djvu ? 'Весь документ' : 'Весь PDF'),
+                  for (final (scope, label) in [
+                    (_Scope.current, 'Текущая страница'),
+                    (_Scope.all, widget.djvu ? 'Весь документ' : 'Весь PDF'),
+                    if (widget.pageCount <= 10000)
+                      (_Scope.list, 'Страницы по списку'),
                   ])
                     ChoiceChip(
                       label: UiText(label),
-                      selected: whole == _whole,
-                      onSelected: _busy ? null : (_) => _setScope(whole),
+                      selected: scope == _scope,
+                      onSelected: _busy
+                          ? null
+                          : (selected) {
+                              if (selected) _setScope(scope);
+                            },
                     ),
                 ],
+              ),
+            if (_scope == _Scope.list)
+              PageListInput(
+                controller: _input,
+                count: widget.pageCount,
+                enabled: !_busy,
+                invalid: _input.text.isNotEmpty && _pages == null,
+                onChanged: (_) => _setScope(_Scope.list),
               ),
             if (_busy) ...[
               const SizedBox(height: 12),
@@ -155,7 +232,7 @@ class _PdfTextExportDialogState extends State<PdfTextExportDialog> {
             ],
             if (_failed)
               UiText(
-                'Не удалось извлечь текст со страницы ${(_whole ? 0 : widget.page) + _processed + 1}.',
+                'Не удалось извлечь текст со страницы ${_pageAt(_processed) + 1}.',
               ),
             if (result != null) ...[
               const SizedBox(height: 12),
@@ -172,10 +249,7 @@ class _PdfTextExportDialogState extends State<PdfTextExportDialog> {
                 const SizedBox(height: 12),
                 PlainTextActions(
                   text: () => result,
-                  name: pdfTextFilename(
-                    widget.filename,
-                    page: _whole ? null : widget.page,
-                  ),
+                  name: _filename,
                   saveData: widget.saveData,
                 ),
               ],
@@ -195,7 +269,7 @@ class _PdfTextExportDialogState extends State<PdfTextExportDialog> {
           )
         else
           FilledButton(
-            onPressed: _extract,
+            onPressed: _count == 0 ? null : _extract,
             child: const UiText('Получить текст'),
           ),
       ],

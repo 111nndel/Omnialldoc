@@ -12,7 +12,9 @@ import '../ui/office_tool_sections.dart';
 import '../ui/editor_tools.dart';
 import '../ui/page_reading.dart';
 import 'document_backend.dart';
+import 'picture_panel.dart';
 import 'deck_search_panel.dart';
+import 'deck_table_panel.dart';
 import 'document_history.dart';
 import 'document_range_panel.dart';
 import '../ui/editor_file_title.dart';
@@ -96,7 +98,7 @@ class _NativeDeckScreenState extends State<NativeDeckScreen>
       widget.backend ?? NativeDocumentBackend.tryOpen(NativeDocumentKind.deck);
   final history = DocumentHistory();
   Uint8List? data;
-  List<Map<String, dynamic>> slides = [];
+  List<Map<String, dynamic>> slides = [], layouts = [], themes = [];
   List<Size> slideSizes = [];
   String filename = 'Новая презентация.pptx';
   int index = 0;
@@ -149,6 +151,10 @@ class _NativeDeckScreenState extends State<NativeDeckScreen>
       data = bytes;
       _pictures.clear();
       slides = next;
+      themes = (report['themes'] as List? ?? const [])
+          .map((t) => Map<String, dynamic>.from(t as Map)).toList();
+      layouts = (report['layouts'] as List? ?? const [])
+          .map((l) => Map<String, dynamic>.from(l as Map)).toList();
       pageW = (report['width'] as num?)?.toDouble() ?? 960;
       pageH = (report['height'] as num?)?.toDouble() ?? 540;
       if (!pageW.isFinite || pageW <= 0) pageW = 960;
@@ -287,15 +293,17 @@ class _NativeDeckScreenState extends State<NativeDeckScreen>
   void insertText() =>
       beginText('Новый текстовый блок', {'action': 'add_text', 'slide': index});
 
-  Future<void> insertShape({String? preset, int? source}) => action(() async {
+  Future<void> insertShape({String? preset, int? source, Map<String,dynamic>? request}) => action(() async {
     if (data == null) return;
     await applyPendingText();
     if (!mounted) return;
     final previous = data!, slide = index;
     final update = await engine!.editAndInspect(previous, {
-      'action': source == null ? 'add_shape' : 'duplicate_shape',
       'slide': slide,
-      if (source == null) 'preset': preset else 'shape': source,
+      if (request != null) ...request else ...{
+        'action': source == null ? 'add_shape' : 'duplicate_shape',
+        if (source == null) 'preset': preset else 'shape': source,
+      },
     });
     final shapes = (update.preview['slides'] as List)[slide]['shapes'] as List;
     final id = shapes.last['id'] as int;
@@ -374,13 +382,17 @@ class _NativeDeckScreenState extends State<NativeDeckScreen>
   }
 
   Future<void> editObject(Map<String, dynamic> patch) => action(() async {
-    final id = selectedObject;
-    final background = patch['action'] == 'slide_background';
+    final id = patch['action'] == 'edit_table' ? patch['shape'] as int : selectedObject;
+    final background = const {'slide_background', 'slide_theme', 'slide_master', 'slide_size'}
+        .contains(patch['action']);
     if ((!background && id == null) || data == null) return;
     final slide = index;
     try {
       await applyPendingText();
-      if (!mounted || slide != index || id != selectedObject) return;
+      if (!mounted || slide != index ||
+          (patch['action'] != 'edit_table' && id != selectedObject)) {
+        return;
+      }
       final previous = data!;
       final update = await engine!.editAndInspect(previous, {
         ...patch,
@@ -393,11 +405,205 @@ class _NativeDeckScreenState extends State<NativeDeckScreen>
         selected: slide,
         changed: true,
       );
-      if (mounted) history.push(previous, position: slide);
+      if (mounted) {
+        history.push(previous, position: slide);
+        if (patch['action'] == 'edit_table') {
+          setState(() => selectedObject = id);
+          toolPanel.currentState?.setExpanded(false);
+        }
+      }
     } finally {
       if (mounted) cancelObjectDrag();
     }
   });
+
+  EditorTool animationTool() {
+    final current = slides.isEmpty ? null : slides[index];
+    final steps = current?['entrances'];
+    final shape = current == null ? null : selectedShape;
+    final step = steps is List
+        ? steps
+              .whereType<Map>()
+              .where((s) => s['shape'] == selectedObject)
+              .firstOrNull
+        : null;
+    return EditorTool(
+      'Анимация объекта',
+      Icons.animation,
+      children: [
+        if (steps == null)
+          EditorTool(
+            'Сложная анимация',
+            Icons.lock_outline,
+            inline: true,
+            builder: (_) =>
+                const UiText('Сложная анимация сохранена без изменений'),
+          )
+        else if (!objectEditing || shape?['movable'] != true)
+          EditorTool(
+            'Выбрать фигуру',
+            Icons.open_with,
+            inline: true,
+            builder: (_) => const UiText(
+              'Включите «Правка объектов» и выберите фигуру на слайде.',
+            ),
+          )
+        else ...[
+          for (final (label, effect) in [
+            ('Появление', 'appear'),
+            ('Плавное появление', 'fade'),
+            ('Приближение', 'zoom'),
+            ('Без анимации', 'none'),
+          ])
+            EditorTool(
+              label,
+              (step?['effect'] ?? 'none') == effect
+                  ? Icons.check
+                  : Icons.play_arrow,
+              onPressed: busy || (step?['effect'] ?? 'none') == effect
+                  ? null
+                  : () => editObject({
+                      'action': 'object_animation',
+                      'effect': effect,
+                    }),
+            ),
+        ],
+      ],
+    );
+  }
+
+  Widget tablePanel(BuildContext context) {
+    if (slides.isEmpty) return const SizedBox.shrink();
+    final canAdd = slides[index]['canAddShape'] != false;
+    final images = <int, (int, int)>{};
+    if (canAdd) {
+      for (final (source, slide) in slides.indexed) {
+        for (final shape in slide['shapes'] as List? ?? const []) {
+          if (shape['reusable'] == true) {
+            images.putIfAbsent(shape['imageId'] as int, () => (source, shape['id'] as int));
+          }
+        }
+      }
+    }
+    final entries = images.entries.toList(growable: false);
+    return DeckTablePanel(
+      key: ValueKey((data, index, 'table')),
+      shapes: slides[index]['shapes'] as List? ?? const [],
+      selected: selectedObject,
+      canAdd: canAdd,
+      apply: busy ? null : (request) => request['action'] == 'edit_table'
+          ? editObject(request) : insertShape(request: request),
+      pictures: entries.isEmpty ? null : SizedBox(
+        height: 84,
+        child: ListView.builder(
+          scrollDirection: Axis.horizontal,
+          itemCount: entries.length,
+          itemExtent: 100,
+          itemBuilder: (_, i) {
+            final (source, shape) = entries[i].value;
+            final id = entries[i].key;
+            return Semantics(
+              button: true,
+              label: [tr(context, 'Слайд'), source + 1, tr(context, 'Изображение'), i + 1].join(' '),
+              child: InkWell(
+                onTap: busy ? null : () => insertShape(request: {
+                  'action': 'reuse_picture', 'source': source, 'shape': shape, 'imageId': id,
+                }),
+                child: Padding(
+                  padding: const EdgeInsets.all(4),
+                  child: _DeckPicture(source: (slides, source, id), thumbnail: true,
+                    load: () => _picture(source, id)),
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  EditorTool masterTool() => EditorTool(
+    'Образцы и размер',
+    Icons.aspect_ratio_outlined,
+    builder: (_) {
+      if (slides.isEmpty) return const SizedBox.shrink();
+      final slide = slides[index];
+      final show = slide['graphics'] != false;
+      void master(int layout, bool graphics) => editObject({
+        'action': 'slide_master', 'layout': layout, 'graphics': graphics,
+      });
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        const UiText('Размер всех слайдов'),
+        Wrap(spacing: 8, runSpacing: 4, children: [
+          for (final (label, w, h) in [
+            ('16:9',960,540), ('4:3',720,540), ('16:10',720,450),
+            ('1:1',540,540), ('9:16',540,960),
+          ])
+            ChoiceChip(
+              label: Text(label),
+              selected: pageW == w && pageH == h,
+              onSelected: busy || pageW == w && pageH == h ? null
+                  : (_) => editObject({'action':'slide_size','preset':label}),
+            ),
+        ]),
+        const UiText('Объекты впишутся в новый размер. Проверьте переносы текста.'),
+        SwitchListTile(
+          title: const UiText('Графика образца на этом слайде'),
+          value: show,
+          onChanged: busy || slide['layout']==null ? null
+              : (v) => master(slide['layout'] as int, v),
+        ),
+        const UiText('Применить макет к текущему слайду'),
+        for (final (i, layout) in layouts.indexed)
+          ListTile(
+            title: Text((layout['name'] as String? ?? '').trim().isEmpty
+                ? '${tr(context, 'Макет')} ${i+1}' : layout['name'] as String),
+            subtitle: Text([layout['master'],layout['theme']].whereType<String>()
+                .where((s)=>s.isNotEmpty).toSet().join(' · ')),
+            trailing: layout['id']==slide['layout'] ? const Icon(Icons.check) : null,
+            onTap: busy || layout['id']==slide['layout'] ? null
+                : () => master(layout['id'] as int, show),
+          ),
+      ]);
+    },
+  );
+
+  EditorTool themeTool() => EditorTool(
+    'Тема',
+    Icons.palette_outlined,
+    builder: (_) => Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const UiText('Тема для слайдов с общим образцом'),
+        for (final theme in themes)
+          ListTile(
+            title: Text(theme['name'] as String),
+            subtitle: Text(theme['font'] as String? ?? ''),
+            leading: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final color in theme['colors'] as List? ?? const [])
+                  Container(
+                    width: 10,
+                    height: 24,
+                    color: DocumentColors.explicitRgb(color),
+                  ),
+              ],
+            ),
+            trailing:
+                slides.isNotEmpty && slides[index]['theme'] == theme['name']
+                ? const Icon(Icons.check)
+                : null,
+            onTap: busy || slides.isEmpty
+                ? null
+                : () => editObject({
+                    'action': 'slide_theme',
+                    'theme': theme['name'],
+                  }),
+          ),
+      ],
+    ),
+  );
 
   EditorTool fillTool({bool background = false}) {
     final shape = selectedShape;
@@ -651,6 +857,7 @@ class _NativeDeckScreenState extends State<NativeDeckScreen>
     int? last,
     int? target,
     bool toEnd = false,
+    int? layout,
     bool? hidden,
     String? effect,
     Map<String, dynamic>? replacement,
@@ -672,6 +879,7 @@ class _NativeDeckScreenState extends State<NativeDeckScreen>
     final to = toEnd ? slides.length - 1 : target;
     final update = await engine!.editAndInspect(previous, {
       'action': command,
+      'layout': ?layout,
       'slide': start,
       'hidden': ?hidden,
       'effect': ?effect,
@@ -680,12 +888,13 @@ class _NativeDeckScreenState extends State<NativeDeckScreen>
         'find': replacement['find'],
         'replacement': replacement['replacement'],
         'notes': replacement['notes'],
+        'wholeWords': ?replacement['wholeWords'],
       },
       'to': ?to,
     });
     final selected = switch (command) {
       'replace_text' || 'slide_visibility' || 'slide_transition' => previousIndex,
-      'duplicate_slide' => end + 1,
+      'duplicate_slide' || 'insert_layout' => end + 1,
       'reverse_slides' => index >= start && index <= end ? start + end - index : index,
       _ => to!,
     };
@@ -694,7 +903,7 @@ class _NativeDeckScreenState extends State<NativeDeckScreen>
     if (replacement != null) message('Текст презентации обновлён');
   });
 
-  Future<void> present({bool fromStart = false, bool preview = false}) =>
+  Future<void> present({bool fromStart = false, bool preview = false, bool speaker = false}) =>
       action(() async {
         await applyPendingText();
         if (!mounted || slides.isEmpty) return;
@@ -712,10 +921,11 @@ class _NativeDeckScreenState extends State<NativeDeckScreen>
         await Navigator.of(context).push<void>(MaterialPageRoute<void>(
           fullscreenDialog: true,
           builder: (_) => _SlideShow(
+            speaker: speaker,
             slides: slides,
             order: order,
             first: first,
-            buildSlide: (i) => slideCanvas(slideIndex: i, presenting: true),
+            buildSlide: (i,step) => slideCanvas(slideIndex: i, presenting: true, step: step),
           ),
         ));
       });
@@ -768,12 +978,19 @@ class _NativeDeckScreenState extends State<NativeDeckScreen>
     int? slideIndex,
     bool allowEdit = false,
     bool presenting = false,
+    int? step,
   }) {
     final colors = presenting ? DocumentColors.light : DocumentColors.of(context);
     final slideNumber = slideIndex ?? index;
     final current = slides[slideNumber];
     final raw = current['shapes'];
     final shapes = raw is List ? raw.whereType<Map>() : const <Map>[];
+    final entrances = current['entrances'] as List? ?? const [];
+    final effects = <int,Map>{
+      if (step != null)
+        for (final (i, entry) in entrances.whereType<Map>().indexed)
+          entry['shape'] as int: {...entry, 'shown': i < step},
+    };
     final interactive = slideIndex == null || allowEdit;
     final editing = interactive && slideNumber == index && objectEditing;
     return AspectRatio(
@@ -791,7 +1008,7 @@ class _NativeDeckScreenState extends State<NativeDeckScreen>
                       ((shape['text']?.toString() ?? '').isNotEmpty ||
                           shape['fillRgb'] != null ||
                           shape['strokeRgb'] != null ||
-                          shape['imageId'] is int))
+                          shape['table'] is Map || shape['imageId'] is int))
                     _paintShape(
                       shape,
                       w,
@@ -800,6 +1017,7 @@ class _NativeDeckScreenState extends State<NativeDeckScreen>
                       slide: slideNumber,
                       interactive: interactive,
                       thumbnail: !interactive && !presenting,
+                      effect: effects[shape['id']],
                       editing: editing,
                       preview: editing && shape['id'] == selectedObject
                           ? preview
@@ -888,6 +1106,7 @@ class _NativeDeckScreenState extends State<NativeDeckScreen>
     required bool interactive,
     required bool thumbnail,
     required bool editing,
+    Map? effect,
     Rect? preview,
   }) {
     final original = shapeRect(shape), rect = preview ?? original;
@@ -917,7 +1136,9 @@ class _NativeDeckScreenState extends State<NativeDeckScreen>
             .toLowerCase() ??
         '';
     final isOval = geometry.contains('ellipse') || geometry.contains('oval');
-    final radius = geometry.contains('round') ? BorderRadius.circular(12) : null;
+    final radius = geometry.contains('round')
+        ? BorderRadius.circular(12)
+        : null;
     final border = BorderSide(
       color:
           (picked ? Theme.of(context).colorScheme.primary : stroke) ??
@@ -926,7 +1147,8 @@ class _NativeDeckScreenState extends State<NativeDeckScreen>
               : Colors.transparent),
       width: picked ? 2 : (stroke == null ? 0.7 : 1.5),
     );
-    final surface = fill ?? DocumentColors.explicitRgb(slides[slide]['backgroundRgb']);
+    final surface =
+        fill ?? DocumentColors.explicitRgb(slides[slide]['backgroundRgb']);
     final ink = surface == null
         ? (colors.dark ? colors.ink : const Color(0xff273341))
         : colors.readableInk(
@@ -935,65 +1157,85 @@ class _NativeDeckScreenState extends State<NativeDeckScreen>
                 : const Color(0xff273341),
             surface,
           );
-    return Positioned(
-      left: x,
-      top: y,
-      width: w,
-      height: h,
-      child: GestureDetector(
-        key: interactive ? ValueKey('deck-object-$slide-$id') : null,
-        behavior: canDrag ? HitTestBehavior.opaque : null,
-        onTap: canDrag
-            ? () => setState(() => selectedObject = id)
-            : interactive && editable && !editing
-            ? () {
-                selectSlide(slide);
-                changeText(shape);
-              }
-            : null,
-        onPanStart: canDrag ? (_) => beginObjectDrag(id, original) : null,
-        onPanUpdate: canDrag
-            ? (event) => updateObjectDrag(event.delta, width, height)
-            : null,
-        onPanEnd: canDrag ? (_) => finishObjectDrag() : null,
-        onPanCancel: canDrag ? cancelObjectDrag : null,
-        child: Container(
-          clipBehavior: Clip.hardEdge,
-          padding: EdgeInsets.all(text.isEmpty ? 0 : 4),
-          decoration: isOval
-              ? ShapeDecoration(color: fill, shape: OvalBorder(side: border))
-              : BoxDecoration(
-                  color: fill,
-                  borderRadius: radius,
-                  border: Border.fromBorderSide(border),
-                ),
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              if (shape['imageId'] case final int id)
-                _DeckPicture(
-                  source: (slides, slide, id),
-                  thumbnail: thumbnail,
-                  load: () => _picture(slide, id),
-                ),
-              if (text.isNotEmpty)
-                Align(
-                  alignment: Alignment.topLeft,
-                  child: Text(
-                    text,
-                    maxLines: 8,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: ink,
-                      fontSize: (width / 960 * 19).clamp(8.0, 24.0),
-                    ),
+    final content = GestureDetector(
+      key: interactive ? ValueKey('deck-object-$slide-$id') : null,
+      behavior: canDrag ? HitTestBehavior.opaque : null,
+      onTap: canDrag
+          ? () => setState(() => selectedObject = id)
+          : interactive && editable && !editing
+          ? () {
+              selectSlide(slide);
+              changeText(shape);
+            }
+          : null,
+      onPanStart: canDrag ? (_) => beginObjectDrag(id, original) : null,
+      onPanUpdate: canDrag
+          ? (event) => updateObjectDrag(event.delta, width, height)
+          : null,
+      onPanEnd: canDrag ? (_) => finishObjectDrag() : null,
+      onPanCancel: canDrag ? cancelObjectDrag : null,
+      child: Container(
+        clipBehavior: Clip.hardEdge,
+        padding: EdgeInsets.all(text.isEmpty ? 0 : 4),
+        decoration: isOval
+            ? ShapeDecoration(
+                color: fill,
+                shape: OvalBorder(side: border),
+              )
+            : BoxDecoration(
+                color: fill,
+                borderRadius: radius,
+                border: Border.fromBorderSide(border),
+              ),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            if (shape['table'] case final Map table)
+              CustomPaint(painter: DeckTablePreview(table, ink)),
+            if (shape['imageId'] case final int id)
+              _DeckPicture(
+                source: (slides, slide, id),
+                thumbnail: thumbnail,
+                load: () => _picture(slide, id),
+              ),
+            if (text.isNotEmpty)
+              Align(
+                alignment: Alignment.topLeft,
+                child: Text(
+                  text,
+                  maxLines: 8,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: ink,
+                    fontSize: (width / 960 * 19).clamp(8.0, 24.0),
                   ),
                 ),
-            ],
-          ),
+              ),
+          ],
         ),
       ),
     );
+    Widget child = content;
+    if (effect != null) {
+      final shown = effect['shown'] == true;
+      if (MediaQuery.disableAnimationsOf(context) ||
+          effect['effect'] == 'appear') {
+        child = Visibility(visible: shown, child: content);
+      } else {
+        child = TweenAnimationBuilder<double>(
+          key: ValueKey('deck-entrance-$slide-$id'),
+          tween: Tween(begin: 0.0, end: shown ? 1.0 : 0.0),
+          duration: Duration(
+            milliseconds: (effect['ms'] as int? ?? 500).clamp(0, 2500),
+          ),
+          child: content,
+          builder: (_, t, body) => effect['effect'] == 'zoom'
+              ? Transform.scale(scale: t, child: body)
+              : Opacity(opacity: t, child: body),
+        );
+      }
+    }
+    return Positioned(left: x, top: y, width: w, height: h, child: child);
   }
 
   @override
@@ -1180,6 +1422,31 @@ class _NativeDeckScreenState extends State<NativeDeckScreen>
       },
       exclude: {'Текст'},
       overrides: {
+        'Изображение': EditorTool('Изображение', Icons.image_outlined,
+          builder: (_) => PicturePanel(
+            key: ValueKey((data,index)),
+            apply: busy || slides.isEmpty || slides[index]['canAddShape'] == false
+                ? null : (request) => insertShape(request: request),
+          ),
+        ),
+        'Макет': EditorTool(
+          'Макет', Icons.dashboard_outlined,
+          builder: (_) => Column(children: [
+            const UiText('Вставить слайд после текущего'),
+            if (layouts.isEmpty) const UiText('В файле нет макетов'),
+            for (var i = 0; i < layouts.length; i++)
+              ListTile(
+                title: Text((layouts[i]['name'] as String? ?? '').trim().isEmpty
+                    ? '${tr(context, 'Макет')} ${i + 1}' : layouts[i]['name'] as String),
+                onTap: busy || slides.length >= 256 ? null
+                    : () => changeSlides('insert_layout', layout: layouts[i]['id'] as int),
+              ),
+          ]),
+        ),
+        'Режим докладчика': EditorTool(
+          'Режим докладчика', Icons.co_present_outlined,
+          onPressed: busy || slides.isEmpty ? null : () => present(speaker: true),
+        ),
         'С начала': EditorTool(
           'С начала', Icons.slideshow,
           onPressed: busy || slides.isEmpty ? null : () => present(fromStart: true),
@@ -1238,6 +1505,11 @@ class _NativeDeckScreenState extends State<NativeDeckScreen>
           ),
         ),
         'Формат объекта': fillTool(),
+        'Таблицы и медиа': EditorTool('Таблицы и медиа', Icons.table_chart_outlined,
+          builder: tablePanel),
+        'Тема': themeTool(),
+        'Образцы и размер': masterTool(),
+        'Анимация объекта': animationTool(),
         'Фон слайда': fillTool(background: true),
         'Удалить объект': EditorTool(
           'Удалить объект', Icons.delete_outline,
@@ -1623,7 +1895,9 @@ class _NativeDeckScreenState extends State<NativeDeckScreen>
 
 
 class _SlideShow extends StatefulWidget {
+  final bool speaker;
   const _SlideShow({
+    required this.speaker,
     required this.slides,
     required this.order,
     required this.first,
@@ -1632,7 +1906,7 @@ class _SlideShow extends StatefulWidget {
   final List<Map<String, dynamic>> slides;
   final List<int> order;
   final int first;
-  final Widget Function(int) buildSlide;
+  final Widget Function(int, int?) buildSlide;
 
   @override
   State<_SlideShow> createState() => _SlideShowState();
@@ -1644,10 +1918,27 @@ class _SlideShowState extends State<_SlideShow> {
   double drag = 0;
   bool controls = true;
 
+  int step = 0;
+  int get count =>
+      (widget.slides[widget.order[position]]['entrances'] as List?)?.length ??
+      0;
+
+  void advance(int direction) {
+    if (direction > 0 && step < count || direction < 0 && step > 0) {
+      setState(() => step += direction);
+      return;
+    }
+    go(position + direction);
+  }
+
   void go(int next) {
     if (next < 0 || next >= widget.order.length || next == position) return;
     setState(() {
       previous = widget.order[position];
+      step = next < position
+          ? (widget.slides[widget.order[next]]["entrances"] as List?)?.length ??
+                0
+          : 0;
       position = next;
     });
   }
@@ -1658,10 +1949,10 @@ class _SlideShowState extends State<_SlideShow> {
       case LogicalKeyboardKey.arrowRight:
       case LogicalKeyboardKey.pageDown:
       case LogicalKeyboardKey.space:
-        go(position + 1);
+        advance(1);
       case LogicalKeyboardKey.arrowLeft:
       case LogicalKeyboardKey.pageUp:
-        go(position - 1);
+        advance(-1);
       case LogicalKeyboardKey.home:
         go(0);
       case LogicalKeyboardKey.end:
@@ -1674,18 +1965,44 @@ class _SlideShowState extends State<_SlideShow> {
     return KeyEventResult.handled;
   }
 
+  Widget speakerFrame(int slide) {
+    final notes = widget.slides[slide]['notes'] as String?;
+    final next = position + 1;
+    return Column(children: [
+      Expanded(child: IgnorePointer(child: frame(slide))),
+      Expanded(child: Material(
+        child: ListView(
+          key: ValueKey(('speaker', slide)),
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 68),
+          children: [
+            if (notes == null) const UiText('Заметки недоступны')
+            else if (notes.trim().isEmpty) const UiText('Нет заметок')
+            else Text(notes),
+            if (next < widget.order.length) ...[
+              const Divider(),
+              const UiText('Следующий слайд'),
+              SizedBox(height: 130, child: Center(
+                child: IgnorePointer(child: widget.buildSlide(widget.order[next],null)),
+              )),
+            ],
+          ],
+        ),
+      )),
+    ]);
+  }
+
   Widget frame(int slide) {
     final info = widget.slides[slide], effect = info['transition'];
     final current = Center(
       key: ValueKey(('deck-show-slide', slide)),
-      child: widget.buildSlide(slide),
+      child: widget.buildSlide(slide,step),
     );
     if (MediaQuery.disableAnimationsOf(context) ||
         !const {'fade', 'push', 'wipe'}.contains(effect)) {
       return current;
     }
     final ms = (info['durationMs'] as int? ?? 0).clamp(0, 2500);
-    final old = previous == null ? null : Center(child: widget.buildSlide(previous!));
+    final old = previous == null ? null : Center(child: widget.buildSlide(previous!,null));
     return ClipRect(
       child: TweenAnimationBuilder<double>(
         key: ValueKey(slide),
@@ -1730,9 +2047,9 @@ class _SlideShowState extends State<_SlideShow> {
                   final edges = MediaQuery.paddingOf(context);
                   final x = d.localPosition.dx / (screen.width - edges.horizontal);
                   if (x < 0.3) {
-                    go(position - 1);
+                    advance(-1);
                   } else if (x > 0.7) {
-                    go(position + 1);
+                    advance(1);
                   } else {
                     setState(() => controls = !controls);
                   }
@@ -1741,9 +2058,9 @@ class _SlideShowState extends State<_SlideShow> {
                 onHorizontalDragUpdate: (d) => drag += d.delta.dx,
                 onHorizontalDragEnd: (d) {
                   final dx = drag.abs() >= 24 ? drag : (d.primaryVelocity ?? 0) / 12;
-                  if (dx.abs() >= 24) go(position + (dx < 0 ? 1 : -1));
+                  if (dx.abs() >= 24) advance(dx < 0 ? 1 : -1);
                 },
-                child: IgnorePointer(child: frame(slide)),
+                child: widget.speaker ? speakerFrame(slide) : IgnorePointer(child: frame(slide)),
               ),
               if (controls)
                 Align(
@@ -1758,14 +2075,14 @@ class _SlideShowState extends State<_SlideShow> {
                         IconButton(
                           color: Colors.white, disabledColor: Colors.white38,
                           tooltip: tr(context, 'Предыдущий слайд'),
-                          onPressed: position > 0 ? () => go(position - 1) : null,
+                          onPressed: position > 0 || step > 0 ? () => advance(-1) : null,
                           icon: const Icon(Icons.chevron_left),
                         ),
                         Flexible(child: UiText('Слайд ${slide + 1} из ${widget.slides.length}')),
                         IconButton(
                           color: Colors.white, disabledColor: Colors.white38,
                           tooltip: tr(context, 'Следующий слайд'),
-                          onPressed: position + 1 < widget.order.length ? () => go(position + 1) : null,
+                          onPressed: position + 1 < widget.order.length || step < count ? () => advance(1) : null,
                           icon: const Icon(Icons.chevron_right),
                         ),
                         IconButton(

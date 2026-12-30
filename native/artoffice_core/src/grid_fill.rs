@@ -33,7 +33,7 @@ pub(super) fn edit(mut wb: Workbook, sheet: usize, address: &str, request: &Json
             let changed = transform_cells(&mut wb, sheet, range, |text| {
                 let mut output = String::with_capacity(text.len());
                 edit.start(text, 0..text.len()).append(text, 0, &mut output);
-                Ok(output)
+                Ok(Some(output))
             })?;
             if !changed && pending.is_none() { return Err("No visible text changed".into()); }
             true
@@ -41,9 +41,19 @@ pub(super) fn edit(mut wb: Workbook, sheet: usize, address: &str, request: &Json
         Some("replace_text") => {
             let mut plan = super::text_edit::Replacement::parse(request)?;
             let changed = transform_cells(&mut wb, sheet, range, |text| {
-                let count = plan.spans(text)?.len();
-                if plan.result_len(text.len(), count) > 65535 { return Err("Cell text too long".into()); }
-                Ok(text.replace(plan.find, plan.with))
+                let spans = plan.spans(text)?;
+                if spans.is_empty() { return Ok(None); }
+                let bytes = plan.result_len(text.len(), spans.len());
+                if bytes > 65535 { return Err("Cell text too long".into()); }
+                let mut output = String::with_capacity(bytes);
+                let mut cursor = 0;
+                for (start, end) in spans {
+                    output.push_str(&text[cursor..start]);
+                    output.push_str(plan.with);
+                    cursor = end;
+                }
+                output.push_str(&text[cursor..]);
+                Ok(Some(output))
             })?;
             if !changed { return Err("No editable matches".into()); }
             true
@@ -281,13 +291,13 @@ fn split_columns(wb: &mut Workbook, sheet: usize, range: RangeRef, mode: Option<
 
 fn transform_cells(
     wb: &mut Workbook, sheet: usize, range: RangeRef,
-    mut transform: impl FnMut(&str) -> Result<String, String>,
+    mut transform: impl FnMut(&str) -> Result<Option<String>, String>,
 ) -> Result<bool, String> {
     let sh = wb.sheet_mut(sheet).unwrap();
     let mut changed = false;
     for at in range.iter() {
         let Some(Value::Text(text)) = literal(sh, at) else { continue };
-        let output = transform(text)?;
+        let Some(output) = transform(text)? else { continue };
         if output == text.as_ref() { continue; }
         if output.len() > 65535 || output.encode_utf16().count() > 32767 {
             return Err("Cell text too long".into());
@@ -476,6 +486,11 @@ mod tests {
         assert_eq!(sh.value(at("B1")), Value::text("=яб="));
         assert!(sh.cell(at("B1")).unwrap().formula.is_none());
         assert!(sh.cell(at("B2")).unwrap().formula.is_some());
+        req["wholeWords"] = json!(true);
+        req["value"] = json!("10яб10 10");
+        let filtered = workbook(&invoke(&raw, req.clone()).unwrap()).unwrap();
+        assert_eq!(filtered.sheet(0).unwrap().value(at("B1")), Value::text("10яб10 ="));
+        assert!(filtered.sheet(0).unwrap().cell(at("B2")).unwrap().formula.is_some());
         req["find"] = json!("missing");
         assert!(invoke(&raw, req).is_err());
     }

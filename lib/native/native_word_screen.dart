@@ -19,6 +19,11 @@ import 'word_table.dart';
 import 'word_navigation_panel.dart';
 import 'document_history.dart';
 import 'document_backend.dart';
+import 'picture_panel.dart';
+import 'word_references.dart';
+import 'word_revisions.dart';
+import 'imported_filename.dart';
+import 'dart:io';
 import '../ui/editor_file_title.dart';
 import '../ui/editor_startup.dart';
 import '../workspace/bookmarks.dart';
@@ -62,6 +67,31 @@ class _NativeWordScreenState extends State<NativeWordScreen>
     if (mounted) setState(() {});
   }
 
+  bool reading = false, pageEditable = true;
+  bool get tracking => review['tracking']==true;
+  bool canType(Map block) => block['editable']==true || tracking && block['trackable']==true;
+  Map<String,dynamic> typedText(int id) => {
+    'action':'paragraph', 'block':id,'text':inline.text,
+    if(tracking) 'date':DateTime.now().toUtc().toIso8601String(),
+  };
+
+  Future<List<Map>?> compareCopy() async {
+    if(busy || operationPending || inlineDirty || engine==null) return null;
+    final snapshot=document;
+    final path=await widget.files.open(EditorKind.word);
+    if(!mounted || path==null || document!=snapshot) return null;
+    final file=File(path);
+    if(await file.length()>64*1024*1024) throw const FormatException('File too large');
+    final copy=await prepareOfficeCopy(EditorKind.word,await file.readAsBytes(),
+      pickedFilename(path,EditorKind.word));
+    if(!mounted || document!=snapshot) return null;
+    final second=await engine!.inspect(copy.bytes);
+    if(!mounted || document!=snapshot) return null;
+    return (second['blocks'] as List).cast<Map>();
+  }
+
+  int zoom = 100;
+
   void queueDraft() {
     if (draftQueued || restoringDraft || widget.draft == null) return;
     draftQueued = true;
@@ -71,12 +101,14 @@ class _NativeWordScreenState extends State<NativeWordScreen>
       if (!mounted || restoringDraft || bytes == null) return;
       widget.draft!.live?.move({
         'anchor':_anchorBlock,'offset':_scrollOffset,
+        if (reading) 'reading': true,
+        if (zoom != 100) 'zoom': zoom,
         'block':activeBlock ?? selectedBlock,'cursor':inline.selection.extentOffset,
       });
       widget.draft!.update(
         bytes: bytes,
         pending: inlineDirty && activeBlock != null
-              ? {'action':'paragraph', 'block':activeBlock,'text':inline.text} : null,
+              ? typedText(activeBlock!) : null,
         apply: (command) => engine!.edit(bytes,command),
         name: filename,
         dirty: changed || inlineDirty,
@@ -162,6 +194,9 @@ class _NativeWordScreenState extends State<NativeWordScreen>
   void restorePosition() {
     final position = widget.draft?.live?.position;
     if (position == null || position.isEmpty || blocks.isEmpty) return;
+    reading = position['reading'] == true;
+    final scale = position['zoom'];
+    if (scale is int && scale >= 75 && scale <= 200) zoom = scale;
     _positionAt(
       (position['anchor'] as int? ?? 0).clamp(0, blocks.length - 1),
       (position['offset'] as num? ?? 0).toDouble(),
@@ -173,10 +208,14 @@ class _NativeWordScreenState extends State<NativeWordScreen>
   }
 
   int findCursor = -1;
+  bool wholeWords = false;
+  Map<String,dynamic> review = const {};
+  Map<String,Uint8List> pictures = const {};
   WordDocumentIndex textIndex = WordDocumentIndex(const []);
   int? navigationTarget;
   List<WordFindMatch> get findMatches => textIndex.find(
     findText.text,
+    wholeWords: wholeWords,
     draftBlock: inlineDirty ? activeBlock : null,
     draft: inlineDirty ? inline.text : null,
   );
@@ -218,6 +257,7 @@ class _NativeWordScreenState extends State<NativeWordScreen>
       'action': all ? 'replace_all' : 'replace_one',
       'find': findText.text,
       'replacement': replacement,
+      if (wholeWords) 'wholeWords': true,
       if (!all) ...{
         'block': match.block,
         'start': match.start,
@@ -303,6 +343,13 @@ class _NativeWordScreenState extends State<NativeWordScreen>
           },
         ),
         Text(tr(context, 'Точное совпадение с учётом регистра')),
+        WholeWordsOption(
+          value: wholeWords,
+          onChanged: busy || operationPending ? null : (value) => setState(() {
+            wholeWords = value;
+            findCursor = -1;
+          }),
+        ),
         if (tables > 0)
           const UiText('Содержимое таблиц пока не участвует в поиске'),
         Text('${tr(context, 'Совпадений')}: ${matches.length}'),
@@ -416,7 +463,7 @@ class _NativeWordScreenState extends State<NativeWordScreen>
         final updated = await engine!.editAndInspect(previous, {
           'action': 'paragraph',
           'block': id,
-          if (editing && inlineDirty) 'text': inline.text,
+          if (editing && inlineDirty) ...typedText(id),
           if (patch.containsKey('char') || patch.containsKey('case')) ...{
             'start': selection.isValid && !selection.isCollapsed
                 ? selection.start
@@ -430,7 +477,8 @@ class _NativeWordScreenState extends State<NativeWordScreen>
         await updatePreview(updated.bytes, preview: updated.preview);
         if (!mounted) return false;
         history.push(previous);
-        if (editing) {
+        if (editing && tracking) finish=true;
+        if (editing && !tracking) {
           final updatedBlock = blocks[textIndex.positionOf(id)!];
           var next = selection;
           if (patch.containsKey('case') && selection.isValid && !selection.isCollapsed) {
@@ -597,6 +645,9 @@ class _NativeWordScreenState extends State<NativeWordScreen>
     setState(() {
       document = bytes;
       textIndex = index;
+      review = (summary['review'] as Map? ?? const {}).cast<String,dynamic>();
+      pictures = (summary['pictures'] as Map? ?? const {}).cast<String,Uint8List>();
+      pageEditable = summary['pageSetup']?['editable'] != false;
       blocks = textIndex.blocks;
       if (newDocument) navigationTarget = null;
       if (newDocument || _anchorBlock >= blocks.length) {
@@ -682,6 +733,28 @@ class _NativeWordScreenState extends State<NativeWordScreen>
     toolPanel.currentState?.setExpanded(false);
   });
 
+  Future<void> editReference(int? id, Map<String, dynamic> request) =>
+      guarded(() async {
+        final previous = document!;
+        final result = await engine!.editAndInspect(previous, {
+          ...request,
+          'block': ?id,
+        });
+        await updatePreview(result.bytes, preview: result.preview);
+        if (!mounted) return;
+        history.push(previous);
+        setState(() {
+          changed = true;
+          if (id != null) selectedBlock = id;
+        });
+        toolPanel.currentState?.setExpanded(false);
+        if (request['action'] == 'insert_toc') {
+          revealBlock(0);
+        } else if (id != null) {
+          revealBlock(request['action'] == 'insert_picture' ? id + 1 : id);
+        }
+      });
+
   Future<void> editTable(int id, Map<String,dynamic> command) => guarded(() async {
     final previous = document!;
     final result = await engine!.editAndInspect(previous, {
@@ -700,7 +773,7 @@ class _NativeWordScreenState extends State<NativeWordScreen>
   Future<void> editParagraph(Map<String, dynamic> block) async {
     if (busy ||
         operationPending ||
-        block['editable'] != true ||
+        !canType(block) ||
         activeBlock == block['block']) {
       return;
     }
@@ -791,7 +864,7 @@ class _NativeWordScreenState extends State<NativeWordScreen>
     final id = state['activeBlock'];
     if (id != null) {
       final block = blocks
-          .where((b) => b['block'] == id && b['editable'] == true)
+          .where((b) => b['block'] == id && canType(b))
           .firstOrNull;
       if (block == null) {
         throw const FormatException(
@@ -832,8 +905,41 @@ class _NativeWordScreenState extends State<NativeWordScreen>
     }
   }
 
+  Future<void> setPageOption(String option, Object value) => guarded(() async {
+    if (document == null || !pageEditable) return;
+    final previous = document!, block = selectedBlock;
+    final updated = await engine!.editAndInspect(previous, {
+      'action': 'page_setup', 'option': option, 'value': value,
+    });
+    if (!mounted) return;
+    await updatePreview(updated.bytes, preview: updated.preview);
+    if (!mounted) return;
+    history.push(previous);
+    setState(() {
+      selectedBlock = block;
+      changed = true;
+    });
+    inform('Параметры применены ко всем разделам документа.');
+  });
+
+  Future<void> setView({bool? read, int? scale}) => guarded(() async {
+    final place = _bookmarkPlace();
+    setState(() {
+      reading = read ?? reading;
+      zoom = scale ?? zoom;
+      _positionAt(place.index, place.offset);
+    });
+    toolPanel.currentState?.setExpanded(false);
+  });
+
+  EditorTool pageOption(String title, String option, Object value, IconData icon) =>
+      EditorTool(title, icon, onPressed: busy || !pageEditable
+          ? null : () => setPageOption(option, value));
+
   Widget editorPanel() {
-    final editing = activeBlock != null && !busy && !operationPending;
+    final editing = activeBlock != null && !busy && !operationPending && !tracking;
+    final canReview = !busy && !operationPending && review['canReview']==true &&
+        document!=null && document!.length<=history.byteBudget;
     final anchor = activeBlock ?? selectedBlock;
     final at = textIndex.positionOf(anchor ?? -1);
     final canEditAnchor =
@@ -933,13 +1039,96 @@ class _NativeWordScreenState extends State<NativeWordScreen>
                 EditorTool(
                   'В конце документа',
                   Icons.post_add,
-                  onPressed: busy ? null : appendParagraph,
+                  onPressed: busy || !pageEditable ? null : appendParagraph,
                 ),
               ],
             ),
           ],
         },
         overrides: {
+          'Исправления': EditorTool('Исправления', Icons.rate_review_outlined,
+            builder: (_) => WordRevisions(
+              blocks: blocks, tracking: tracking,
+              jump: (block)=>jumpToBlock(textIndex.positionOf(block)??-1),
+              apply: canReview ? (request)=>editReference(request['block'] as int?,request) : null,
+            )),
+          'Сравнение и слияние': EditorTool('Сравнение и слияние', Icons.compare_outlined,
+            builder: (_) => inlineDirty ? const UiText('Завершите ввод перед сравнением')
+                : WordComparison(
+                  key: ValueKey(document),
+                  current: blocks,
+                  pick: busy || document==null ? null : compareCopy,
+                  apply: canReview ? (request)=>editReference(null,request) : null,
+                )),
+          for (final (label, mode, icon) in [
+            ('Комментарий','add_comment', Icons.add_comment_outlined),
+            ('Сноска','footnote', Icons.format_list_numbered),
+            ('Цитаты и источники','cite', Icons.format_quote),
+            ('Комментарии','comments', Icons.forum_outlined),
+          ])
+            label: EditorTool(label, icon, builder: (_) => WordReferences(
+              key: ValueKey((document,anchor,mode)),
+              mode: mode,
+              review: review,
+              selection: editing ? cursor : null,
+              onJump: (block) => jumpToBlock(textIndex.positionOf(block) ?? -1),
+              apply: (mode=='comments' ? pageEditable && !busy : canEditAnchor)
+                  ? (request)=>editReference(mode=='comments'?null:anchor,request)
+                  : null,
+            )),
+          'Оглавление': EditorTool('Оглавление', Icons.format_list_bulleted,
+            builder: (_) {
+              final hasHeadings = textIndex.headings.any((h)=>h.level<3);
+              if(review['hasToc']==true) return const UiText('Оглавление уже есть в документе');
+              if(!hasHeadings) return const UiText('Нет заголовков уровней 1–3');
+              return FilledButton(onPressed: busy || !pageEditable ? null
+                  : ()=>editReference(null,{'action':'insert_toc','text':tr(context,'Оглавление')}),
+                child: const UiText('Вставить оглавление в начало'));
+            }),
+          'Изображение': EditorTool('Изображение', Icons.image_outlined,
+            builder: (_) => PicturePanel(
+              key: ValueKey((document,anchor)),
+              apply: canEditAnchor && blocks[at]['sectionEnd'] != true
+                  ? (request) => editReference(anchor,request) : null,
+            ),
+          ),
+          'Поля страницы': EditorTool('Поля страницы', Icons.margin_outlined,
+            children: [
+              for (final mm in [10, 15, 20, 25, 30])
+                pageOption('$mm ${tr(context, 'мм')}', 'margin', mm, Icons.margin_outlined),
+            ],
+          ),
+          'Ориентация': EditorTool('Ориентация', Icons.screen_rotation_outlined,
+            children: [
+              pageOption('Книжная', 'orientation', false, Icons.crop_portrait),
+              pageOption('Альбомная', 'orientation', true, Icons.crop_landscape),
+            ],
+          ),
+          'Размер и колонки': EditorTool('Размер и колонки', Icons.view_column_outlined,
+            children: [
+              for (final size in ['A4', 'A5', 'Letter'])
+                pageOption(size, 'size', size, Icons.description_outlined),
+              for (final n in [1, 2, 3])
+                pageOption(['Одна колонка', 'Две колонки', 'Три колонки'][n-1],
+                    'columns', n, Icons.view_column_outlined),
+              EditorTool('Предпросмотр', Icons.info_outline, inline: true,
+                builder: (_) => const Padding(padding: EdgeInsets.all(14),
+                    child: UiText('В редакторе текст показан в одну колонку.'))),
+            ],
+          ),
+          'Страница / чтение': EditorTool('Страница / чтение', Icons.menu_book_outlined,
+            children: [
+              for (final read in [false, true])
+                EditorTool(read ? 'Чтение' : 'Страница',
+                  reading == read ? Icons.check : Icons.description_outlined,
+                  onPressed: busy ? null : () => setView(read: read)),
+            ],
+          ),
+          'Масштаб': EditorTool('Масштаб', Icons.zoom_in, children: [
+            for (final n in [75, 100, 125, 150, 175, 200])
+              EditorTool('$n%', n == zoom ? Icons.check : Icons.zoom_in,
+                  onPressed: busy ? null : () => setView(scale: n)),
+          ]),
           'Ссылка': EditorTool(
             'Ссылка', Icons.link, builder: (_) => linkPanel(),
           ),
@@ -1192,6 +1381,16 @@ class _NativeWordScreenState extends State<NativeWordScreen>
   }
 
   Widget documentViewport() {
+    final media = MediaQuery.of(context);
+    return MediaQuery(
+      data: media.copyWith(
+        textScaler: TextScaler.linear(media.textScaler.scale(16) / 16 * zoom / 100),
+      ),
+      child: reading ? SelectionArea(child: pageContent()) : pageContent(),
+    );
+  }
+
+  Widget pageContent() {
     final colors = DocumentColors.of(context);
     return ColoredBox(
       color: DocumentColors.surroundOf(context),
@@ -1234,9 +1433,9 @@ class _NativeWordScreenState extends State<NativeWordScreen>
       decoration: BoxDecoration(color: DocumentColors.of(context).paper),
       sliver: SliverPadding(
         padding: EdgeInsets.fromLTRB(
-          26,
+          reading ? 10 : 26,
           before || _anchorBlock == 0 ? _paperPadding : 0,
-          26,
+          reading ? 10 : 26,
           before ? 0 : 32,
         ),
         sliver: SliverList.builder(
@@ -1261,8 +1460,24 @@ class _NativeWordScreenState extends State<NativeWordScreen>
     if (block.containsKey('cells')) {
       return WordTable(
         block: block,
-        edit: busy ? null : (cmd) => editTable(block['block'] as int, cmd),
+        edit: busy || reading ? null : (cmd) => editTable(block['block'] as int, cmd),
       );
+    }
+    if (block['picture'] case {'key': String key, 'w': num w, 'h': num h}) {
+      final image = pictures[key];
+      if (image != null && w > 0 && h > 0) {
+        return KeyedSubtree(
+          key: ValueKey(('word-paragraph', block['block'] as int)),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Center(child: Image.memory(image,
+              width: w * 4 / 3 * zoom / 100, fit: BoxFit.contain,
+              cacheWidth: (w * 4).round().clamp(64, 1440),
+              errorBuilder: (_, _, _) => const Icon(Icons.broken_image_outlined),
+            )),
+          ),
+        );
+      }
     }
     final highlighted = navigationTarget == block['block'];
     final alignment = switch (block['align']) {
@@ -1304,7 +1519,7 @@ class _NativeWordScreenState extends State<NativeWordScreen>
       child: Material(
         color: highlighted ? colors.highlight : Colors.transparent,
         child: InkWell(
-          onTap: busy || block['editable'] != true
+          onTap: busy || reading || !canType(block)
               ? null
               : () => editParagraph(block),
           child: Padding(
@@ -1336,7 +1551,7 @@ class _NativeWordScreenState extends State<NativeWordScreen>
                         text: runs.isEmpty
                             ? (text.isNotEmpty
                                   ? text
-                                  : tr(
+                                  : reading ? '' : tr(
                                       context,
                                       'Коснитесь, чтобы начать писать',
                                     ))

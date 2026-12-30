@@ -12,6 +12,67 @@ import 'package:flutter_test/flutter_test.dart';
 import 'mobile_viewports_test.dart' show pinch;
 
 void main() {
+  testWidgets(
+    'frozen cells stay visible and interactive across a sparse jump',
+    (tester) async {
+      final viewport = GlobalKey<SheetViewportState>();
+      GridWindow? window;
+      (int, int)? tapped;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Center(
+            child: SizedBox(
+              width: 360,
+              height: 260,
+              child: SheetViewport.cells(
+                key: viewport,
+                rowCount: gridMaxRows,
+                columnCount: gridMaxColumns,
+                layout: GridLayout.fromJson({
+                  'freeze': [1, 1],
+                  'defaultRowHeight': 28,
+                  'defaultColumnWidth': 60,
+                }),
+                corner: const SizedBox.shrink(),
+                rowHeaderBuilder: (_, r) => Text('r$r'),
+                columnHeaderBuilder: (_, c) => Text('c$c'),
+                onWindowChanged: (w) => window = w,
+                cellBuilder: (_, r, c) => GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => tapped = (r, c),
+                  child: Text('$r,$c'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      final origin = tester.getTopLeft(
+        find.byKey(const ValueKey(('pane', true, true))),
+      );
+      viewport.currentState!.goToCell(900000, 9000);
+      await tester.pumpAndSettle();
+      expect(window!.contains(0, 0), isTrue);
+      expect(window!.contains(0, 9000), isTrue);
+      expect(window!.contains(900000, 0), isTrue);
+      expect(window!.requestedRows.length, lessThan(40));
+      expect(tester.getTopLeft(find.text('0,0')), origin);
+      expect(
+        tester.getTopLeft(find.text('900000,9000')),
+        origin + const Offset(60, 28),
+      );
+      await tester.tapAt(origin + const Offset(20, 12));
+      expect(tapped, (0, 0));
+      await tester.tapAt(origin + const Offset(80, 12));
+      expect(tapped, (0, 9000));
+      await tester.tapAt(origin + const Offset(20, 40));
+      expect(tapped, (900000, 0));
+      viewport.currentState!.setZoom(.75);
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(find.text('0,0')), origin);
+    },
+  );
+
   testWidgets('panning reuses cells and a new sheet rebuilds their content', (
     tester,
   ) async {

@@ -21,10 +21,10 @@ import sys
 from tempfile import TemporaryDirectory
 import time
 import urllib.request
-from urllib.parse import unquote, urlparse
 from zipfile import ZipFile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from ci.pub_package import package_root
 from structured_ocr import (
     BUILD as STRUCTURED_OCR_BUILD,
     RELEASE_OCR_FIXTURES,
@@ -89,9 +89,8 @@ def screenshot_names(directory):
 
 @contextmanager
 def emulator_onnx_runtime(variant='debug'):
-    config = json.loads((ROOT / '.dart_tool/package_config.json').read_text())
-    package = next(p for p in config['packages'] if p['name'] == 'sherpa_onnx_android_x86_64')
-    source = Path(unquote(urlparse(package['rootUri']).path)) / 'android/src/main/jniLibs/x86_64'
+    package = package_root('sherpa_onnx_android_x86_64', ROOT)
+    source = package / 'android/src/main/jniLibs/x86_64'
     destination = ROOT / f'android/app/src/{variant}/jniLibs/x86_64'
     destination.mkdir(parents=True, exist_ok=True)
     added = []
@@ -349,8 +348,8 @@ def prepare_arm64(private, key, build_tools, output, token):
         env={**os.environ, 'GH_TOKEN': token}, timeout=360)
     info = json.loads((stage / 'build-info.json').read_text())
     previous_version, previous_code, previous_sha256 = (
-        '0.92.0', 2102,
-        '29879b0b2675dd3eae9086079029e7a126a75f83a9b6b12cc214a44bd0c68291',
+        '0.93.0', 2103,
+        'fe08f84a74d98322550db537e70665132625eed42da2f9a1d2383ed117dcccca',
     )
     if info['sourceCommit'] != os.environ['GITHUB_SHA'] or info['versionCode'] <= previous_code:
         raise ValueError('Unexpected ARM64 candidate')
@@ -395,7 +394,10 @@ def arm64_upgrade(adb, output, packages):
     return installed
 
 
-def checks(device, output, *, recognition_only=False, release_ocr_only=False):
+def checks(device, output, *, recognition_only=False, release_ocr_only=False, suite='all'):
+    if suite not in ('all', 'editors', 'app') or (
+            suite != 'all' and (recognition_only or release_ocr_only)):
+        raise ValueError('Invalid Android QA suite')
     if not re.fullmatch(r'emulator-\d+', device):
         raise ValueError('Use a disposable QA emulator')
     artifact_token = os.environ.pop('QA_ARTIFACT_TOKEN', None)
@@ -411,7 +413,7 @@ def checks(device, output, *, recognition_only=False, release_ocr_only=False):
         raise ValueError(f'Expected Android API {expected_api}, got {api}')
     output.mkdir(parents=True, exist_ok=True)
     report = {'device': device, 'api': api, 'abi': abi, 'pageSize': page_size, 'passed': False,
-              'source': os.environ.get('GITHUB_SHA'), 'suites': []}
+              'source': os.environ.get('GITHUB_SHA'), 'suite': suite, 'suites': []}
     logcat = None
     log_stream = None
     try:
@@ -424,28 +426,32 @@ def checks(device, output, *, recognition_only=False, release_ocr_only=False):
             report['structuredOcrReleaseOffline'] = True
             report['passed'] = True
             return
-        manifest = ROOT / 'android/app/src/debug/AndroidManifest.xml'
-        with test_manifest(manifest), emulator_onnx_runtime():
-            start = time.monotonic()
-            directory = integration_check(device, adb, output, recognition_only=recognition_only)
-            report['integrationSeconds'] = round(time.monotonic() - start, 1)
-            report['gigaamMicrophone'] = True
-            report['structuredOcrOffline'] = True
-            report['offlineModelPreparation'] = True
-            report['paddleV6Offline'] = True
-            if recognition_only:
-                release_structured_ocr_check(adb, sdk, output)
-                report['structuredOcrReleaseOffline'] = True
-                report['passed'] = True
-                return
-            screenshots = screenshot_names(directory)
-            for suite in SUITES:
-                captures = [name for name in screenshots if name.startswith(suite + '-')]
-                if not captures:
-                    raise RuntimeError(f'Missing editor screenshots for {suite}')
-                report['suites'].append({'name': suite, 'passed': True, 'screenshots': captures})
-            print(f"Editor checks: {len(SUITES)} groups, {len(screenshots)} screenshots, "
-                  f"{report['integrationSeconds']} seconds including offline recognition", flush=True)
+        if suite != 'app':
+            manifest = ROOT / 'android/app/src/debug/AndroidManifest.xml'
+            with test_manifest(manifest), emulator_onnx_runtime():
+                start = time.monotonic()
+                directory = integration_check(device, adb, output, recognition_only=recognition_only)
+                report['integrationSeconds'] = round(time.monotonic() - start, 1)
+                report['gigaamMicrophone'] = True
+                report['structuredOcrOffline'] = True
+                report['offlineModelPreparation'] = True
+                report['paddleV6Offline'] = True
+                if recognition_only:
+                    release_structured_ocr_check(adb, sdk, output)
+                    report['structuredOcrReleaseOffline'] = True
+                    report['passed'] = True
+                    return
+                screenshots = screenshot_names(directory)
+                for group in SUITES:
+                    captures = [name for name in screenshots if name.startswith(group + '-')]
+                    if not captures:
+                        raise RuntimeError(f'Missing editor screenshots for {group}')
+                    report['suites'].append({'name': group, 'passed': True, 'screenshots': captures})
+                print(f"Editor checks: {len(SUITES)} groups, {len(screenshots)} screenshots, "
+                      f"{report['integrationSeconds']} seconds including offline recognition", flush=True)
+        if suite == 'editors':
+            report['passed'] = True
+            return
         # Rebuild from the real application after manifest restoration. This
         # ordinary APK is used only for QA, not for signed release publication.
         # Flutter drive may retain test app data, unlike flutter test. Start the
@@ -539,7 +545,8 @@ def checks(device, output, *, recognition_only=False, release_ocr_only=False):
         (output / 'summary.json').write_text(json.dumps(report, indent=2) + '\n')
         summary = os.environ.get('GITHUB_STEP_SUMMARY')
         if summary:
-            coverage = ('Signed release OCR exercise. ' if release_ocr_only else
+            coverage = ('Ordinary application, import and upgrade checks. ' if suite == 'app' else
+                        'Signed release OCR exercise. ' if release_ocr_only else
                         'Camera, OCR and dictation exercise. ' if recognition_only
                         else f"Completed suites: {len(report['suites'])}/{len(SUITES)}. ")
             with open(summary, 'a') as stream:
@@ -554,6 +561,7 @@ if __name__ == '__main__':
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument('--recognition-only', action='store_true')
     modes.add_argument('--release-ocr-only', action='store_true')
+    modes.add_argument('--suite', choices=('all', 'editors', 'app'), default='all')
     args = parser.parse_args()
     checks(args.device, ROOT / 'build/android-qa', recognition_only=args.recognition_only,
-           release_ocr_only=args.release_ocr_only)
+           release_ocr_only=args.release_ocr_only, suite=args.suite)

@@ -15,15 +15,23 @@ wordcraft-docbin = { path = "../../upstream/staged/wordcraft/v0.22.0-e059dd7ec2d
 wordcraft-formats = { path = "../../upstream/staged/wordcraft/v0.22.0-e059dd7ec2d5/crates/formats" }
 deckcraft-ppt = { path = "../../upstream/staged/deckcraft/v0.21.0-fc21937dcc04/crates/ppt" }
 deckcraft-format = { path = "../../upstream/staged/deckcraft/v0.21.0-fc21937dcc04/crates/format" }
-djvu-rs = { path = "../../upstream/staged/djvu-rs/main-75e7b0552565" }
+djvu-rs = { path = "../../upstream/staged/djvu-rs/main-e73a383a8f09" }
 serde_json = "1"
+getrandom = "0.4"
+zeroize = "1"
+unicode-ident = "1"
 png = "0.18.1"
+base64 = "0.23.1"
 ort = { version = "=2.0.0-rc.13", default-features = false, features = ["load-dynamic", "api-28"] }
 pdfcraft-render = { path = "../../upstream/staged/pdfcraft/v0.23.2-1955e5635f37/crates/render" }
 pdfcraft-cos = { path = "../../upstream/staged/pdfcraft/v0.23.2-1955e5635f37/crates/cos" }
 pdfcraft-model = { path = "../../upstream/staged/pdfcraft/v0.23.2-1955e5635f37/crates/model" }
 pdfcraft-annot = { path = "../../upstream/staged/pdfcraft/v0.23.2-1955e5635f37/crates/annot" }
 pdfcraft-edit = { path = "../../upstream/staged/pdfcraft/v0.23.2-1955e5635f37/crates/edit" }
+pdfcraft-forms = { path = "../../upstream/staged/pdfcraft/v0.23.2-1955e5635f37/crates/forms" }
+pdfcraft-crypt = { path = "../../upstream/staged/pdfcraft/v0.23.2-1955e5635f37/crates/crypt" }
+pdfcraft-redact = { path = "../../upstream/staged/pdfcraft/v0.23.2-1955e5635f37/crates/redact" }
+pdfcraft-sign = { path = "../../upstream/staged/pdfcraft/v0.23.2-1955e5635f37/crates/sign" }
 pdfcraft-fonts = { path = "../../upstream/staged/pdfcraft/v0.23.2-1955e5635f37/crates/fonts" }
 pdfcraft-organize = { path = "../../upstream/staged/pdfcraft/v0.23.2-1955e5635f37/crates/organize" }
 deckcraft-model = { path = "../../upstream/staged/deckcraft/v0.21.0-fc21937dcc04/crates/model" }

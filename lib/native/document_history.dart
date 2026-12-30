@@ -27,17 +27,22 @@ class DocumentHistory {
     _redo.clear();
   }
 
-  void push(Uint8List bytes, {int? position}) {
+  void push(Uint8List bytes, {int? position, String? label}) {
     _redo.clear();
-    _record(_undo, bytes, position: position);
+    _record(_undo, bytes, position: position, label: label);
   }
 
-  void _record(List<_HistoryState> target, Uint8List bytes, {int? position}) {
+  void _record(
+    List<_HistoryState> target,
+    Uint8List bytes, {
+    int? position,
+    String? label,
+  }) {
     if (bytes.length > byteBudget) {
       target.clear();
       return;
     }
-    target.add(_HistoryState(immutableDocumentBytes(bytes), position));
+    target.add(_HistoryState(immutableDocumentBytes(bytes), position, label));
     final other = identical(target, _undo) ? _redo : _undo;
     while (retainedBytes > byteBudget || retainedSteps > stepBudget) {
       if (other.isNotEmpty) {
@@ -48,23 +53,50 @@ class DocumentHistory {
     }
   }
 
-  Uint8List undo(Uint8List current, {int? position}) {
-    if (_undo.isEmpty) throw StateError('No undo state');
-    final value = _undo.removeLast();
-    _record(_redo, current, position: position);
-    return value.bytes;
+  List<String?> labels(bool undo) => (undo ? _undo : _redo).reversed
+      .map((state) => state.label)
+      .toList(growable: false);
+
+  ({Uint8List bytes, int? position})? peek(bool undo, int steps) {
+    final source = undo ? _undo : _redo;
+    if (steps <= 0 || steps > source.length) return null;
+    final target = source[source.length - steps];
+    return (bytes: target.bytes, position: target.position);
   }
 
-  Uint8List redo(Uint8List current, {int? position}) {
-    if (_redo.isEmpty) throw StateError('No redo state');
-    final value = _redo.removeLast();
-    _record(_undo, current, position: position);
-    return value.bytes;
+  Uint8List undo(Uint8List current, {int? position}) =>
+      move(current, undo: true, position: position);
+
+  Uint8List redo(Uint8List current, {int? position}) =>
+      move(current, undo: false, position: position);
+
+  // Detach the entire path first. Recording the outgoing snapshot may evict
+  // distant history when the document grows. The chosen target must survive.
+  Uint8List move(
+    Uint8List current, {
+    required bool undo,
+    int steps = 1,
+    int? position,
+  }) {
+    final source = undo ? _undo : _redo;
+    final target = undo ? _redo : _undo;
+    if (steps <= 0 || steps > source.length) {
+      throw StateError('No such history state');
+    }
+    final path = source.sublist(source.length - steps);
+    source.removeRange(source.length - steps, source.length);
+    for (final value in path.reversed) {
+      _record(target, current, position: position, label: value.label);
+      current = value.bytes;
+      position = value.position;
+    }
+    return current;
   }
 }
 
 class _HistoryState {
-  const _HistoryState(this.bytes, this.position);
+  const _HistoryState(this.bytes, this.position, this.label);
   final Uint8List bytes;
   final int? position;
+  final String? label;
 }

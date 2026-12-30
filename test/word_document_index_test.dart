@@ -2,6 +2,35 @@ import 'package:artofficecraft_mobile/native/word_document_index.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test(
+    'Whole words respect Unicode, literal queries, drafts and cache keys',
+    () {
+      final index = WordDocumentIndex([
+        {'block': 1, 'text': '😀акт, контракт, акт2, _акт, акт\u0301 и акт!'},
+      ]);
+      expect(index.find('акт'), hasLength(6));
+      expect(index.find('акт', wholeWords: true).map((m) => m.start), [
+        2,
+        '😀акт, контракт, акт2, _акт, акт\u0301 и '.length,
+      ]);
+      expect(index.find('акт'), hasLength(6));
+      final result = index.find(
+        'a a',
+        wholeWords: true,
+        draftBlock: 1,
+        draft: 'xa a a',
+      );
+      expect(result.single.start, 3);
+      expect(
+        index
+            .find('C++', wholeWords: true, draftBlock: 1, draft: 'C++, XC++')
+            .single
+            .start,
+        0,
+      );
+    },
+  );
+
   test('Words use body paragraphs and include the active draft once', () {
     final index = WordDocumentIndex([
       {'block': 2, 'text': 'Отчёт — по-русски, 42.'},

@@ -96,6 +96,15 @@ class PdfPagePreviews {
         if (!_closed) {
           final cache = page.thumbnail ? _thumbnails : _pages;
           cache.put(page.index, png);
+          // A thumbnail can join the queue while the visible page renders.
+          // Reuse that page just as we do for a later cache hit.
+          if (!page.thumbnail) {
+            final small = _pending.remove((index: page.index, thumbnail: true));
+            if (small != null) {
+              small.started = true;
+              small.result.complete(png);
+            }
+          }
         }
         preview.result.complete(png);
       } catch (error, stack) {

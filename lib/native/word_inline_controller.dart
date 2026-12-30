@@ -11,14 +11,16 @@ class WordInlineController extends TextEditingController {
   static Color? textColor(Object? value) => DocumentColors.explicitRgb(value);
 
   static TextStyle runStyle(Map run) => TextStyle(
-    color: textColor(run['color']) ??
+    color: run['deleted']==true ? const Color(0xffbf3030)
+        : run['inserted']==true ? const Color(0xff138143)
+        : textColor(run['color']) ??
         (run['link'] == null ? null : const Color(0xff2468bf)),
     backgroundColor: textColor(run['highlight']),
     fontWeight: run['bold'] == true ? FontWeight.bold : FontWeight.normal,
     fontStyle: run['italic'] == true ? FontStyle.italic : FontStyle.normal,
     decoration: TextDecoration.combine([
-      if (run['underline'] == true || run['link'] != null) TextDecoration.underline,
-      if (run['strike'] == true) TextDecoration.lineThrough,
+      if (run['inserted']==true || run['underline'] == true || run['link'] != null) TextDecoration.underline,
+      if (run['deleted']==true || run['strike'] == true) TextDecoration.lineThrough,
     ]),
     fontSize: ((run['size'] as num?)?.toDouble() ?? 12) * 1.33,
   );

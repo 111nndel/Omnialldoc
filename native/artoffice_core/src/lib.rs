@@ -22,6 +22,7 @@ mod deck;
 mod pdf;
 mod pdf_render;
 mod image_ocr;
+mod pictures;
 use wordcraft_doc::{Block, CharProps, Document, Paragraph};
 const MAX_INPUT_BYTES: usize = 64 * 1024 * 1024;
 const MAX_TEXT_BYTES: usize = 4 * 1024 * 1024;
@@ -101,14 +102,24 @@ pub extern "C" fn ac_docx_inspect(data:*const u8,len:usize)->AcResult {
     protect(||{
         let bytes=decode(data,len,MAX_INPUT_BYTES)?;
         let doc=wordcraft_docx::read(bytes).map_err(|e|format!("DOCX read failed: {e}"))?;
-        let blocks = word_edit::preview(&doc);
+        let mut blocks = word_edit::preview(&doc);
         let paragraphs: Vec<_> = blocks.iter().filter(|b| b.get("cells").is_none()).map(|b| b["text"].clone()).collect();
         let mut summary = json!({
             "type":"docx","engine":"wordcraft","mode":"text_preview",
             "tables":doc.body.len()-paragraphs.len(),
-            "warnings":["The preview simplifies table layout and omits images. Saving via append preserves the parsed WordCraft document model, but round-trip fidelity is not yet validated for all DOCX features."]
+            "pageSetup":{"landscape":doc.last_section.landscape,
+                "columns":doc.last_section.columns.count,
+                "editable":!doc.settings.track_changes && doc.settings.protection.is_none() &&
+                    !doc.settings.protect_formatting},
+            "warnings":["The preview simplifies table layout and shows standalone PNG/JPEG images within a memory budget. Saving via append preserves the parsed WordCraft document model, but round-trip fidelity is not yet validated for all DOCX features."]
         });
         summary["paragraphs"] = serde_json::Value::Array(paragraphs);
+        if !doc.media.is_empty() {
+            summary["pictures"] = word_edit::pictures::attach(&doc, &mut blocks);
+        }
+        summary["review"] = word_edit::references::summary(&doc);
+        summary["review"]["tracking"] = json!(doc.settings.track_changes);
+        summary["review"]["canReview"] = json!(doc.settings.protection.is_none() && !doc.settings.protect_formatting);
         summary["blocks"] = serde_json::Value::Array(blocks);
         serde_json::to_vec(&summary).map_err(|e|e.to_string())
     })

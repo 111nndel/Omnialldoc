@@ -11,8 +11,8 @@ rustc --version
 rustup target add "$target"
 python tools/engine_updater.py stage
 python tools/sync_native_pins.py
-# Cargo tests run on the host, so both Android targets would run the same suite.
-if [[ "$target" == aarch64-linux-android ]]; then
+# Host tests run once in the independent verification job.
+if [[ "$target" == aarch64-linux-android && "${HOST_CHECKS_SEPARATE:-}" != true ]]; then
   cargo test --locked --manifest-path native/artoffice_core/Cargo.toml
 fi
 
@@ -22,6 +22,10 @@ variable="${target^^}"
 variable="${variable//-/_}"
 export "CARGO_TARGET_${variable}_LINKER=$sdk/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin/$clang"
 export "CARGO_TARGET_${variable}_RUSTFLAGS=-C link-arg=-Wl,-z,max-page-size=16384"
+export ANDROID_NDK_HOME="$sdk/ndk/28.2.13676358"
+bin="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+export "CC_${target//-/_}=$bin/$clang"
+export "AR_${target//-/_}=$bin/llvm-ar"
 cargo build --locked --release --target "$target" --manifest-path native/artoffice_core/Cargo.toml
 git diff --exit-code -- native/artoffice_core/Cargo.toml native/artoffice_core/Cargo.lock
 mkdir -p build/native-candidate

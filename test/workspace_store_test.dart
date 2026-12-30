@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:artofficecraft_mobile/workspace/editor_kind.dart';
+import 'package:artofficecraft_mobile/workspace/live_document.dart';
 import 'package:artofficecraft_mobile/workspace/workspace_store.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -130,22 +131,22 @@ void main() {
         addTearDown(() => directory.delete(recursive: true));
         final store = WorkspaceStore(directory: directory);
         await store.load();
-        final session = WorkspaceDocumentSession(store, kind);
-        await session.remember(
+        var session = LiveDocument(store, kind);
+        await session.start(
           Uint8List.fromList([1]),
           'First.${kind.extension}',
         );
         final first = session.id;
         await store.toggleFavorite(store.files.single);
-        session.startDocument();
+        session = LiveDocument(store, kind);
         // Same filenames can be different imports; names are not file identities.
-        await session.remember(
+        await session.start(
           Uint8List.fromList([2]),
           'First.${kind.extension}',
         );
         final second = session.id;
         expect(second, isNot(first));
-        await session.remember(
+        await session.save(
           Uint8List.fromList([3]),
           'Saved copy.${kind.extension}',
         );

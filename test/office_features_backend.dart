@@ -38,6 +38,79 @@ class FeaturesBackend implements DocumentBackend {
     if (failEdit) throw StateError('Edit failed');
     final data = decode(bytes);
     switch (request['action']) {
+      case 'chart':
+      case 'pivot':
+      case 'sparkline':
+      case 'table':
+        data['inserted'] = request['action'];
+        if (request['action'] == 'pivot') {
+          data['sheets'].insert(0, {'name':'Report','cells':<String,dynamic>{}});
+        }
+      case 'track_changes':
+        data['review']['tracking'] = request['enabled'];
+      case 'resolve_revision':
+        data['blocks'][request['block']]['revised'] = false;
+      case 'merge_text':
+        for (final change in request['changes']) {
+          data['blocks'][change['block']]['revised'] = true;
+        }
+      case 'add_comment':
+        data['review']={'comments':[{'id':1,'block':request['block'],'text':request['text']}]};
+      case 'cite':
+        data['review']={'sources':[{'title':request['title'],'tag':'Ref1','usable':true}]};
+      case 'footnote':
+        data['review']={'footnotes':[{'block':request['block'],'text':request['text']}]};
+      case 'resolve_comment':
+        data['review']['comments'][0]['resolved']=request['resolved'];
+      case 'insert_toc':
+        data['review']={'hasToc':true};
+      case 'slide_size':
+        data['width'] = 720;
+        data['height'] = 540;
+      case 'slide_master':
+        data['slides'][request['slide']]['layout'] = request['layout'];
+        data['slides'][request['slide']]['graphics'] = request['graphics'];
+      case 'add_table':
+      case 'edit_table':
+        final objects = data['slides'][request['slide']]['shapes'] as List;
+        if (request['action'] == 'add_table') {
+          objects.add({'id': 87, 'name': 'Table 87', 'movable': true,
+            'rect': {'x': 20, 'y': 80, 'w': 600, 'h': 120}});
+        }
+        final grid = request['cells'] as List;
+        objects.last['table'] = {
+          'cells': grid,
+          'widths': List.filled(grid.first.length as int, 100),
+          'heights': List.filled(grid.length, 32),
+        };
+      case 'insert_picture':
+        data['hasPicture']=true;
+        if(data.containsKey('slides')){
+          data['slides'][request['slide']]['shapes'].add({
+            'id':42,'movable':true,'canDelete':true,
+            'rect':{'x':0,'y':0,'w':120,'h':90},
+          });
+        }
+      case 'calc_settings':
+        data['calculation']=request;
+      case 'conditional':
+        data['layout']={'conditional':{
+          if(request['remove']!=true)
+            request['range'] as String:[request['operator'],request['threshold'],request['color']],
+        }};
+      case 'page_setup':
+        data['pageSetup'] = {request['option'] as String: request['value']};
+      case 'cell_note':
+        data['sheets'][request['sheet']]['cells'][request['address']] = {
+          'comment': request['text'], 'input':'', 'display':'',
+        };
+      case 'fill_form':
+        for (final change in request['changes']) {
+          final field = data['form']['items'].firstWhere((f)=>f['name']==change['name']);
+          field['current']=change['value'];
+        }
+      case 'draw':
+        data['pages'][request['page']]['drawing'] = request['drawing'];
       case 'split_paragraph':
       case 'join_next':
       case 'paragraph_down':
@@ -82,6 +155,11 @@ class FeaturesBackend implements DocumentBackend {
         data['paragraphs'] = (data['blocks'] as List)
             .map((b) => b['text'])
             .toList();
+      case 'sheet_protection':
+        final target = data['sheets'][request['sheet']];
+        target['protected'] = target['sheetProtected'] = request['protect'];
+        target['passwordRequired'] = request['protect'] == true &&
+            (request['password'] as String).isNotEmpty;
       case 'sheet_structure':
         if (request['value'] != null) {
           data['sheets'][request['sheet']]['cells'][request['address']] = {
@@ -96,6 +174,8 @@ class FeaturesBackend implements DocumentBackend {
               'cells': <String, dynamic>{},
             });
             data['activeSheet'] = sheets.length - 1;
+          case 'freeze':
+            data['layout'] = {'freeze': request['mode']=='row' ? [1,0] : null};
           case 'gridlines':
             data['layout'] = {
               ...?data['layout'] as Map?,
@@ -130,6 +210,13 @@ class FeaturesBackend implements DocumentBackend {
         final shapes = data['slides'][request['slide']]['shapes'] as List;
         shapes.firstWhere((s) => s['id'] == request['shape'])['text'] =
             request['text'];
+      case 'slide_theme':
+        data['slides'][request['slide']]['theme']=request['theme'];
+      case 'object_animation':
+        data['slides'][request['slide']]['entrances']=[
+          if(request['effect']!='none')
+            {'shape':request['shape'],'effect':request['effect'],'ms':500},
+        ];
       case 'add_shape':
         final shapes = data['slides'][request['slide']]['shapes'] as List;
         shapes.add({

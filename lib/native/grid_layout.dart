@@ -141,14 +141,22 @@ class GridLayout {
     this.rows,
     this.columns,
     List<GridMerge> merges, {
+    this.frozenRows = 0,
+    this.frozenColumns = 0,
     this.showGridlines = true,
     this.usedBounds,
+    this.charts = const [],
+    this.pivots = const [],
+    this.sparks = const {},
     this.tables = const [],
+    this.integerRules = const {},
+    this.conditional = const {},
   }) : merges = List.unmodifiable(merges);
   factory GridLayout.fromJson(Map? json) {
     List<List<num>> runs(String key) => (json?[key] as List? ?? [])
         .map((v) => List<num>.from(v as List))
         .toList();
+    final analysis=json?['analysis'] as Map? ?? const {};
     return GridLayout(
       GridAxis(
         gridMaxRows,
@@ -166,6 +174,20 @@ class GridLayout {
                 GridMerge(v[0] as int, v[1] as int, v[2] as int, v[3] as int),
           )
           .toList(),
+      charts: (analysis['charts'] as List? ?? const []).whereType<Map>().toList(),
+      pivots: (analysis['pivots'] as List? ?? const []).whereType<Map>().toList(),
+      sparks: (analysis['sparks'] as Map? ?? const {}).cast<String,Map>(),
+      conditional: {
+        for (final entry in (json?['conditional'] as Map? ?? const {}).entries)
+          if (entry.value case [String op, num threshold, String color])
+            entry.key as String: (op,threshold.toDouble(),color),
+      },
+      integerRules: {
+        for (final entry in (json?['integerRules'] as Map? ?? const {}).entries)
+          if (entry.value case [int lo, int hi]) entry.key as String: (lo, hi),
+      },
+      frozenRows: (json?['freeze']?[0] as int? ?? 0).clamp(0, gridMaxRows - 1),
+      frozenColumns: (json?['freeze']?[1] as int? ?? 0).clamp(0, gridMaxColumns - 1),
       showGridlines: json?['showGridlines'] != false,
       tables: (json?['tables'] as List? ?? [])
           .map(
@@ -186,7 +208,12 @@ class GridLayout {
   }
   final GridAxis rows, columns;
   final List<GridMerge> merges;
+  final List<Map> charts,pivots;
+  final Map<String,Map> sparks;
   final List<GridBounds> tables;
+  final Map<String, (int, int)> integerRules;
+  final Map<String, (String, double, String)> conditional;
+  final int frozenRows, frozenColumns;
   final bool showGridlines;
   final GridBounds? usedBounds;
 

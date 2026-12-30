@@ -11,7 +11,7 @@ pub(super) fn edit(mut wb: Workbook, sheet: usize, address: &str, req: &Json) ->
     let target = wb.sheet(sheet).ok_or("Sheet index out of bounds")?;
     if wb.protected_structure { return Err("Workbook structure is protected".into()); }
     let op = req["operation"].as_str().ok_or("Missing sheet operation")?;
-    if matches!(op, "gridlines" | "tab_color") && target.protection.is_some() {
+    if matches!(op, "gridlines" | "tab_color" | "freeze") && target.protection.is_some() {
         return Err("Protected sheet appearance cannot be changed".into());
     }
     let index = |key: &str| req[key].as_u64().and_then(|v| usize::try_from(v).ok())
@@ -31,6 +31,16 @@ pub(super) fn edit(mut wb: Workbook, sheet: usize, address: &str, req: &Json) ->
         "delete" => "home.deleteSheet",
         "hide" => "sheet.hide",
         "unhide" => { params["sheet"] = json!(index("target")?); "sheet.unhide" }
+        "freeze" => match req["mode"].as_str() {
+            Some("row") => "view.freezeTopRow",
+            Some("column") => "view.freezeFirstColumn",
+            Some("clear") => "view.unfreezePanes",
+            Some("cell") if active.row != 0 || active.col != 0 => {
+                params["cell"] = json!(address);
+                "view.freezePanes"
+            }
+            _ => return Err("Invalid pane selection".into()),
+        },
         "gridlines" => {
             params["on"] = json!(req["on"].as_bool().ok_or("Missing gridlines visibility")?);
             "view.gridlines"
@@ -97,6 +107,23 @@ mod tests {
         let data = unsafe { std::slice::from_raw_parts(result.ptr, result.len) }.to_vec();
         let status = result.status; crate::ac_result_free(result);
         if status == 0 { Ok(data) } else { Err(String::from_utf8_lossy(&data).into_owned()) }
+    }
+    #[test]
+    fn freeze_roundtrips_selection_pending_value_and_clear() {
+        let mut bytes = write(&source()).unwrap();
+        for (mode, expected) in [("cell", Some((2,1))), ("row", Some((1,0))),
+                                  ("column", Some((0,1))), ("clear", None)] {
+            bytes = invoke(&bytes, json!({"operation":"freeze","mode":mode,
+                "address":"B3","value":"42"})).unwrap();
+            let wb = workbook(&bytes).unwrap();
+            assert_eq!(wb.sheets[0].freeze, expected);
+            assert_eq!(wb.sheets[1].freeze, None);
+            assert_eq!(wb.sheets[0].value(at("B3")), Value::number(42.0));
+        }
+        assert!(invoke(&bytes, json!({"operation":"freeze","mode":"cell"})).is_err());
+        let mut wb = source();
+        wb.protected_structure = true;
+        assert!(edit(wb,0,"B3",&json!({"operation":"freeze","mode":"row"})).is_err());
     }
     #[test]
     fn appearance_roundtrips_per_sheet_and_keeps_pending_input() {

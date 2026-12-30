@@ -11,6 +11,7 @@ import 'package:artofficecraft_mobile/ui/sheet_viewport.dart';
 import 'grid_editing_test.dart' as grid;
 
 class WindowGrid extends grid.MemoryGrid implements GridDocuments {
+  int reused = 0;
   int reads = 0, inFlight = 0, maxInFlight = 0;
   Completer<void>? nextRead, nextEdit;
   final states = <Map<String, String>>[{}];
@@ -75,12 +76,15 @@ class WindowGrid extends grid.MemoryGrid implements GridDocuments {
   Future<Map<String, dynamic>> gridView(
     Uint8List bytes,
     GridWindow w,
-    String selected,
-  ) async {
+    String selected, {
+    bool reuseLayout = false,
+  }) async {
     reads++;
+    if (reuseLayout) reused++;
     inFlight++;
     if (inFlight > maxInFlight) maxInFlight = inFlight;
     final result = view(bytes, w, selected), gate = nextRead;
+    if (reuseLayout) result.remove('layout');
     nextRead = null;
     try {
       if (gate != null) await gate.future;
@@ -245,6 +249,7 @@ void main() {
         await tester.pump(const Duration(milliseconds: 16));
       }
       expect(backend.reads, reads + 1);
+      expect(backend.reused, greaterThan(0));
       expect(backend.maxInFlight, 1);
       gate.complete();
       await tester.pump();

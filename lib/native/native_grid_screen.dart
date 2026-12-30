@@ -11,11 +11,16 @@ import '../workspace/draft_store.dart';
 import 'dart:async';
 
 import 'document_history.dart';
+import 'grid_protection.dart';
 import '../ui/office_tool_sections.dart';
 import '../ui/editor_tools.dart';
 import 'document_backend.dart';
 import 'grid_window.dart';
 import 'grid_view_cache.dart';
+import 'grid_review.dart';
+import 'grid_analysis.dart';
+import '../ui/grid_plot.dart';
+import 'grid_rules.dart';
 import 'grid_selection.dart';
 import 'grid_clipboard.dart';
 import 'grid_filter_panel.dart';
@@ -109,6 +114,7 @@ class _NativeGridScreenState extends State<NativeGridScreen>
   String filename = 'Книга.xlsx', selected = 'A1';
   int sheetIndex = 0;
   bool modified = false, busy = false, structureProtected = false;
+  Map<String,dynamic> calculation = const {};
   final input = TextEditingController();
   final history = DocumentHistory();
   final _findText = TextEditingController();
@@ -463,6 +469,13 @@ class _NativeGridScreenState extends State<NativeGridScreen>
       await task();
     } catch (e) {
       tip(switch (e) {
+        FormatException(message: 'Could not unlock sheet') =>
+          'Не удалось снять защиту. Проверьте пароль.',
+        FormatException(message: 'Could not protect sheet') => 'Не удалось защитить лист',
+        FormatException(message: 'Invalid worksheet password') => 'Недопустимый пароль листа',
+        FormatException(message: 'Overlapping validation') => 'У диапазона уже есть другое правило проверки.',
+        FormatException(message: 'Missing validation') => 'Для этого диапазона нет правила целых чисел.',
+        FormatException(message: 'Integer outside allowed range') => 'Введите целое число в разрешённых границах.',
         FormatException(message: 'No editable matches') => 'Совпадений не найдено',
         FormatException(message: 'Too many matches; narrow the search') => 'Слишком много совпадений — уточните запрос',
         FormatException(message: 'No visible numbers changed') => 'В видимых ячейках нет чисел для изменения.',
@@ -661,6 +674,7 @@ class _NativeGridScreenState extends State<NativeGridScreen>
         : GridLayout.fromJson(parsed['layout'] as Map?);
     sheets = parsedSheets(parsed);
     structureProtected = parsed['structureProtected'] == true;
+    calculation = (parsed['calculation'] as Map? ?? const {}).cast<String,dynamic>();
 
     final selectedRecord = Map<String, dynamic>.from(
       parsed['selection'] as Map? ?? {},
@@ -751,7 +765,8 @@ class _NativeGridScreenState extends State<NativeGridScreen>
     final address = selected;
     _loadingView.value = true;
     try {
-      final parsed = await bridge!.inspectGrid(bytes, window, address);
+      final parsed = await bridge!.inspectGrid(bytes, window, address,
+          reuseLayout: viewCache.isBoundTo(bytes, window.sheet));
       if (mounted &&
           !busy &&
           identical(bytes, book) &&
@@ -809,7 +824,8 @@ class _NativeGridScreenState extends State<NativeGridScreen>
       rangeSelection = null;
       rangeInput.clear();
     }
-    history.push(previous, position: sheetIndex);
+    history.push(previous, position: sheetIndex,
+        label: [sheets[sheetIndex]['name'], selected].join(' · '));
     install(updated.bytes, updated.preview, window);
     if (resetView) gridViewport.currentState?.reset();
     if(widget.draft?.live==null) await rememberCurrent();
@@ -997,16 +1013,42 @@ class _NativeGridScreenState extends State<NativeGridScreen>
       'style': style,
     });
   });
-  Future<void> restore(bool undo) => run(() async {
+  Future<void> changeProtection(bool protect, String password) => run(() async {
+    if (book == null || structureProtected) return;
+    await flushInput();
+    if (!mounted) return;
+    final window = loadedWindow;
+    final updated = await bridge!.editAndInspectGrid(book!, {
+      'action': 'sheet_protection',
+      'sheet': sheetIndex,
+      'address': selected,
+      'protect': protect,
+      'password': password,
+    }, window, selected);
+    if (!mounted) return;
+    final next = parsedSheets(updated.preview);
+    if (next[sheetIndex]['sheetProtected'] != protect) {
+      throw FormatException(protect ? 'Could not protect sheet' : 'Could not unlock sheet');
+    }
+    viewTimer?.cancel();
+    install(updated.bytes, updated.preview, window);
+    // A snapshot from before the change must never undo a new protection.
+    history.clear();
+    if (widget.draft?.live == null) await rememberCurrent();
+    if (!mounted) return;
+    toolPanel.currentState?.setExpanded(false);
+    tip(protect ? 'Лист защищён' : 'Защита листа снята');
+  });
+
+  Future<void> restore(bool undo, [int steps = 1]) => run(() async {
     if (book == null) return;
     if (inputDirty) {
       if (undo) setState(() => input.text = currentInput);
       return;
     }
-    final target = undo ? history.undoTarget : history.redoTarget;
-    if (target == null) return;
-    final targetSheet =
-        (undo ? history.undoPosition : history.redoPosition) ?? sheetIndex;
+    final state = history.peek(undo, steps);
+    if (state == null) return;
+    final target = state.bytes, targetSheet = state.position ?? sheetIndex;
     final differentSheet = targetSheet != sheetIndex;
     final window = differentSheet
         ? GridWindow(targetSheet, 0, 0)
@@ -1018,11 +1060,7 @@ class _NativeGridScreenState extends State<NativeGridScreen>
     );
     parsedSheets(parsed);
     if (!mounted) return;
-    if (undo) {
-      history.undo(book!, position: sheetIndex);
-    } else {
-      history.redo(book!, position: sheetIndex);
-    }
+    history.move(book!, undo: undo, steps: steps, position: sheetIndex);
     viewTimer?.cancel();
     install(target, parsed, window);
     if (differentSheet) gridViewport.currentState?.reset();
@@ -1171,7 +1209,9 @@ class _NativeGridScreenState extends State<NativeGridScreen>
   }) async {
     if (flushPending) await flushInput();
     if (!mounted) return false;
-    final previous = book!, window = loadedWindow;
+    // GridCraft inserts a pivot sheet immediately before its source.
+    final pivot = request['action'] == 'pivot';
+    final previous = book!, window = pivot ? GridWindow(sheetIndex, 0, 0) : loadedWindow;
     if (previous.length > history.byteBudget) {
       tip('Для отмены изменений размер книги должен быть не больше 24 МиБ');
       return false;
@@ -1180,15 +1220,22 @@ class _NativeGridScreenState extends State<NativeGridScreen>
       previous,
       {'sheet': sheetIndex, 'address': selected, ...request},
       window,
-      focus ?? selected,
+      pivot ? 'A3' : focus ?? selected,
     );
     if (updated.bytes.length > history.byteBudget) {
       tip('Результат превышает 24 МиБ и не помещается в историю отмены');
       return false;
     }
-    await acceptEdit(previous, updated, window);
+    await acceptEdit(previous, updated, window, resetView:pivot);
     return mounted;
   }
+
+  void applyReview(Map<String, dynamic> request) => run(() async {
+    if (book == null || undoableEditBlocked != null) return;
+    if (await applyUndoableEdit(request)) {
+      tip('Изменения применены');
+    }
+  });
 
   Future<void> editLines(bool rows, String operation) => run(() async {
     if (book == null) return;
@@ -1577,6 +1624,7 @@ class _NativeGridScreenState extends State<NativeGridScreen>
     String operation, {
     String? name,
     int? target,
+    String? freeze,
     bool? gridlines,
     String? color,
   }) async {
@@ -1592,7 +1640,7 @@ class _NativeGridScreenState extends State<NativeGridScreen>
       tip('В книге должен остаться хотя бы один видимый лист');
       return;
     }
-    final preserveView = const {'rename', 'move', 'copy', 'gridlines', 'tab_color'}
+    final preserveView = const {'rename', 'move', 'copy', 'gridlines', 'tab_color', 'freeze'}
         .contains(operation);
     final next = switch (operation) {
       'add' => sheets.length,
@@ -1615,6 +1663,7 @@ class _NativeGridScreenState extends State<NativeGridScreen>
       'sheet': sheetIndex, 'address': selected,
       if (inputDirty) 'value': input.text,
       'name': ?name,
+      'mode': ?freeze,
       'on': ?gridlines,
       'color': ?color,
       if (operation == 'move') 'to': target,
@@ -1913,7 +1962,9 @@ class _NativeGridScreenState extends State<NativeGridScreen>
         : '';
     final style = item is Map ? item['style'] as Map? ?? const {} : const {};
     final numeric = item is Map && item['numeric'] == true;
-    final fill = DocumentColors.explicitRgb(style['fill']) ?? colors.paper;
+    final conditional = item is Map ? item['conditionalFill'] : null;
+    final fill = DocumentColors.explicitRgb(conditional ?? style['fill']) ?? colors.paper;
+    final spark = value.isEmpty ? GridPlot.spark(layout.sparks[address],colors.ink) : null;
     final text = Text(
       value,
       softWrap: style['wrap'] == true,
@@ -1976,7 +2027,8 @@ class _NativeGridScreenState extends State<NativeGridScreen>
                 ),
         ),
         child: ClipRect(
-          child: style['shrink'] == true && style['wrap'] != true
+          child: spark != null ? SizedBox.expand(child: CustomPaint(painter:spark))
+              : style['shrink'] == true && style['wrap'] != true
               ? FittedBox(
                   fit: BoxFit.scaleDown,
                   alignment: Alignment(switch (style['align']) {
@@ -2325,17 +2377,6 @@ class _NativeGridScreenState extends State<NativeGridScreen>
                 ],
               ),
             ),
-            EditorTool(
-              'Размер строк и столбцов',
-              Icons.touch_app_outlined,
-              inline: true,
-              builder: (_) => const Padding(
-                padding: EdgeInsets.all(12),
-                child: UiText(
-                  'Удерживайте заголовок строки или столбца и тяните для изменения размера. Двумя пальцами изменяйте масштаб таблицы.',
-                ),
-              ),
-            ),
           ],
           'Главная': [
             EditorTool(
@@ -2371,6 +2412,107 @@ class _NativeGridScreenState extends State<NativeGridScreen>
           ],
         },
         overrides: {
+          for (final (label, mode, icon) in [
+            ('Диаграмма','chart', Icons.bar_chart),
+            ('Сводная таблица','pivot', Icons.view_list_outlined),
+            ('Таблица и спарклайны','table', Icons.table_chart_outlined),
+          ])
+            label: EditorTool(label, icon, builder: (_) => GridAnalysis(
+              key: ValueKey((book,sheetIndex,selectedRange.address,mode)),
+              mode: mode,
+              initial: selectedRange,
+              layout: layout,
+              blocked: undoableEditBlocked,
+              apply: busy ? null : applyReview,
+            )),
+          'Закрепление областей': EditorTool(
+            'Закрепление областей', Icons.view_quilt_outlined,
+            builder: (_) => Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text('${tr(context, 'Строк сверху')} ${layout.frozenRows} · '
+                    '${tr(context, 'Столбцов слева')} ${layout.frozenColumns}'),
+                if (undoableEditBlocked != null) UiText(undoableEditBlocked!),
+                for (final (label, mode) in [
+                  ('Закрепить верхнюю строку','row'),
+                  ('Закрепить первый столбец','column'),
+                  ('Выше и левее ячейки','cell'),
+                  ('Снять закрепление областей','clear'),
+                ])
+                  ListTile(
+                    title: Text([tr(context,label), if (mode=='cell') selected].join(' ')),
+                    onTap: !canEditAppearance || (mode=='cell' && selected=='A1') ||
+                        (mode=='clear' && layout.frozenRows==0 && layout.frozenColumns==0)
+                        ? null : () => run(() => editSheet('freeze',freeze:mode)),
+                  ),
+                const UiText('Если область не помещается на экране, уменьшите масштаб.'),
+              ],
+            ),
+          ),
+          'Защита и история': EditorTool('Защита и история', Icons.lock_outline,
+            builder: (_) {
+              if (sheets.isEmpty) return const SizedBox.shrink();
+              final sheet = sheets[sheetIndex];
+              final locked = sheet['sheetProtected'] == true;
+              return GridProtection(
+                key: ValueKey((book, sheetIndex, 'protect')),
+                locked: locked,
+                needsPassword: sheet['passwordRequired'] == true,
+                history: history,
+                reason: structureProtected ? 'Структура книги защищена' : null,
+                onChange: busy || structureProtected ? null
+                    : (password) => changeProtection(!locked, password),
+                onRestore: busy || inputDirty ? null
+                    : (undo, steps) => restore(undo, steps),
+              );
+            },
+          ),
+          'Движок формул': EditorTool('Движок формул', Icons.calculate_outlined,
+            builder: (_) => GridRules(
+              key: ValueKey((book,'calc')),
+              calculation: calculation,
+              blocked: undoableEditBlocked ?? (sheets.any((s)=>s['protected']==true)
+                  ? 'В книге есть защищённые листы' : null),
+              onApply: busy ? null : applyReview,
+            ),
+          ),
+          'Условный формат': EditorTool('Условный формат', Icons.format_color_fill,
+            builder: (_) {
+              final range = selectedRange;
+              final rule = layout.conditional[range.address];
+              return GridRules(
+                key: ValueKey((book,sheetIndex,range.address,rule)),
+                address: range.address,
+                rule: rule,
+                blocked: rangeBlockReason(range),
+                onApply: busy ? null : applyReview,
+              );
+            },
+          ),
+          'Комментарий': EditorTool('Комментарий', Icons.comment_outlined,
+            builder: (_) => GridReview(
+              key: ValueKey((sheetIndex, selected, selectedCell['comment'])),
+              address: selected,
+              note: selectedCell['comment'] as String? ?? '',
+              blocked: selectedCell['noteLocked'] == true
+                  ? 'Обсуждения и длинные комментарии доступны только для чтения.'
+                  : undoableEditBlocked,
+              onApply: busy ? null : applyReview,
+            ),
+          ),
+          'Проверка данных': EditorTool('Проверка данных', Icons.rule,
+            builder: (_) {
+              final range = selectedRange;
+              final bounds = layout.integerRules[range.address];
+              return GridReview(
+                key: ValueKey((sheetIndex, range.address, bounds)),
+                address: range.address,
+                bounds: bounds,
+                blocked: rangeBlockReason(range),
+                onApply: busy ? null : applyReview,
+              );
+            },
+          ),
           'Строки и столбцы': lineTool(),
           'Сортировать': sortTool(),
           'Найти и заменить': EditorTool(
@@ -2917,7 +3059,8 @@ class _NativeGridScreenState extends State<NativeGridScreen>
                             Expanded(
                               key: const ValueKey('formula-input'),
                               child: TextField(
-                                readOnly: busy,
+                                readOnly: busy || sheets.isEmpty ||
+                                    sheets[sheetIndex]['protected'] == true,
                                 controller: input,
                                 focusNode: inputFocus,
                                 minLines: 1,

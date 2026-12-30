@@ -49,10 +49,11 @@ class CountingGrid implements DocumentBackend, GridDocuments {
   Future<Map<String, dynamic>> gridView(
     Uint8List bytes,
     GridWindow window,
-    String selected,
-  ) {
+    String selected, {
+    bool reuseLayout = false,
+  }) {
     reads++;
-    return native.gridView(bytes, window, selected);
+    return native.gridView(bytes, window, selected, reuseLayout: reuseLayout);
   }
 
   @override
@@ -698,7 +699,7 @@ void main() {
     (tester) async {
       final backend = NativeDocumentBackend(NativeDocumentKind.word);
       addTearDown(backend.close);
-      final original = await backend.create('До cat 😀 cat');
+      final original = await backend.create('До cat 😀 cat catalog');
       await present(
         tester,
         NativeWordScreen(
@@ -712,6 +713,7 @@ void main() {
         find.byKey(const Key('word-replace-input')),
         'кот',
       );
+      await press(tester, 'Только целые слова');
       await press(tester, 'Заменить все');
       await until(
         tester,
@@ -721,24 +723,24 @@ void main() {
       final replaced = await save(tester, 'Сохранить как DOCX');
       expect(
         (await backend.inspect(replaced))['paragraphs'],
-        contains('До кот 😀 кот'),
+        contains('До кот 😀 кот catalog'),
       );
       await history(tester, true);
       final undone = await save(tester, 'Сохранить как DOCX');
       expect(
         (await backend.inspect(undone))['paragraphs'],
-        contains('До cat 😀 cat'),
+        contains('До cat 😀 cat catalog'),
       );
       await history(tester, false);
       expect(
         (await backend.inspect(
           await save(tester, 'Сохранить как DOCX'),
         ))['paragraphs'],
-        contains('До кот 😀 кот'),
+        contains('До кот 😀 кот catalog'),
       );
       expect(
         (await backend.inspect(original))['paragraphs'],
-        contains('До cat 😀 cat'),
+        contains('До cat 😀 cat catalog'),
       );
       await tool(tester, 'Рецензирование', 'Найти и заменить');
       await capture(tester, 'word-find-replace-022');
@@ -1207,6 +1209,26 @@ void main() {
     const replacement = 'Новый заголовок';
     final firstPage = await backend.pdfTextBlocks(original, 0);
     expect(firstPage.blocks.map((block) => block.text), [title, keep]);
+    // Exercise both copy-only transformations on Android before editing the source.
+    final redacted = await backend.edit(original, {
+      'action': 'redact_pdf', 'page': 0,
+      'rects': [[0.02, 0.04, 0.9, 0.15]],
+    });
+    expect((await backend.pdfTextBlocks(redacted, 0)).blocks.map((b) => b.text), [keep]);
+    final locked = await backend.edit(redacted, {
+      'action': 'encrypt_pdf', 'page': 0, 'password': 'Тест 42',
+    });
+    final protectedRenderer = NativePdfPageRenderer();
+    await expectLater(protectedRenderer.open(locked), throwsFormatException);
+    final protected = await protectedRenderer.openProtected(locked, 'Тест 42');
+    try {
+      expect(protected.summary?['encrypted'], isTrue);
+      final read = await protectedRenderer.readText(protected.session, 0);
+      expect(read.text, contains(keep));
+      expect(read.text, isNot(contains(title)));
+    } finally {
+      await protectedRenderer.close(protected.session);
+    }
     expect((await backend.pdfTextBlocks(original, 1)).blocks, isEmpty);
     await expectLater(
       backend.edit(original, {

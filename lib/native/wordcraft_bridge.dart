@@ -60,6 +60,12 @@ final class WordCraftBridge {
       if (result is! Map<String, dynamic>) {
         throw const FormatException('Некорректный ответ WordCraft');
       }
+      if (result['pictures'] case Map pictures) {
+        result['pictures'] = {
+          for (final item in pictures.entries)
+            item.key as String: base64Decode(item.value as String),
+        };
+      }
       return result;
     } finally {
       _memory.release(p);

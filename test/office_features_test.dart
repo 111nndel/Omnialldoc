@@ -1,4 +1,5 @@
 import 'package:artofficecraft_mobile/native/native_word_screen.dart';
+import 'package:artofficecraft_mobile/native/picture_panel.dart';
 import 'package:artofficecraft_mobile/native/native_grid_screen.dart';
 import 'package:artofficecraft_mobile/native/native_deck_screen.dart';
 import 'package:artofficecraft_mobile/native/native_pdf_screen.dart';
@@ -58,12 +59,521 @@ Future<void> historyAction(WidgetTester tester, bool undo) async {
 }
 
 void main() {
+  for (final (kind, pending) in {
+    'word': <String>{},
+    'grid': <String>{},
+    'deck': <String>{},
+    'pdf': <String>{},
+  }.entries.map((item) => (item.key, item.value))) {
+    testWidgets('$kind pending commands and picture history', (tester) async {
+      final backend = FeaturesBackend(switch (kind) {
+        'word' => {
+          'paragraphs': ['Title'],
+          'tables': 0,
+          'blocks': [
+            {'block': 0, 'text': 'Title', 'editable': true},
+          ],
+        },
+        'grid' => {
+          'sheets': [
+            {'name': 'Sheet1', 'cells': <String, dynamic>{}},
+          ],
+        },
+        'deck' => {
+          'slides': [
+            {'id': 0, 'shapes': [], 'notes': ''},
+          ],
+        },
+        _ => {
+          'pages': [
+            {'index': 0, 'width': 595, 'height': 842, 'rotation': 0},
+          ],
+        },
+      });
+      final launch = EditorLaunch(bytes: await backend.create());
+      await setup(tester, const Size(393, 873), 1, switch (kind) {
+        'word' => NativeWordScreen(backend: backend, launch: launch),
+        'grid' => NativeGridScreen(backend: backend, launch: launch),
+        'deck' => NativeDeckScreen(backend: backend, launch: launch),
+        _ => NativePdfScreen(
+          backend: backend,
+          renderer: MemoryPdfRenderer(),
+          launch: launch,
+        ),
+      });
+      final panel = tester.widget<EditorToolPanel>(
+        find.byType(EditorToolPanel),
+      );
+      expect({
+        for (final s in panel.sections)
+          for (final t in s.tools)
+            if (t.pending) t.label,
+      }, pending);
+      if (kind == 'grid') return;
+      if (kind == 'pdf') {
+        await tool(tester, 'Изменить', 'Изображения PDF');
+      } else {
+        await tool(tester, 'Вставка', 'Изображение');
+      }
+      final image = tester.widget<PicturePanel>(find.byType(PicturePanel));
+      await image.apply!({
+        'action': 'insert_picture',
+        'widthPercent': 50,
+        'png': Uint8List(1),
+      });
+      await tester.pumpAndSettle();
+      expect(backend.viewed!['hasPicture'], true);
+      await historyAction(tester, true);
+      expect(backend.viewed!['hasPicture'], isNull);
+    });
+  }
+
+  testWidgets('XLSX freezes the first row and restores the original split', (
+    tester,
+  ) async {
+    final backend = FeaturesBackend({
+      'sheets': [
+        {'name': 'Data', 'cells': <String, dynamic>{}},
+      ],
+    });
+    await setup(
+      tester,
+      const Size(393, 873),
+      1,
+      NativeGridScreen(
+        backend: backend,
+        launch: EditorLaunch(bytes: await backend.create()),
+      ),
+    );
+    await tool(tester, 'Вид', 'Закрепление областей');
+    await press(tester, 'Закрепить верхнюю строку');
+    expect(backend.viewed!['layout']['freeze'], [1, 0]);
+    await historyAction(tester, true);
+    expect(backend.viewed!['layout'], isNull);
+  });
+
+  testWidgets(
+    'PPTX applies a layout to this slide and resizes the deck with undo',
+    (tester) async {
+      final backend = FeaturesBackend({
+        'slides': [
+          {'id': 0, 'layout': 10, 'shapes': [], 'notes': ''},
+        ],
+        'layouts': [
+          {'id': 10, 'name': 'Title'},
+          {'id': 11, 'name': 'Second layout'},
+        ],
+        'width': 960,
+        'height': 540,
+      });
+      await setup(
+        tester,
+        const Size(393, 873),
+        1,
+        NativeDeckScreen(
+          backend: backend,
+          launch: EditorLaunch(bytes: await backend.create()),
+        ),
+      );
+      await tool(tester, 'Дизайн', 'Образцы и размер');
+      await press(tester, 'Second layout');
+      expect(backend.viewed!['slides'][0]['layout'], 11);
+      await press(tester, '4:3');
+      expect(backend.viewed!['width'], 720);
+      await historyAction(tester, true);
+      expect(backend.viewed!['width'], 960);
+      await historyAction(tester, true);
+      expect(backend.viewed!['slides'][0]['layout'], 10);
+    },
+  );
+
+  testWidgets('DOCX references use the selected paragraph and share undo', (
+    tester,
+  ) async {
+    final backend = FeaturesBackend({
+      'paragraphs': ['Title'],
+      'tables': 0,
+      'blocks': [
+        {'block': 0, 'text': 'Title', 'editable': true, 'outlineLevel': 0},
+      ],
+    });
+    await setup(
+      tester,
+      const Size(393, 873),
+      1,
+      NativeWordScreen(
+        backend: backend,
+        launch: EditorLaunch(bytes: await backend.create()),
+      ),
+    );
+    await tool(tester, 'Вставка', 'Комментарий');
+    final field = find.byKey(const Key('word-reference-text'));
+    await tester.enterText(field, 'Вопрос');
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byType(FilledButton).last);
+    await tester.tap(find.byType(FilledButton).last);
+    await tester.pumpAndSettle();
+    expect(backend.requests.last, containsPair('block', 0));
+    await tool(tester, 'Рецензирование', 'Комментарии');
+    expect(find.text('Вопрос'), findsOneWidget);
+    await press(tester, 'Завершить обсуждение');
+    expect(backend.viewed!['review']['comments'][0]['resolved'], true);
+    await historyAction(tester, true);
+    expect(backend.viewed!['review']['comments'][0]['resolved'], isNull);
+    await tool(tester, 'Ссылки', 'Сноска');
+    await tester.enterText(field, 'Источник');
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byType(FilledButton).last);
+    await tester.tap(find.byType(FilledButton).last);
+    await tester.pumpAndSettle();
+    expect(backend.requests.last['action'], 'footnote');
+    await historyAction(tester, true);
+    await tool(tester, 'Ссылки', 'Цитаты и источники');
+    await tester.enterText(find.byKey(const Key('word-source-title')), 'Книга');
+    await tester.pumpAndSettle();
+    await press(tester, 'Добавить источник и цитату');
+    expect(backend.requests.last['action'], 'cite');
+    expect(backend.requests.last['block'], 0);
+    await tool(tester, 'Ссылки', 'Цитаты и источники');
+    await press(tester, 'Книга');
+    expect(backend.requests.last['tag'], 'Ref1');
+    await historyAction(tester, true);
+    await historyAction(tester, true);
+    await tool(tester, 'Ссылки', 'Оглавление');
+    await press(tester, 'Вставить оглавление в начало');
+    expect(backend.viewed!['review']['hasToc'], true);
+    await historyAction(tester, true);
+    expect(backend.viewed!['review']['hasToc'], isNull);
+  });
+
+  testWidgets('XLSX inserts share range validation and undo', (tester) async {
+    final backend = FeaturesBackend({
+      'sheets': [
+        {'name': 'Sheet1', 'cells': <String, dynamic>{}},
+      ],
+    });
+    await setup(tester, const Size(393, 873), 1, NativeGridScreen(
+      backend:backend,launch:EditorLaunch(bytes:await backend.create()),
+    ));
+    for (final (label, address, button, action) in [
+      ('Диаграмма','A1:B5','Вставить диаграмму','chart'),
+      ('Таблица и спарклайны','B2:B5','Вставить спарклайн','sparkline'),
+      ('Таблица и спарклайны','A1:B5','Создать таблицу','table'),
+      ('Сводная таблица','A1:B5','Создать на новом листе','pivot'),
+    ]) {
+      await tool(tester, 'Вставка', label);
+      final field = find.byKey(const Key('analysis-range'));
+      await tester.enterText(field, 'B1:B9000');
+      await tester.pumpAndSettle();
+      expect(find.text('Выберите до 4096 ячеек без объединений'), findsOneWidget);
+      await tester.enterText(field,address);
+      await tester.pumpAndSettle();
+      await press(tester,button);
+      expect(backend.requests.last['action'],action);
+      expect(backend.requests.last['range'],address);
+      expect(backend.viewed!['inserted'],action);
+      await historyAction(tester,true);
+      expect(backend.viewed!['inserted'],isNull);
+      expect(backend.viewed!['sheets'],hasLength(1));
+    }
+  });
+
+  testWidgets('Sheet protection requires matching passwords and refreshes the panel', (
+    tester,
+  ) async {
+    final backend = FeaturesBackend({
+      'sheets': [
+        {'name': 'Sheet1', 'cells': <String, dynamic>{}},
+      ],
+    });
+    await setup(
+      tester,
+      const Size(393, 873),
+      1,
+      NativeGridScreen(
+        backend: backend,
+        launch: EditorLaunch(bytes: await backend.create()),
+      ),
+    );
+    await tool(tester, 'Рецензирование', 'Защита и история');
+    Future<void> enter(String label) async {
+      await tester.enterText(find.byKey(ValueKey(label)), 'abc');
+      await tester.pumpAndSettle();
+    }
+    await enter('Пароль листа (необязательно)');
+    await press(tester, 'Защитить лист');
+    expect(backend.requests, isEmpty);
+    await enter('Повторите пароль');
+    await press(tester, 'Защитить лист');
+    expect(backend.viewed!['sheets'][0]['sheetProtected'], true);
+    await tool(tester, 'Рецензирование', 'Защита и история');
+    await enter('Пароль листа');
+    await press(tester, 'Снять защиту листа');
+    expect(backend.viewed!['sheets'][0]['sheetProtected'], false);
+    expect(backend.requests.last['password'], 'abc');
+  });
+
+  testWidgets('Grid rules accept decimal commas and reuse undo', (
+    tester,
+  ) async {
+    final backend = FeaturesBackend({
+      'sheets': [
+        {'name': 'Sheet1', 'cells': <String, dynamic>{}},
+      ],
+    });
+    await setup(
+      tester,
+      const Size(393, 873),
+      1,
+      NativeGridScreen(
+        backend: backend,
+        launch: EditorLaunch(bytes: await backend.create()),
+      ),
+    );
+    await tool(tester, 'Формулы', 'Движок формул');
+    await press(tester, 'Итерационные вычисления');
+    await tester.enterText(find.byKey(const Key('iterations')), '42');
+    await tester.enterText(find.byKey(const Key('change')), '0,004');
+    await tester.pumpAndSettle();
+    await press(tester, 'Применить и пересчитать книгу');
+    expect(backend.requests.last['iterative'], true);
+    expect(backend.requests.last['iterations'], 42);
+    expect(backend.requests.last['change'], 0.004);
+    await tool(tester, 'Данные', 'Условный формат');
+    await press(tester, 'Меньше');
+    await tester.enterText(find.byKey(const Key('threshold')), '-2,5');
+    await tester.pumpAndSettle();
+    await press(tester, 'Применить');
+    expect(backend.requests.last, {
+      'sheet': 0,
+      'address': 'A1',
+      'range': 'A1:A1',
+      'action': 'conditional',
+      'operator': 'lt',
+      'threshold': -2.5,
+      'color': '#C6EFCE',
+    });
+    await historyAction(tester, true);
+    await tool(tester, 'Данные', 'Условный формат');
+    expect(find.text('Удалить правило для диапазона'), findsNothing);
+  });
+
+  testWidgets('Command search opens Word page options and view changes stay local', (tester) async {
+    final backend = FeaturesBackend({
+      'paragraphs': ['Text'], 'tables': 0,
+      'blocks': [{'block': 0, 'text': 'Text', 'editable': true}],
+    });
+    await setup(tester, const Size(393, 873), 1, NativeWordScreen(
+      backend: backend, launch: EditorLaunch(bytes: await backend.create()),
+    ));
+    await tool(tester, 'Вид', 'Все функции');
+    await tester.enterText(find.byKey(const Key('tool-search')), 'ориент');
+    await tester.pumpAndSettle();
+    await press(tester, 'Ориентация');
+    await press(tester, 'Альбомная');
+    expect(backend.requests.single, {'action':'page_setup','option':'orientation','value':true});
+    await historyAction(tester,true);
+    await tool(tester, 'Вид', 'Страница / чтение');
+    await press(tester, 'Чтение');
+    expect(find.byType(SelectionArea), findsOneWidget);
+    await tool(tester, 'Вид', 'Масштаб');
+    await press(tester, '150%');
+    await tester.tap(find.byKey(const ValueKey(('word-paragraph', 0))));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('word-inline-input')), findsNothing);
+    expect(backend.requests,hasLength(1));
+  });
+
+  testWidgets('Cell notes use the selection and validation rejects reversed limits', (tester) async {
+    final backend = FeaturesBackend({
+      'sheets': [{'name': 'Бюджет', 'cells': <String, dynamic>{}}],
+      'layout': {'integerRules': {'A1:A1':[2,9]}},
+    });
+    await setup(tester, const Size(393, 873), 1, NativeGridScreen(
+      backend: backend, launch: EditorLaunch(bytes: await backend.create()),
+    ));
+    await tool(tester,'Рецензирование','Комментарий');
+    await tester.enterText(find.byKey(const Key('cell-note')), 'Итог');
+    await tester.pumpAndSettle();
+    await press(tester, 'Применить');
+    expect(backend.requests.single, {'sheet':0,'address':'A1','action':'cell_note','text':'Итог'});
+    await tool(tester,'Данные','Проверка данных');
+    expect(find.text('2'), findsWidgets);
+    expect(find.text('Удалить правило для диапазона'), findsOneWidget);
+    expect(tester.widget<FilledButton>(find.byKey(const Key('review-apply'))).onPressed, isNull);
+    await tester.enterText(find.byKey(const Key('integer-min')), '10');
+    await tester.enterText(find.byKey(const Key('integer-max')), '3');
+    await tester.pumpAndSettle();
+    expect(find.text('Проверьте границы целых чисел'), findsOneWidget);
+    await tester.enterText(find.byKey(const Key('integer-max')), '12');
+    await tester.pumpAndSettle();
+    await press(tester, 'Применить');
+    expect(backend.requests.last, {'sheet':0,'address':'A1','action':'validation',
+      'range':'A1:A1','min':10,'max':12});
+  });
+
+  testWidgets('Apply PDF form fields as one undoable change', (tester) async {
+    final backend = FeaturesBackend({
+      'pages': [{'index': 0, 'width': 595, 'height': 842, 'rotation': 0}],
+      'form': {'items': [
+        {'name':'User','page':0,'kind':'text','current':'','limit':12},
+        {'name':'Check','page':0,'kind':'check','current':false},
+      ]},
+    });
+    await setup(tester, const Size(393, 873), 1, NativePdfScreen(
+      backend:backend, renderer:MemoryPdfRenderer(),
+      launch:EditorLaunch(bytes:await backend.create(),name:'Form.pdf'),
+    ));
+    await tool(tester, 'Заполнить','Поля формы');
+    await tester.enterText(find.byKey(const ValueKey(('pdf-field','User'))), 'Анна');
+    await tester.pumpAndSettle();
+    await press(tester,'Отметить');
+    await press(tester,'Применить к форме');
+    expect(backend.requests.single['action'],'fill_form');
+    expect(backend.viewed!['form']['items'][0]['current'],'Анна');
+    expect(backend.viewed!['form']['items'][1]['current'],true);
+    await historyAction(tester,true);
+    expect(backend.viewed!['form']['items'][0]['current'],'');
+    expect(backend.viewed!['form']['items'][1]['current'],false);
+  });
+
+  testWidgets('PDF strokes normalize the visible page and apply as one edit', (tester) async {
+    final backend = FeaturesBackend({
+      'pages': [{'index': 0, 'width': 842, 'height': 595, 'rotation': 90}],
+    });
+    await setup(tester, const Size(393, 873), 1, NativePdfScreen(
+      backend: backend, renderer: MemoryPdfRenderer(),
+      launch: EditorLaunch(bytes: await backend.create(), name: 'Book.pdf'),
+    ));
+    final panel = tester.widget<EditorToolPanel>(find.byType(EditorToolPanel));
+    panel.sections.firstWhere((s) => s.label == 'Комментарии').tools
+        .firstWhere((t) => t.label == 'Рисование').onPressed!();
+    await tester.pumpAndSettle();
+    final canvas = find.byKey(const Key('pdf-drawing-canvas'));
+    await tester.drag(canvas,const Offset(85,10));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Отменить').last);
+    await tester.pumpAndSettle();
+    await tester.drag(canvas,const Offset(-75,17));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('pdf-drawing-apply')));
+    await tester.pumpAndSettle();
+    final request = backend.requests.single;
+    expect(request['action'],'draw');
+    expect(request['drawing']['pen'],'ink');
+    final stroke = (request['drawing']['strokes'] as List).single as List;
+    expect(stroke.first[0],closeTo(.5,.001));
+    expect(stroke.last[0],lessThan(.5));
+    await historyAction(tester,true);
+  });
+
+
+  testWidgets('Insert and edit a presentation table then undo the change', (tester) async {
+    final backend = FeaturesBackend({
+      'width': 960, 'height': 540,
+      'slides': [{'id': 0, 'shapes': [], 'entrances': []}],
+    });
+    await setup(tester, const Size(393, 873), 1, NativeDeckScreen(
+      backend: backend, launch: EditorLaunch(bytes: await backend.create()),
+    ));
+    await tool(tester, 'Вставка', 'Таблицы и медиа');
+    await tester.enterText(find.byKey(const ValueKey('deck-cell-null-0-0')), 'Цена');
+    await tester.pumpAndSettle();
+    await press(tester, 'Вставить таблицу');
+    expect(backend.requests.last['cells'][0][0], 'Цена');
+    await tool(tester, 'Вставка', 'Таблицы и медиа');
+    await tester.enterText(find.byKey(const ValueKey('deck-cell-87-0-0')), 'Стоимость');
+    await tester.pumpAndSettle();
+    await press(tester, 'Обновить таблицу');
+    expect(backend.requests.last['shape'], 87);
+    expect(backend.requests.last['cells'][0][0], 'Стоимость');
+    await historyAction(tester, true);
+    expect(backend.viewed!['slides'][0]['shapes'][0]['table']['cells'][0][0], 'Цена');
+  });
+
+  testWidgets(
+    'Theme and entrance use history and the first click reveals the shape',
+    (tester) async {
+      final backend = FeaturesBackend({
+        'width': 960,
+        'height': 540,
+        'themes': [
+          {
+            'name': 'Harbor',
+            'colors': ['#1B7FA6'],
+            'font': 'Open Sans',
+          },
+        ],
+        'slides': [
+          for (var i = 0; i < 2; ++i) {'id': i, 'shapes': [], 'entrances': []},
+        ],
+      });
+      await setup(
+        tester,
+        const Size(393, 873),
+        1,
+        NativeDeckScreen(
+          backend: backend,
+          launch: EditorLaunch(bytes: await backend.create()),
+        ),
+      );
+      await tool(tester, 'Дизайн', 'Тема');
+      await press(tester, 'Harbor');
+      expect(backend.requests.single, {
+        'slide': 0,
+        'action': 'slide_theme',
+        'theme': 'Harbor',
+      });
+      await tool(tester, 'Вставка', 'Фигура');
+      await press(tester, 'Овал');
+      await tool(tester, 'Анимация', 'Анимация объекта');
+      await press(tester, 'Плавное появление');
+      expect(backend.requests.last, {
+        'slide': 0,
+        'shape': 42,
+        'action': 'object_animation',
+        'effect': 'fade',
+      });
+      final panel = tester.widget<EditorToolPanel>(
+        find.byType(EditorToolPanel),
+      );
+      panel.sections
+          .firstWhere((s) => s.label == 'Показ')
+          .tools
+          .firstWhere((t) => t.label == 'С начала')
+          .onPressed!();
+      await tester.pumpAndSettle();
+      final effect = find.byKey(const Key('deck-entrance-0-42'));
+      expect(effect, findsOneWidget);
+      final fade = find.descendant(of: effect, matching: find.byType(Opacity));
+      expect(tester.widget<Opacity>(fade.first).opacity, 0);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pumpAndSettle();
+      expect(tester.widget<Opacity>(fade.first).opacity, 1);
+      expect(
+        find.byKey(const ValueKey(('deck-show-slide', 0))),
+        findsOneWidget,
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey(('deck-show-slide', 1))),
+        findsOneWidget,
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      await historyAction(tester, true);
+      expect(backend.viewed!['slides'][0]['entrances'], isEmpty);
+      expect(backend.viewed!['slides'][0]['theme'], 'Harbor');
+    },
+  );
+
   testWidgets('Slide show skips hidden slides, handles swipes and exits to the editor', (tester) async {
     final backend = FeaturesBackend({
       'width': 960, 'height': 540,
       'slides': [
         for (var i = 0; i < 3; i++)
-          {'id': i, 'shapes': [], 'hidden': i == 1},
+          {'id': i, 'shapes': [], 'hidden': i == 1, 'notes':'Note $i'},
       ],
     });
     await setup(tester, const Size(393, 873), 1, NativeDeckScreen(
@@ -94,6 +604,15 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
     expect(show, findsNothing);
+    await command('Режим докладчика');
+    expect(find.text('Note 0'), findsOneWidget);
+    expect(find.text('Следующий слайд'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pumpAndSettle();
+    expect(find.text('Note 2'), findsOneWidget);
+    expect(find.text('Следующий слайд'), findsNothing);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
     expect(backend.requests, hasLength(1));
     await command('Скрыть слайд');
     expect(backend.requests.last, {'action': 'slide_visibility', 'slide': 0, 'hidden': true});
@@ -253,12 +772,13 @@ void main() {
     FocusManager.instance.primaryFocus?.unfocus();
     await tester.pumpAndSettle();
     expect(find.text('Заменить на этом слайде'), findsOneWidget);
+    await press(tester, 'Только целые слова');
     await press(tester, 'На всех слайдах');
     await press(tester, 'Включить заметки докладчика');
     await press(tester, 'Заменить в презентации');
     expect(backend.requests.single, {
       'action':'replace_text', 'slide':0, 'through':2, 'notes':true,
-      'find':'До', 'replacement':'После',
+      'find':'До', 'replacement':'После', 'wholeWords':true,
     });
     expect(tester.takeException(), isNull);
   });
@@ -669,7 +1189,9 @@ void main() {
         find.byKey(const Key('word-replace-input')),
         'кот',
       );
+      await press(tester, 'Только целые слова');
       await press(tester, 'Заменить все');
+      expect(backend.requests.last['wholeWords'], isTrue);
       expect(backend.requests.last['action'], 'replace_all');
       expect(backend.viewed!['paragraphs'], ['До кот 😀 кот']);
       await historyAction(tester, true);

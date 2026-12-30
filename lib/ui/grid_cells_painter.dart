@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'document_colors.dart';
+import 'grid_plot.dart';
 
 import '../native/grid_layout.dart';
 import '../native/grid_window.dart';
@@ -199,6 +200,18 @@ class GridCellsPainter extends CustomPainter {
         canvas.translate(x, y);
         canvas.scale(shrink);
         text.paint(canvas, Offset.zero);
+        canvas.restore();
+      }
+      for (final entry in layout.sparks.entries) {
+        final at = gridAddress(entry.key);
+        if (at == null || (cells[entry.key]?['display'] ?? '') != '') continue;
+        final rect = cellRect(at.row, at.column);
+        if (rect.isEmpty || !rect.overlaps(viewport)) continue;
+        final plot = GridPlot.spark(entry.value, colors.ink);
+        if (plot == null) continue;
+        canvas.save();
+        canvas.translate(rect.left, rect.top);
+        plot.paint(canvas, rect.size);
         canvas.restore();
       }
       final at = gridAddress(selected);

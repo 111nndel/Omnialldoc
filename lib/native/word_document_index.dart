@@ -53,32 +53,44 @@ class WordDocumentIndex {
   }
 
   int? positionOf(int block) => _positions[block];
-  (String, int?, String?)? _findKey;
+  (String, bool, int?, String?)? _findKey;
   List<WordFindMatch> _matches = const [];
 
   /// Exact, case-sensitive, non-overlapping UTF-16 matches, as before. Cursor
   /// motion/panel rebuilds reuse results; any query, draft or snapshot change
   /// invalidates them. The result remains bounded to 10,000 matches.
-  List<WordFindMatch> find(String query, {int? draftBlock, String? draft}) {
-    final key = (query, draftBlock, draft);
+  List<WordFindMatch> find(
+    String query, {
+    bool wholeWords = false,
+    int? draftBlock,
+    String? draft,
+  }) {
+    final key = (query, wholeWords, draftBlock, draft);
     if (_findKey == key) return _matches;
     final found = <WordFindMatch>[];
     if (query.isNotEmpty) {
+      // Keep UTF-16 offsets for the editor and match Rust's XID boundaries.
+      final Pattern pattern = wholeWords
+          ? RegExp(
+              r'(?<!\p{XID_Continue})' +
+                  RegExp.escape(query) +
+                  r'(?!\p{XID_Continue})',
+              unicode: true,
+            )
+          : query;
       for (final block in blocks) {
         final id = block['block'] as int;
         final text = draftBlock == id && draft != null
             ? draft
             : block['text']?.toString() ?? '';
-        var at = 0;
-        while ((at = text.indexOf(query, at)) >= 0) {
+        for (final match in pattern.allMatches(text)) {
           found.add((
             block: id,
-            start: at,
-            end: at + query.length,
+            start: match.start,
+            end: match.end,
             editable: block['editable'] == true,
           ));
           if (found.length == 10000) break;
-          at += query.length;
         }
         if (found.length == 10000) break;
       }

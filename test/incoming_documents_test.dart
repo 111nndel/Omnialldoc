@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'package:artofficecraft_mobile/native/document_backend.dart';
 
 import 'package:artofficecraft_mobile/platform/incoming_documents.dart';
 import 'package:artofficecraft_mobile/platform/application_storage.dart';
@@ -73,6 +74,35 @@ void main() {
     },
   );
 
+  test('Picker uses its selected format and releases the staged file before editing', () async {
+    const channel = MethodChannel('artofficecraft/incoming_documents');
+    const uri = 'content://documents/123';
+    const digest = '039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81';
+    final dir = await Directory.systemTemp.createTemp('picker-stage-');
+    addTearDown(() => dir.delete(recursive: true));
+    final file = File('${dir.path}/incoming-1.tmp');
+    await file.writeAsBytes([1, 2, 3]);
+    binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'openUri') {
+        expect(call.arguments, {'uri': uri});
+        return {'path': file.path, 'uri': uri, 'name': 'План.docx',
+          'writable': true, 'digest': digest};
+      }
+      expect(call.method, 'release');
+      await file.delete();
+      return null;
+    });
+    addTearDown(() => binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
+    final opened = await AndroidIncomingDocuments.pickUri(uri, EditorKind.word);
+    expect(opened!.source, uri);
+    expect(opened.digest, digest);
+    expect(opened.writable, isTrue);
+    expect(opened.bytes, [1, 2, 3]);
+    expect(immutableDocumentBytes(opened.bytes), same(opened.bytes));
+    expect(() => opened.bytes[0] = 4, throwsUnsupportedError);
+    expect(await file.exists(), isFalse);
+  });
+
   test('Cold and warm events drain in order, repair an empty-read race and release copies', () async {
     final directory = await Directory.systemTemp.createTemp('aoc-incoming-');
     addTearDown(() => directory.delete(recursive: true));
@@ -95,7 +125,6 @@ void main() {
         final path = (call.arguments as Map)['path'] as String;
         await File(path).delete();
         released.add(path);
-        if (released.length == 2) done.complete();
         return null;
       }
       if (queue.isNotEmpty) return queue.removeAt(0);
@@ -116,6 +145,8 @@ void main() {
     addTearDown(source.dispose);
     source.start((document) async {
       received.add(document.name);
+      expect(released, hasLength(received.length));
+      if (received.length == 2) done.complete();
       expect(document.bytes, [1, 2, 3]);
     }, (error) => fail('$error'));
     await done.future.timeout(const Duration(seconds: 5));
@@ -143,7 +174,7 @@ void main() {
         return queue.isEmpty ? null : queue.removeAt(0);
       }
       await File((call.arguments as Map)['path'] as String).delete();
-      if (++releases == 3) done.complete();
+      releases++;
       return null;
     });
     addTearDown(
@@ -154,10 +185,15 @@ void main() {
     );
     final source = AndroidIncomingDocuments(channel: channel);
     addTearDown(source.dispose);
-    source.start((d) async => received.add(d.name), (_) => errors++);
+    source.start((d) async {
+      received.add(d.name);
+      done.complete();
+    }, (_) => errors++);
+
     await done.future.timeout(const Duration(seconds: 5));
     expect(errors, 2);
     expect(received, ['good.pdf']);
+    expect(releases, 3);
     expect(await directory.list().isEmpty, isTrue);
   });
 

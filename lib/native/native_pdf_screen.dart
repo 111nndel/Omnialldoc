@@ -8,6 +8,10 @@ import '../ui/document_colors.dart';
 import '../ui/pdf_viewport.dart';
 import '../ui/page_reading.dart';
 import 'pdf_ocr_panel.dart';
+import 'pdf_drawing.dart';
+import 'native_pdf_page_renderer.dart';
+import 'pdf_security.dart';
+import 'pdf_form_panel.dart';
 import 'pdf_outline_panel.dart';
 import 'document_range_panel.dart';
 import 'pdf_text_panel.dart';
@@ -16,6 +20,7 @@ import '../workspace/draft_store.dart';
 import '../ui/office_tool_sections.dart';
 import '../ui/editor_tools.dart';
 import 'document_backend.dart';
+import 'picture_panel.dart';
 import 'document_history.dart';
 import '../ui/editor_file_title.dart';
 import '../ui/editor_startup.dart';
@@ -27,7 +32,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart' show listEquals;
+import 'package:flutter/foundation.dart' show listEquals, defaultTargetPlatform, TargetPlatform;
 import 'package:material_ui/material_ui.dart';
 
 import 'imported_filename.dart';
@@ -87,7 +92,7 @@ class _NativePdfScreenState extends State<NativePdfScreen>
       if (!mounted || restoringDraft || bytes == null) return;
       final live=widget.draft!.live;
       if (live!=null && live.position['page']!=selected) live.move({'page':selected});
-      if(widget.djvu)return;
+      if(widget.djvu || protectedView)return;
       widget.draft!.update(
         bytes: bytes,
         name: filename,
@@ -133,7 +138,7 @@ class _NativePdfScreenState extends State<NativePdfScreen>
   }
 
   Future<PdfFindBatch> _findDjvu(String query, int page, int remaining) async {
-    if (_pageRenderer case final PageTextSearch search) {
+    if (_pageRenderer case final PageTextSearch search when widget.djvu) {
       return search.findText(_session!, query, page, remaining);
     }
     // Text-only renderers can still jump to the matching page.
@@ -175,7 +180,7 @@ class _NativePdfScreenState extends State<NativePdfScreen>
       var start = 0;
       final progress = Stopwatch()..start();
       while (start < count && hits.length < limit && !capped) {
-        final result = widget.djvu ? await _findDjvu(query, start, limit - hits.length) : await (backend as PdfSearchDocuments).pdfFind(
+        final result = widget.djvu || protectedView ? await _findDjvu(query, start, limit - hits.length) : await (backend as PdfSearchDocuments).pdfFind(
           document,
           query,
           start,
@@ -229,6 +234,7 @@ class _NativePdfScreenState extends State<NativePdfScreen>
     if (busy || _findHits.isEmpty) return;
     setState(() {
       _findIndex = index % _findHits.length;
+      stopSpeech();
       selected = _findHits[_findIndex].page;
       _previews?.scheduleAhead(selected + 1, pages.length);
     });
@@ -332,15 +338,18 @@ class _NativePdfScreenState extends State<NativePdfScreen>
   List<Map<String, dynamic>> pages = [];
   List<PdfBookmark> bookmarks = [];
   List<_PdfNote> notes = [];
+  Map form = const {};
   bool outlineLimited = false;
   List<Size> pageSizes = [];
   late String filename = widget.djvu ? 'DjVu' : 'Новый документ.pdf';
   int selected = 0;
-  bool busy = false, changed = false;
+  bool busy = false, changed = false, prompting = false;
   late final PdfPageRenderer _pageRenderer =
       widget.renderer ?? createPdfPageRenderer(storage: widget.storage, djvu: widget.djvu);
   int? _session;
-  bool canCopy = false;
+  bool canCopy = false, canAnnotate = false, canModify = false;
+  bool protectedView = false, signedPdf = false;
+  bool get readOnly => widget.djvu || protectedView || signedPdf;
   PdfPagePreviews? _previews;
 
   void selectPage(int page) {
@@ -351,6 +360,7 @@ class _NativePdfScreenState extends State<NativePdfScreen>
         page >= pages.length) {
       return;
     }
+    stopSpeech();
     final direction = page > selected ? 1 : -1;
     setState(() => selected = page);
     _previews?.scheduleAhead(selected + direction, pages.length);
@@ -444,7 +454,19 @@ class _NativePdfScreenState extends State<NativePdfScreen>
           'В PDF должна остаться хотя бы одна страница.',
         FormatException(message: 'This PDF restricts page extraction') =>
           'В этом PDF запрещено извлекать страницы.',
-        FormatException(message: 'PDF input exceeds size limit') =>
+        FormatException(message: 'Invalid PDF password') =>
+          'Недопустимый пароль PDF. Попробуйте другой.',
+        FormatException(message: 'Invalid signing identity') =>
+          'Проверьте пароль и файл P12 или PFX с закрытым ключом до 1 МБ.',
+        FormatException(message: 'PDF signing failed' || 'PDF signature verification failed') =>
+          'Не удалось создать и проверить подпись. Копия не сохранена.',
+        FormatException(message: 'Redaction could not be verified' || 'Redaction failed' || 'PDF has pending redactions' || 'Invalid redaction') =>
+          'Не удалось подтвердить удаление данных. Копия не сохранена.',
+        FormatException(message: 'Protected or signed PDF') =>
+          'Изменение PDF запрещено',
+        FormatException(message: 'Encryption failed' || 'No system randomness') =>
+          'Не удалось зашифровать копию PDF.',
+        FormatException(message: 'PDF input exceeds size limit' || 'PDF output larger than 64 MiB') =>
           'Слишком большой PDF (>64 МБ)',
         FormatException(message: 'PDF file changed while reading') =>
           'PDF изменился во время чтения. Попробуйте открыть его снова.',
@@ -479,8 +501,26 @@ class _NativePdfScreenState extends State<NativePdfScreen>
       if (preview == null &&
           (widget.djvu || engine is NativeDocumentBackend) &&
           renderer is PdfInspectingPageRenderer) {
-        final opened = await (renderer as PdfInspectingPageRenderer)
-            .openInspected(data);
+        ({int session, Map<String, dynamic>? summary}) opened;
+        String? password;
+        while (true) {
+          try {
+            opened = password != null && renderer is NativePdfPageRenderer
+                ? await renderer.openProtected(data, password)
+                : await (renderer as PdfInspectingPageRenderer).openInspected(data);
+            break;
+          } on FormatException catch (e) {
+            if (!mounted || widget.djvu || renderer is! NativePdfPageRenderer ||
+                !const {'PDF password required', 'Wrong PDF password'}.contains(e.message)) {
+              rethrow;
+            }
+            password = await showDialog<String>(
+              context: context,
+              builder: (_) => PdfPasswordDialog(mode: PdfSecret.open, wrong: password != null),
+            );
+            if (!mounted || password == null) return;
+          }
+        }
         newSession = opened.session;
         preview = opened.summary;
         if (!mounted) return;
@@ -521,17 +561,23 @@ class _NativePdfScreenState extends State<NativePdfScreen>
       final sizes = nextPages.map(pageSize).toList(growable: false);
       final session = newSession ??= await renderer.open(data);
       if (!mounted) return;
+      stopSpeech();
       final previousSession = _session;
       _previews?.close();
       setState(() {
         _session = session;
+        protectedView = summary['encrypted'] == true;
+        signedPdf = summary['signed'] == true;
         canCopy = summary['canCopy'] == true;
+        canModify = !readOnly && summary['canModify'] != false;
+        canAnnotate = !readOnly && summary['canAnnotate'] != false;
         _previews = PdfPagePreviews(renderer, session, prefetch: renderer is PdfInspectingPageRenderer);
         contents = data;
         _resetFind();
         pages = nextPages;
         bookmarks = outline;
         notes = comments;
+        form = summary['form'] as Map? ?? const {};
         outlineLimited = summary['outlineLimited'] == true;
         if (!retainViewport || !listEquals(pageSizes, sizes)) {
           pageSizes = sizes;
@@ -562,6 +608,7 @@ class _NativePdfScreenState extends State<NativePdfScreen>
 
   @override
   void dispose() {
+    stopSpeech();
     widget.draft?.removeListener(draftStatusChanged);
     if (widget.draft != null) unawaited(widget.draft!.close());
     noteText.dispose();
@@ -734,6 +781,126 @@ class _NativePdfScreenState extends State<NativePdfScreen>
     await edit('delete', range: order == null ? target : null, order: order);
   }
 
+  Future<void> secureCopy(String action, {List<List<double>>? rects}) => execute(() async {
+    final source = contents, page = selected;
+    if (source == null || !canModify || readOnly) return;
+    final signing = action == 'sign_pdf';
+    Uint8List? identity;
+    try {
+      if (signing) {
+        identity = await pickSigningIdentity();
+        if (!mounted || identity == null) return;
+      }
+      String? password;
+      if (rects == null) {
+        setState(() => prompting = true);
+        try {
+          password = await showDialog<String>(
+            context: context,
+            builder: (_) => PdfPasswordDialog(mode: signing ? PdfSecret.sign : PdfSecret.encrypt),
+          );
+        } finally {
+          if (mounted) setState(() => prompting = false);
+        }
+        if (!mounted || password == null) return;
+      }
+      final output = await engine!.edit(source, {
+        'action': action,
+        'page': page,
+        'password': ?password,
+        'rects': ?rects,
+        if (identity != null) ...{
+          'identity': base64Encode(identity),
+          'date': pdfDate(DateTime.now()),
+        },
+      });
+      if (!mounted || contents != source) return;
+      final stem = filename.replaceFirst(RegExp(r'\.pdf$', caseSensitive: false), '');
+      final suffix = signing ? 'signed' : rects == null ? 'encrypted' : 'redacted';
+      final saved = await widget.files.save(
+        kind: EditorKind.pdf, bytes: output, name: '$stem-$suffix.pdf',
+      );
+      if (saved != null) tip('Копия PDF сохранена');
+    } finally {
+      identity?.fillRange(0, identity.length, 0);
+    }
+  });
+
+  int speechRun = 0;
+  bool speaking = false;
+
+  void stopSpeech() {
+    speechRun++;
+    if (!speaking) return;
+    speaking = false;
+    unawaited(pdfPlatform.invokeMethod<void>('stop').catchError((Object _) {}));
+  }
+
+  Future<void> readAloud(String language) async {
+    final page = selected, session = _session;
+    final renderer = _pageRenderer;
+    if (!canCopy || session == null || renderer is! PdfReadingPageRenderer || speaking) return;
+    final run = ++speechRun;
+    setState(() => speaking = true);
+    try {
+      final result = await (renderer as PdfReadingPageRenderer).readText(session, page);
+      if (!mounted || run != speechRun || session != _session || page != selected) return;
+      if (result.text.trim().isEmpty) {
+        tip('На странице нет текста. Сначала добавьте слой OCR.');
+        return;
+      }
+      if (result.truncated || result.text.length > 65536) {
+        tip('Слишком много текста для чтения вслух.');
+        return;
+      }
+      final success = await pdfPlatform.invokeMethod<bool>('read', {
+        'language': language, 'text': result.text,
+      });
+      if (success == false && mounted && run == speechRun) {
+        tip('Проверьте, установлен ли офлайн-голос для этого языка.');
+      }
+    } catch (_) {
+      if (mounted && run == speechRun) tip('Не удалось прочитать страницу вслух.');
+    } finally {
+      if (mounted && run == speechRun) setState(() => speaking = false);
+    }
+  }
+
+  Widget speechPanel() {
+    if (defaultTargetPlatform != TargetPlatform.android) {
+      return const UiText('Чтение вслух доступно на Android.');
+    }
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      const UiText('Читать текущую страницу офлайн'),
+      if (speaking)
+        FilledButton.icon(onPressed: () => setState(stopSpeech),
+          icon: const Icon(Icons.stop), label: const UiText('Остановить'))
+      else
+        for (final (code, label) in [('ru','Русский'), ('en','English')])
+          FilledButton.tonalIcon(
+            onPressed: busy || !canCopy ? null : () => readAloud(code),
+            icon: const Icon(Icons.volume_up_outlined), label: UiText(label),
+          ),
+    ]);
+  }
+
+  Future<void> draw(PdfPen pen) async {
+    final session = _session, page = selected;
+    if (busy || session == null || (pen == PdfPen.redact ? !canModify : !canAnnotate)) return;
+    final drawing = await Navigator.of(context).push<Map<String,dynamic>>(
+      MaterialPageRoute(builder: (_) => PdfDrawing(
+        pen: pen, page: pageSizes[page],
+        render: () => _pageRenderer.render(session, page, width: 1440),
+      )),
+    );
+    if (!mounted || drawing == null || session != _session || page != selected) return;
+    if (pen == PdfPen.redact) {
+      await secureCopy('redact_pdf', rects: drawing['rects'] as List<List<double>>);
+      return;
+    }
+    await edit('draw', drawing: drawing);
+  }
+
   Future<void> edit(
     String action, {
     int? to,
@@ -745,6 +912,9 @@ class _NativePdfScreenState extends State<NativePdfScreen>
     _PdfNote? note,
     ({int page, Offset at, int size})? insertion,
     List<PdfOcrWord>? ocrWords,
+    List<Map<String,dynamic>>? changes,
+    Map<String,dynamic>? drawing,
+    Map<String,dynamic>? picture,
   }) => execute(() async {
     final previous = contents, previousPage = selected;
     if (previous == null) return;
@@ -753,6 +923,9 @@ class _NativePdfScreenState extends State<NativePdfScreen>
     final request = <String, dynamic>{
       'action': action,
       'page': operationPage,
+      'drawing': ?drawing,
+      'changes': ?changes,
+      ...?picture,
       'to': ?to,
       'reverseBacks': ?reverseBacks,
       'through': ?range?.last,
@@ -803,13 +976,17 @@ class _NativePdfScreenState extends State<NativePdfScreen>
       preview: preview,
       page: next,
       edited: true,
-      retainViewport: note != null || insertion != null || ocrWords != null,
+      retainViewport: changes != null || picture != null || drawing != null || note != null || insertion != null || ocrWords != null,
     );
     if (!mounted) return;
     history.push(previous, position: previousPage);
     if (action == 'add_note') {
       noteText.clear();
       tip('Заметка добавлена');
+    } else if (changes != null || picture != null) {
+      tip('Изменения применены');
+    } else if (drawing != null) {
+      tip('Рисунок добавлен на страницу');
     } else if (action == 'edit_note') {
       tip('Заметка изменена');
     } else if (action == 'delete_note') {
@@ -1113,8 +1290,8 @@ class _NativePdfScreenState extends State<NativePdfScreen>
       recognize: busy || session == null || !_pageRenderer.supportsOcr
           ? null
           : () => _pageRenderer.recognize(session, page),
-      readOnly: widget.djvu,
-      addLayer: widget.djvu || busy || session == null
+      readOnly: readOnly,
+      addLayer: readOnly || busy || session == null
           ? null
           : (words) {
               if (session != _session || page != selected) return;
@@ -1206,7 +1383,7 @@ class _NativePdfScreenState extends State<NativePdfScreen>
           name: request.name,
           page: widget.draft?.live?.position['page'] as int? ?? 0,
         );
-        if (!mounted) return;
+        if (!mounted || contents == null) return;
         restoreDraft(request.recovery);
         if (request.recovery == null) await rememberCurrent();
       }),
@@ -1248,7 +1425,7 @@ class _NativePdfScreenState extends State<NativePdfScreen>
 
   Widget editorPanel() => EditorToolPanel(
     key: toolPanel,
-    readOnly: widget.djvu,
+    readOnly: readOnly,
     color: kind.tint,
     onExpandedChanged: (value) => setState(() {
       toolsExpanded = value;
@@ -1260,6 +1437,8 @@ class _NativePdfScreenState extends State<NativePdfScreen>
       kind.extension,
       exclude: {
         if (!_pageRenderer.supportsOcr) 'Скан и OCR',
+        if (!widget.djvu && !canCopy) ...{'Скан и OCR', 'Извлечь текст', 'Читать вслух'},
+        if (protectedView && !canCopy) 'Поиск',
         if (_pageRenderer is! PdfReadingPageRenderer) 'Извлечь текст',
       },
       leading: {
@@ -1309,6 +1488,14 @@ class _NativePdfScreenState extends State<NativePdfScreen>
         ],
       },
       overrides: {
+        'Читать вслух': EditorTool('Читать вслух', Icons.volume_up_outlined,
+          builder: (_) => speechPanel()),
+        'Пароль и шифрование': EditorTool('Пароль и шифрование', Icons.lock_outline,
+          onPressed: busy || !canModify ? null : () => secureCopy('encrypt_pdf')),
+        'Редакция данных': EditorTool('Редакция данных', Icons.crop,
+          onPressed: busy || !canModify ? null : () => draw(PdfPen.redact)),
+        'Цифровая подпись': EditorTool('Цифровая подпись', Icons.verified_outlined,
+          onPressed: busy || !canModify ? null : () => secureCopy('sign_pdf')),
         'Поиск': EditorTool(
           'Поиск',
           Icons.search,
@@ -1346,11 +1533,45 @@ class _NativePdfScreenState extends State<NativePdfScreen>
           Icons.document_scanner_outlined,
           builder: (_) => ocrPanel(),
         ),
+        'Поля формы': EditorTool('Поля формы', Icons.edit_note, builder: (_) {
+          final original = contents;
+          return PdfFormPanel(
+            key: ValueKey(original),
+            form: form,
+            currentPage: selected,
+            onJump: busy ? null : selectPage,
+            apply: busy || original == null ? null : (changes) {
+              if (identical(original, contents)) edit('fill_form', changes: changes);
+            },
+          );
+        }),
+        'Изображения PDF': EditorTool('Изображения PDF', Icons.image_outlined,
+          builder: (_) {
+            final document = contents, page = selected, backend = engine;
+            if (document == null || !canModify) return const UiText('Изменение PDF запрещено');
+            return PicturePanel(
+              key: ValueKey((document,page)),
+              apply: busy ? null : (request) async {
+                if (contents != document || selected != page) return;
+                await edit(request['action'] as String,picture:request);
+              },
+              listImages: backend is PdfImageDocuments
+                ? () => (backend as PdfImageDocuments).pdfImages(document,page) : null,
+            );
+          },
+        ),
         'Текст PDF': EditorTool(
           'Текст PDF',
           Icons.text_fields,
           builder: (_) => pageTextPanel(),
         ),
+        for (final (label, icon, pen) in const [
+          ('Рисование', Icons.draw_outlined, PdfPen.ink),
+          ('Выделить', Icons.border_color, PdfPen.highlight),
+          ('Подпись', Icons.gesture, PdfPen.signature),
+          ('Отметка', Icons.done, PdfPen.mark),
+        ])
+          label: EditorTool(label, icon, onPressed: busy || !canAnnotate ? null : () => draw(pen)),
         'Комментарий': EditorTool(
           'Комментарий',
           Icons.add_comment_outlined,
@@ -1621,7 +1842,8 @@ class _NativePdfScreenState extends State<NativePdfScreen>
                 ),
         ),
       },
-    ),
+    ).where((s) => !readOnly || s.label == 'Чтение' ||
+        s.label == 'Экспорт' && (widget.djvu || canCopy)).toList(growable: false),
   );
 
   @override
@@ -1656,7 +1878,7 @@ class _NativePdfScreenState extends State<NativePdfScreen>
                 toolbarHeight: editorToolbarHeight(context),
                 title: EditorFileTitle(
                   filename: filename,
-                  status: widget.djvu ? 'DjVu · только чтение' : available
+                  status: widget.djvu ? 'DjVu · только чтение' : readOnly ? 'PDF · только чтение' : available
                       ? (changed
                             ? 'PDF · есть изменения${tr(context, widget.draft?.status ?? '')}'
                             : 'PDF · на устройстве')
@@ -1669,8 +1891,8 @@ class _NativePdfScreenState extends State<NativePdfScreen>
                         ? (current: _bookmarkPlace, jump: _jumpToBookmark)
                         : null,
                     busy: busy,
-                    copyLabel: widget.djvu ? null : 'Сохранить PDF',
-                    onSave: !widget.djvu && contents != null && !busy ? save : null,
+                    copyLabel: readOnly ? null : 'Сохранить PDF',
+                    onSave: !readOnly && contents != null && !busy ? save : null,
                   ),
                 ],
               ),
@@ -1740,7 +1962,7 @@ class _NativePdfScreenState extends State<NativePdfScreen>
                         ),
                       ),
                     ],
-                    if (busy) const LinearProgressIndicator(),
+                    if (busy && !prompting) const LinearProgressIndicator(),
                   ],
                 ),
         ),

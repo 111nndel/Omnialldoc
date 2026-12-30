@@ -1,5 +1,9 @@
 //! Pinned PDFCraft page structure, annotations and text edits.
 //! Navigation reads the upstream outline without executing bookmark actions.
+mod forms;
+mod marks;
+mod pictures;
+mod security;
 use std::{fmt::Write as _, sync::Arc};
 use pdfcraft_annot::{
     Meta, NewAnnotation, NoteIcon, Shape, Style, add_annotation, delete_annotation, set_contents,
@@ -330,6 +334,14 @@ pub extern "C" fn ac_pdf_find(data: *const u8, len: usize, query: *const u8, que
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn ac_pdf_page_images(data: *const u8, len: usize, page: usize) -> AcResult {
+    protect(|| {
+        let doc = parse(decode(data, len, MAX_INPUT_BYTES)?)?;
+        pictures::list(&doc, page)
+    })
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn ac_pdf_text_blocks(data: *const u8, len: usize, page: usize) -> AcResult {
     protect(|| {
         let doc = parse(decode(data, len, MAX_INPUT_BYTES)?)?;
@@ -379,9 +391,14 @@ pub(super) fn summary(doc: &Document, all: &[Page]) -> J {
     })).collect();
     json!({
         "type": "pdf", "engine": "pdfcraft-cos-model", "pageCount": meta.len(),
+        "signed": pdfcraft_sign::has_signatures(doc),
+        "encrypted": doc.security().is_some(),
+        "canModify": doc.permissions().is_none_or(|permission| permission.modify()),
+        "canAnnotate": can_annotate(doc),
         "canCopy": doc.permissions().is_none_or(|permissions| permissions.copy()),
         "pages": meta,
         "bookmarks": bookmarks,
+        "form": forms::preview(doc),
         "notes": text_notes(doc, all),
         "outlineLimited": outline.next.is_some(),
         "warnings": [
@@ -473,7 +490,10 @@ pub extern "C" fn ac_pdf_edit(data:*const u8,n:usize,req:*const u8,req_len:usize
         let mut all=pages(&doc);
         if all.len()>10000{return Err("PDF too many pages".into());}
         if index>=all.len(){return Err("PDF page out of range".into());}
-        if matches!(action, "add_note" | "edit_note" | "delete_note") && !can_annotate(&doc) {
+        if matches!(action, "encrypt_pdf" | "sign_pdf" | "redact_pdf") {
+            return security::export(&mut doc, &all[index], index, &j, action);
+        }
+        if matches!(action, "draw" | "add_note" | "edit_note" | "delete_note") && !can_annotate(&doc) {
             return Err("This PDF restricts annotation editing".into());
         }
         if matches!(action, "rotate_cw" | "rotate_ccw" | "rotate_180" | "insert_blank" |
@@ -482,6 +502,9 @@ pub extern "C" fn ac_pdf_edit(data:*const u8,n:usize,req:*const u8,req_len:usize
             return Err("This PDF restricts page organization".into());
         }
         match action {
+            "insert_picture" | "edit_picture" => pictures::edit(&mut doc, &all[index], index, &j)?,
+            "fill_form" => forms::fill(&mut doc, &j)?,
+            "draw" => marks::draw(&mut doc, &all[index], index, &j["drawing"])?,
             "add_ocr_layer" => add_ocr_layer(&mut doc, &all[index], index, &j)?,
             "insert_text" => insert_text(&mut doc, &all[index], index, &j)?,
             "replace_text_block" => {
@@ -655,12 +678,58 @@ mod tests{
         super::super::ac_result_free(r);
         if code==0{Ok(data)}else{Err(String::from_utf8_lossy(&data).into_owned())}
     }
-    fn apply(input: &[u8], request: J) -> Result<Vec<u8>, String> {
+    pub(super) fn apply(input: &[u8], request: J) -> Result<Vec<u8>, String> {
         let request = request.to_string();
         result(ac_pdf_edit(input.as_ptr(), input.len(), request.as_ptr(), request.len()))
     }
     fn edit(input:&[u8],action:&str,page:usize)->Vec<u8>{
         apply(input, json!({"action":action,"page":page})).unwrap()
+    }
+    #[test]
+    fn placed_image_can_be_turned_replaced_and_removed_on_a_rotated_page() {
+        let raw = result(ac_pdf_create(std::ptr::null(),0)).unwrap();
+        let mut request = crate::pictures::sample();
+        request["page"] = json!(0);
+        let mut bytes = apply(&edit(&raw,"rotate_cw",0), request.clone()).unwrap();
+        let list = |input: &[u8]| -> J {
+            let bytes = result(ac_pdf_page_images(input.as_ptr(),input.len(),0)).unwrap();
+            serde_json::from_slice(&bytes).unwrap()
+        };
+        assert_eq!(list(&bytes)["images"][0]["width"], 2);
+        request["image"] = json!(0);
+        request["action"] = json!("edit_picture");
+        for operation in ["turn","replace","delete"] {
+            request["operation"] = json!(operation);
+            bytes = apply(&bytes,request.clone()).unwrap();
+        }
+        assert_eq!(list(&bytes)["images"],json!([]));
+        assert!(apply(&bytes,request).is_err());
+    }
+    #[test]
+    fn ink_on_rotated_pages_is_saved_with_appearance_and_bounds_checked() {
+        let raw = result(ac_pdf_create(std::ptr::null(), 0)).unwrap();
+        let mut input = edit(&raw, "rotate_cw", 0);
+        let mut count = 0;
+        for pen in ["ink", "highlight", "signature", "mark"] {
+            let mut j = json!({"action":"draw","page":0,"drawing":{"pen":pen,
+                "strokes":[[[0.25,0.3],[0.4,0.6],[0.5,0.4]]]}});
+            input = apply(&input, j.clone()).unwrap();
+            let doc = parse(&input).unwrap();
+            let all = pages(&doc);
+            let annots = doc.resolve(all[0].dict.get(b"Annots").unwrap());
+            let items = annots.as_array().unwrap();
+            assert!(items.len() > count);
+            let ink = doc.resolve(&items[count]);
+            let ink = ink.as_dict().unwrap();
+            assert!(ink.get(b"AP").is_some());
+            let points = ink.get(b"InkList").unwrap().as_array().unwrap()[0].as_array().unwrap();
+            let (w,h) = all[0].display_size(&doc);
+            assert!((points[0].as_f64().unwrap() - h * 0.3).abs() < 0.1);
+            assert!((points[1].as_f64().unwrap() - w * 0.25).abs() < 0.1);
+            count = items.len();
+            j["drawing"]["strokes"][0][0][0] = json!(1.2);
+            assert!(apply(&input, j).is_err());
+        }
     }
     #[test]
     fn page_lists_rotate_and_delete_only_selected_pages() {
