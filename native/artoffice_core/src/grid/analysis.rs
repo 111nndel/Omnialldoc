@@ -238,6 +238,61 @@ pub(super) fn edit(
     write(&session.doc().map_err(|e| e.to_string())?.wb)
 }
 
+// Commit only converged solutions. GridCraft otherwise writes its best
+// approximation even when no root was found.
+pub(super) fn goal_seek(
+    wb: Workbook,
+    idx: usize,
+    address: &str,
+    req: &Json,
+) -> Result<Vec<u8>, String> {
+    let set = CellRef::parse(address).ok_or("Invalid formula cell")?;
+    let change = req["changing"]
+        .as_str()
+        .and_then(CellRef::parse)
+        .ok_or("Invalid changing cell")?;
+    let target = req["target"]
+        .as_f64()
+        .filter(|n| n.is_finite())
+        .ok_or("Invalid target")?;
+    let sh = wb.sheet(idx).ok_or("Invalid sheet")?;
+    if wb.protected_structure || sh.protection.is_some() {
+        return Err("Protected sheet cannot be edited".into());
+    }
+    if set == change
+        || sh.merge_at(change).is_some()
+        || sh.spill.contains_key(&change)
+        || sh.cell(change).is_some_and(|c| {
+            c.formula.is_some()
+                || c.py.is_some()
+                || (c.value != Value::Empty && c.value.as_f64().is_none())
+        })
+        || wb.styles.get(sh.style_id(change)).num_fmt.as_str() == "@"
+        || !sh.cell(set).is_some_and(|c| c.formula.is_some())
+    {
+        return Err("Invalid goal seek cells".into());
+    }
+    let mut session = command_session(wb, idx, set)?;
+    let result = session
+        .execute(
+            "data.goalSeek",
+            json!({"set":set.a1(),"changing":change.a1(),"to":target}),
+        )
+        .map_err(|e| e.to_string())?;
+    if result["converged"] != true {
+        return Err("Goal seek did not converge".into());
+    }
+    let wb = &session.doc().map_err(|e| e.to_string())?.wb;
+    let sheet = wb.sheet(idx).ok_or("Invalid sheet")?;
+    let value = sheet
+        .value(change)
+        .as_f64()
+        .filter(|v| v.is_finite())
+        .ok_or("Invalid goal seek value")?;
+    super::review::check_entry(sheet, change, &value.to_string(), false)?;
+    write(wb)
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::{put, workbook};
@@ -261,6 +316,28 @@ mod tests {
     }
     fn save(wb: Workbook, action: &str, request: Json) -> Workbook {
         workbook(&edit(wb, 0, &request, action).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn goal_seek_commits_only_valid_solutions() {
+        let mut wb = Workbook::new();
+        super::super::put(&mut wb, 0, "B2", "1").unwrap();
+        super::super::put(&mut wb, 0, "B5", "=B2*3+4").unwrap();
+        let req = json!({"changing":"B2","target":25});
+        let data = goal_seek(wb, 0, "B5", &req).unwrap();
+        let mut wb = workbook(&data).unwrap();
+        assert!(
+            (wb.sheet(0)
+                .unwrap()
+                .value(CellRef::parse("B2").unwrap())
+                .as_f64()
+                .unwrap()
+                - 7.0)
+                .abs()
+                < 0.001
+        );
+        super::super::put(&mut wb, 0, "B5", "=1").unwrap();
+        assert!(goal_seek(wb, 0, "B5", &req).is_err());
     }
 
     #[test]

@@ -12,6 +12,7 @@ import '../ui/office_tool_sections.dart';
 import '../ui/editor_tools.dart';
 import '../ui/page_reading.dart';
 import 'document_backend.dart';
+import 'office_pdf_export.dart';
 import 'picture_panel.dart';
 import 'deck_search_panel.dart';
 import 'deck_table_panel.dart';
@@ -191,6 +192,21 @@ class _NativeDeckScreenState extends State<NativeDeckScreen>
       changed: true,
     );
   });
+  Future<void> exportPdf() => action(() async {
+    if (restoringDraft || data == null) return;
+    if (textDraftDirty) await applyTextDraft();
+    if (!mounted) return;
+    await exportOfficePdf(
+      context,
+      backend: engine as PdfExportDocuments,
+      kind: NativeDocumentKind.deck,
+      bytes: data!,
+      name: filename,
+      files: widget.files,
+      notify: message,
+    );
+  });
+
   Future<void> save() => action(() async {
     if (restoringDraft) {
       throw const FormatException(
@@ -1691,6 +1707,8 @@ class _NativeDeckScreenState extends State<NativeDeckScreen>
                 ),
                 actions: [
                   EditorFileMenu(
+                    onExportPdf: data != null && !restoringDraft && engine is PdfExportDocuments
+                        ? exportPdf : null,
                     bookmarks: loaded && slides.isNotEmpty && !busy
                         ? (current: _bookmarkPlace, jump: _jumpToBookmark)
                         : null,

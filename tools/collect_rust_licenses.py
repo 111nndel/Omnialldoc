@@ -10,8 +10,11 @@ def supplemental_texts(pkg, root, *, project=ROOT):
     if not matches:return []
     if len(matches)!=1:raise RuntimeError('Ambiguous supplemental license')
     entry=matches[0]
-    vcs=json.loads((root/'.cargo_vcs_info.json').read_text(encoding='utf-8'))
-    if pkg.get('repository')!=entry['repository'] or pkg.get('license')!=entry['license'] or vcs['git']['sha1']!=entry['commit']:
+    if pkg['name']=='krilla' and (pkg.get('source') or '').startswith('git+https://github.com/storytold/craft-libs?'):
+        commit=json.loads((root/'SOURCE.json').read_text(encoding='utf-8'))['upstream_commit']
+    else:
+        commit=json.loads((root/'.cargo_vcs_info.json').read_text(encoding='utf-8'))['git']['sha1']
+    if pkg.get('repository')!=entry['repository'] or pkg.get('license')!=entry['license'] or commit!=entry['commit']:
         raise RuntimeError('Supplemental license source mismatch')
     texts=[]
     for notice in entry['texts']:
@@ -20,6 +23,9 @@ def supplemental_texts(pkg, root, *, project=ROOT):
         data=file.read_bytes()
         if hashlib.sha256(data).hexdigest()!=notice['sha256']:raise RuntimeError('Supplemental license hash mismatch')
         texts.append({'name':file.name,'text':data.decode('utf-8')})
+    if pkg['name']=='epaint_default_fonts':
+        for name in ('Hack-Regular.txt', 'OFL.txt', 'UFL.txt', 'egui-icons.txt', 'emoji-icon-font-mit-license.txt'):
+            texts.append({'name':name,'text':(root/'fonts'/name).read_text(encoding='utf-8')})
     return texts
 
 def collect(metadata):
@@ -30,12 +36,19 @@ def collect(metadata):
         root=Path(pkg['manifest_path']).parent
         candidates=[]
         if pkg.get('license_file'): candidates.append(Path(pkg['license_file']))
+        if pkg['name']=='krilla':
+            candidates.append(root/'icc'/'LICENSE')
         if pkg['name']=='hayro-interpret':
             # Embedded standard-font substitutes and CMYK profile have their own
             # notices below the crate root; retain the original attribution too.
             for name in ('LICENSE_FOXIT', 'CGATS_LICENSE.txt', 'README.md'):
                 notice=root/'assets'/name
                 if not notice.is_file():raise RuntimeError('Missing raster asset notice: '+name)
+                candidates.append(notice)
+        if pkg['name']=='wordcraft-fonts' and pkg.get('source') is None:
+            for face in ('Inter', 'JetBrainsMono', 'SourceSans3', 'SourceSerif4'):
+                notice=root.parents[1]/'assets'/'fonts'/f'OFL-{face}.txt'
+                if not notice.is_file():raise RuntimeError('Missing WordCraft font license: '+face)
                 candidates.append(notice)
         if pkg['name']=='pdfcraft-fonts' and pkg.get('source') is None:
             inter_notice=root.parents[1]/'assets'/'fonts'/'OFL-Inter.txt'
@@ -57,7 +70,8 @@ def collect(metadata):
             value=file.read_text(encoding='utf-8',errors='replace')
             if value in seen:continue
             seen.add(value);texts.append({'name':file.name,'text':value})
-        if not texts:texts=supplemental_texts(pkg,root)
+        if pkg['name']=='krilla':texts.extend(supplemental_texts(pkg,root))
+        elif not texts:texts=supplemental_texts(pkg,root)
         if not texts:raise RuntimeError(f"Missing license text: {pkg['name']} {pkg['version']}")
         result.append({'name':pkg['name'],'version':pkg['version'],'license':pkg.get('license'),
             'repository':pkg.get('repository'),'texts':texts})

@@ -15,6 +15,7 @@ import 'grid_protection.dart';
 import '../ui/office_tool_sections.dart';
 import '../ui/editor_tools.dart';
 import 'document_backend.dart';
+import 'office_pdf_export.dart';
 import 'grid_window.dart';
 import 'grid_view_cache.dart';
 import 'grid_review.dart';
@@ -469,6 +470,10 @@ class _NativeGridScreenState extends State<NativeGridScreen>
       await task();
     } catch (e) {
       tip(switch (e) {
+        FormatException(message: 'Invalid goal seek cells' || 'Invalid changing cell') =>
+          'Выберите формулу и укажите отдельную числовую ячейку.',
+        FormatException(message: 'Goal seek did not converge') =>
+          'Решение не найдено. Значение сохранено без изменений.',
         FormatException(message: 'Could not unlock sheet') =>
           'Не удалось снять защиту. Проверьте пароль.',
         FormatException(message: 'Could not protect sheet') => 'Не удалось защитить лист',
@@ -632,6 +637,22 @@ class _NativeGridScreenState extends State<NativeGridScreen>
       edited: true,
     );
   });
+  Future<void> exportPdf() => run(() async {
+    if (restoringDraft || book == null) return;
+    await flushInput();
+    if (!mounted) return;
+    await exportOfficePdf(
+      context,
+      backend: bridge as PdfExportDocuments,
+      kind: NativeDocumentKind.grid,
+      bytes: book!,
+      name: filename,
+      files: widget.files,
+      sheet: sheetIndex,
+      notify: tip,
+    );
+  });
+
   Future<void> save() => run(() async {
     if (restoringDraft) {
       throw const FormatException(
@@ -895,6 +916,52 @@ class _NativeGridScreenState extends State<NativeGridScreen>
     });
     inputFocus.unfocus();
   });
+  Future<void> goalSeek() => run(() async {
+    if (book == null || undoableEditBlocked != null) return;
+    final form = GlobalKey<FormState>();
+    String change = '';
+    double? target;
+    final accepted = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const UiText('Подбор параметра'),
+        scrollable: true,
+        content: Form(
+          key: form,
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Row(children: [const UiText('Ячейка с формулой'), const SizedBox(width: 8), Text(selected)]),
+            TextFormField(
+              decoration: const InputDecoration(label: UiText('Целевое значение')),
+              keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true),
+              validator: (v) {
+                target = double.tryParse((v ?? '').trim().replaceAll(',', '.'));
+                return target?.isFinite == true ? null : tr(ctx, 'Введите число');
+              },
+            ),
+            TextFormField(
+              decoration: const InputDecoration(label: UiText('Изменяемая ячейка'), hintText: 'B2'),
+              validator: (v) {
+                change = (v ?? '').trim().toUpperCase();
+                return change != selected && RegExp(r'^[A-Z]{1,3}[1-9][0-9]{0,6}$').hasMatch(change)
+                    ? null : tr(ctx, 'Укажите другую ячейку');
+              },
+            ),
+          ]),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const UiText('Отмена')),
+          FilledButton(onPressed: () {
+            if (form.currentState!.validate()) Navigator.pop(ctx, true);
+          }, child: const UiText('Подобрать')),
+        ],
+      ),
+    );
+    if (!mounted || accepted != true) return;
+    if (await applyUndoableEdit({'action': 'goal_seek', 'target': target, 'changing': change}, focus: change)) {
+      tip('Решение найдено. Изменение можно отменить.');
+    }
+  });
+
   Future<void> recalculate() => run(() async {
     if (book == null) return;
     await flushInput();
@@ -2820,6 +2887,10 @@ class _NativeGridScreenState extends State<NativeGridScreen>
             Icons.functions,
             onPressed: busy || book == null ? null : insertAggregate,
           ),
+          'Подбор параметра': EditorTool(
+            'Подбор параметра', Icons.adjust,
+            onPressed: busy || book == null || undoableEditBlocked != null ? null : goalSeek,
+          ),
           'Пересчитать': EditorTool(
             'Пересчитать',
             Icons.refresh,
@@ -3002,6 +3073,8 @@ class _NativeGridScreenState extends State<NativeGridScreen>
                 ),
                 actions: [
                   EditorFileMenu(
+                    onExportPdf: book != null && !restoringDraft && bridge is PdfExportDocuments
+                        ? exportPdf : null,
                     bookmarks: book != null && sheets.isNotEmpty && !busy
                         ? (current: _bookmarkPlace, jump: _jumpToBookmark)
                         : null,

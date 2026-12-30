@@ -25,7 +25,7 @@
     "djvu-rs": {
       "repo": "https://github.com/matyushkin/djvu-rs.git",
       "tag": "main",
-      "commit": "e73a383a8f090256c49bc76c2162f33f238f433e"
+      "commit": "8cbd20093f1dc16b850af0c8934c77b676119198"
     }
   }
 }

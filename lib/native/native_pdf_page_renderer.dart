@@ -21,7 +21,11 @@ void _pageRasterWorker((SendPort, Map<String, Object?>) args) {
       engine(
         input,
         request,
-        maxBytes: (request['op'] == 'open' ? 128 : 24) * 1024 * 1024,
+        maxBytes: switch (request['op']) {
+          'open' => 128 * 1024 * 1024,
+          'copy' || 'exportPdf' => maxPdfDocumentBytes,
+          _ => 24 * 1024 * 1024,
+        },
       ),
     ]);
   });
@@ -126,6 +130,29 @@ final class NativePdfPageRenderer
       _opening--;
       await _idle();
     }
+  }
+
+  Future<Uint8List> djvuCopy(
+    int session,
+    Map<String, dynamic> request, {
+    Uint8List? source,
+    Uint8List? append,
+  }) async {
+    final state = _get(session);
+    if (!djvu || (source?.length ?? 0) + (append?.length ?? 0) > maxPdfDocumentBytes) {
+      throw const FormatException('Invalid DjVu copy input');
+    }
+    final transfer = await _worker!.request('raster', {
+      ...request,
+      'op': source == null ? 'exportPdf' : 'copy',
+      'session': state.native,
+      if (source != null) ...{
+        'size': source.length,
+        'bytes': TransferableTypedData.fromList([source, ?append]),
+      },
+    }) as TransferableTypedData;
+    if (state.closed) throw StateError('Closed DjVu session');
+    return transfer.materialize().asUint8List();
   }
 
   @override

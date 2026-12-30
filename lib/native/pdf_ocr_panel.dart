@@ -12,6 +12,7 @@ class PdfOcrPanel extends StatefulWidget {
     required this.recognize,
     required this.addLayer,
     this.readOnly = false,
+    this.djvuCopy = false,
     required this.filename,
     required this.page,
     required this.saveData,
@@ -20,6 +21,7 @@ class PdfOcrPanel extends StatefulWidget {
   final Future<PdfOcrResult> Function()? recognize;
   final ValueChanged<List<PdfOcrWord>>? addLayer;
   final bool readOnly;
+  final bool djvuCopy;
   final String filename;
   final int page;
   final SaveDocumentData saveData;
@@ -79,7 +81,7 @@ class _PdfOcrPanelState extends State<PdfOcrPanel> {
               onPressed: widget.addLayer == null
                   ? null
                   : () => widget.addLayer!(result.words),
-              child: const UiText('Добавить текстовый слой'),
+              child: UiText(widget.djvuCopy ? 'Сохранить DjVu с текстовым слоем' : 'Добавить текстовый слой'),
             )
           else if (!widget.readOnly)
             const UiText('Координаты текста недоступны для сохранения'),

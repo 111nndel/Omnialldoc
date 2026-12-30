@@ -1,5 +1,6 @@
 //! Self-contained DjVu books. Reuse the page worker protocol without converting
 //! a book into a PDF or decoding pages that the reader hasn't visited.
+mod edit;
 use super::{AcResult, MAX_INPUT_BYTES, decode, protect};
 use djvu_rs::{
     Bookmark, Document, ParseOptions, ResourceLimits, TextZone, TextZoneKind, ThumbnailStrategy,
@@ -102,27 +103,8 @@ fn open(data: &[u8], sessions: &mut Sessions) -> Result<Vec<u8>, String> {
     if sessions.books.len() >= 2 {
         return Err("Close another DjVu book first".into());
     }
-    if !data.starts_with(b"AT&TFORM") {
-        return Err("Expected DjVu".into());
-    }
-    let limits = ResourceLimits::default()
-        .with_max_file_bytes(Some(MAX_INPUT_BYTES as u64))
-        .with_max_pages(Some(MAX_PAGES as u64))
-        .with_max_components(Some(20_000))
-        // The decoder's input estimate is four bytes per source pixel. Limit
-        // actual output separately so even a 64 MP scan uses small viewports.
-        .with_max_page_pixels(Some(MAX_SOURCE_PIXELS))
-        .with_max_decoded_bytes(Some(4 * MAX_SOURCE_PIXELS))
-        .with_max_render_pixels(Some(MAX_PIXELS));
-    let doc = Document::from_bytes_with_options(
-        data.to_vec(),
-        &ParseOptions::default().with_limits(Some(limits)),
-    )
-    .map_err(|e| e.to_string())?;
+    let doc = parse(data)?;
     let count = doc.page_count();
-    if !(1..=MAX_PAGES).contains(&count) {
-        return Err("Invalid DjVu page count".into());
-    }
     let mut pages = Vec::with_capacity(count);
     for index in 0..count {
         let p = doc.page(index).map_err(|e| e.to_string())?;
@@ -144,8 +126,9 @@ fn open(data: &[u8], sessions: &mut Sessions) -> Result<Vec<u8>, String> {
         .checked_add(1)
         .filter(|n| *n <= i64::MAX as u64)
         .ok_or("Session IDs exhausted")?;
+    let meta = doc.inner().metadata().ok().flatten().unwrap_or_default();
     let result=serde_json::to_vec(&json!({"session":id,"pageCount":count,"summary":{
-        "type":"djvu","engine":"djvu-rs","canCopy":true,"pages":pages,"bookmarks":bookmarks,"outlineLimited":limited
+        "type":"djvu","engine":"djvu-rs","title":meta.title,"author":meta.author,"canCopy":true,"pages":pages,"bookmarks":bookmarks,"outlineLimited":limited
     }})).map_err(|e|e.to_string())?;
     for previous in sessions.books.values() {
         previous
@@ -327,6 +310,12 @@ fn command(bytes: &[u8], req: &Value, sessions: &mut Sessions) -> Result<Vec<u8>
         return Ok(vec![]);
     }
     let doc = sessions.books.get(&id).ok_or("Closed DjVu session")?;
+    if op == "exportPdf" || op == "copy" {
+        doc.inner().enforce_cache_budget(0, &[]);
+        let result = edit::create(doc, bytes, req);
+        doc.inner().enforce_cache_budget(0, &[]);
+        return result;
+    }
     if op == "find" {
         return find(doc, req);
     }
@@ -363,7 +352,7 @@ pub extern "C" fn ac_djvu_render(
 ) -> AcResult {
     protect(|| {
         let input = decode(data, len, MAX_INPUT_BYTES)?;
-        let req: Value = serde_json::from_slice(decode(request, request_len, 4096)?)
+        let req: Value = serde_json::from_slice(decode(request, request_len, 1024 * 1024)?)
             .map_err(|e| e.to_string())?;
         let mut sessions = BOOKS.lock().unwrap_or_else(|e| e.into_inner());
         command(input, &req, &mut sessions)
@@ -470,6 +459,119 @@ mod tests {
     }
 
     #[test]
+    fn djvu_copy_preserves_named_targets_and_renumbers_after_merge_and_deletion() {
+        let data = fixture("DjVu3Spec_bundled");
+        let doc = parse(&data).unwrap();
+        let count = doc.page_count();
+        let targets = |d: &Document| {
+            let mut list = vec![];
+            outline(d.inner().bookmarks(), 0, &PageLinks::new(d), &mut list);
+            list.into_iter()
+                .filter_map(|b| b["page"].as_u64().map(|n| n as usize))
+                .collect::<Vec<_>>()
+        };
+        let original = targets(&doc);
+        let merged = edit::create(
+            &doc,
+            &[data.as_slice(), &data].concat(),
+            &json!({"action":"merge","size":data.len()}),
+        )
+        .unwrap();
+        let merged = parse(&merged).unwrap();
+        assert_eq!(merged.page_count(), count * 2);
+        let both = targets(&merged);
+        assert_eq!(both[..original.len()], original);
+        assert_eq!(
+            both[original.len()..],
+            original.iter().map(|p| p + count).collect::<Vec<_>>()
+        );
+        for action in ["extract", "remove"] {
+            let copy = edit::create(
+                &doc,
+                &data,
+                &json!({"size":data.len(),"action":action,"page":1,"through":4}),
+            )
+            .unwrap();
+            let saved = parse(&copy).unwrap();
+            let expected = original
+                .iter()
+                .filter_map(|&p| {
+                    if action == "extract" {
+                        if (1..=4).contains(&p) {
+                            Some(p - 1)
+                        } else {
+                            None
+                        }
+                    } else if p == 0 {
+                        Some(0)
+                    } else {
+                        p.checked_sub(4).filter(|n| *n > 0)
+                    }
+                })
+                .collect::<Vec<_>>();
+            assert_eq!(targets(&saved), expected);
+            assert!(saved.page(0).unwrap().render_to_size(100, 120).is_ok());
+        }
+        assert!(
+            edit::create(
+                &doc,
+                &data,
+                &json!({"size":data.len(),"action":"remove","page":0,"through":count-1})
+            )
+            .is_err()
+        );
+        assert_eq!(targets(&doc), original);
+    }
+
+    #[test]
+    fn djvu_ocr_normalizes_rotated_coordinates_and_protects_existing_text() {
+        for name in [
+            "boy_jb2",
+            "boy_jb2_rotate90",
+            "boy_jb2_rotate180",
+            "boy_jb2_rotate270",
+        ] {
+            let data = fixture(name);
+            let doc = parse(&data).unwrap();
+            let mut req = json!({"size":data.len(),"action":"ocr","page":0,"words":[{"text":"Привет","rect":[0.1,0.2,0.7,0.4]}]});
+            let output = edit::create(&doc, &data, &req).unwrap();
+            let saved = parse(&output).unwrap();
+            let hits: Value = serde_json::from_slice(
+                &find(&saved, &json!({"query":"Привет","start":0,"limit":5})).unwrap(),
+            )
+            .unwrap();
+            let bounds: [f64; 4] = serde_json::from_value(hits["hits"][0]["rect"].clone()).unwrap();
+            for (a, b) in bounds.into_iter().zip([0.1, 0.2, 0.7, 0.4]) {
+                assert!((a - b).abs() < 0.01);
+            }
+            req["size"] = json!(output.len());
+            assert!(edit::create(&saved, &output, &req).is_err());
+        }
+    }
+
+    #[test]
+    fn metadata_copy_and_pdf_range_reopen() {
+        let data = fixture("DjVu3Spec_bundled");
+        let doc = parse(&data).unwrap();
+        let output = edit::create(
+            &doc,
+            &data,
+            &json!({"size":data.len(),"action":"metadata","title":"Тест","author":"Ан"}),
+        )
+        .unwrap();
+        let saved = parse(&output).unwrap();
+        let meta = saved.inner().metadata().unwrap().unwrap();
+        assert_eq!(meta.title.as_deref(), Some("Тест"));
+        assert_eq!(meta.author.as_deref(), Some("Ан"));
+        let pdf =
+            edit::create(&saved, &[], &json!({"op":"exportPdf","page":1,"through":2})).unwrap();
+        assert!(crate::office_pdf::verified(pdf, Some(2)).is_ok());
+        assert!(
+            edit::create(&saved, &[], &json!({"op":"exportPdf","page":2,"through":1})).is_err()
+        );
+    }
+
+    #[test]
     fn book_lifecycle_and_bounds() {
         let mut s = Sessions::default();
         let open = json!({"op":"open"});
@@ -518,4 +620,29 @@ mod tests {
         assert!(command(&[], &text, &mut s).is_err());
         assert!(s.books.is_empty());
     }
+}
+
+fn parse(data: &[u8]) -> Result<Document, String> {
+    if !data.starts_with(b"AT&TFORM") {
+        return Err("Expected DjVu".into());
+    }
+    let limits = ResourceLimits::default()
+        .with_max_file_bytes(Some(MAX_INPUT_BYTES as u64))
+        .with_max_pages(Some(MAX_PAGES as u64))
+        .with_max_components(Some(20_000))
+        // The decoder's input estimate is four bytes per source pixel. Limit
+        // actual output separately so even a 64 MP scan uses small viewports.
+        .with_max_page_pixels(Some(MAX_SOURCE_PIXELS))
+        .with_max_decoded_bytes(Some(4 * MAX_SOURCE_PIXELS))
+        .with_max_render_pixels(Some(MAX_PIXELS));
+    let doc = Document::from_bytes_with_options(
+        data.to_vec(),
+        &ParseOptions::default().with_limits(Some(limits)),
+    )
+    .map_err(|e| e.to_string())?;
+    let count = doc.page_count();
+    if !(1..=MAX_PAGES).contains(&count) {
+        return Err("Invalid DjVu page count".into());
+    }
+    Ok(doc)
 }

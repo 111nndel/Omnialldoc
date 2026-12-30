@@ -19,6 +19,7 @@ import 'word_table.dart';
 import 'word_navigation_panel.dart';
 import 'document_history.dart';
 import 'document_backend.dart';
+import 'office_pdf_export.dart';
 import 'picture_panel.dart';
 import 'word_references.dart';
 import 'word_revisions.dart';
@@ -803,6 +804,21 @@ class _NativeWordScreenState extends State<NativeWordScreen>
     }
     setState(() => changed = true);
   });
+  Future<void> exportPdf() => guarded(() async {
+    if (restoringDraft || document == null) return;
+
+    if (!mounted) return;
+    await exportOfficePdf(
+      context,
+      backend: engine as PdfExportDocuments,
+      kind: NativeDocumentKind.word,
+      bytes: document!,
+      name: filename,
+      files: widget.files,
+      notify: inform,
+    );
+  });
+
   Future<void> saveAs() => guarded(() async {
     if (restoringDraft) {
       throw const FormatException(
@@ -1653,6 +1669,8 @@ class _NativeWordScreenState extends State<NativeWordScreen>
                 ),
                 actions: [
                   EditorFileMenu(
+                    onExportPdf: document != null && !restoringDraft && engine is PdfExportDocuments
+                        ? exportPdf : null,
                     bookmarks: document != null && !busy && !operationPending
                         ? (current: _bookmarkPlace, jump: _jumpToBookmark)
                         : null,

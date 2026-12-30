@@ -18,6 +18,28 @@ void check(bool condition, String message) {
 Future<void> main() async {
   final info = await readNativeBuildInfo();
   check(info?['abi'] == 1, 'Native build info/ABI unavailable');
+  final root = Platform.environment['GITHUB_WORKSPACE'];
+  if (root != null) {
+    final commit = info!['engines']['djvu-rs']['commit'] as String;
+    final path = '$root/upstream/staged/djvu-rs/main-${commit.substring(0, 12)}/tests/fixtures/boy_jb2_rotate90.djvu';
+    final source = await File(path).readAsBytes();
+    final reader = NativePdfPageRenderer(djvu: true);
+    final original = await reader.open(source);
+    try {
+      final result = await reader.djvuCopy(original, {
+        'action':'ocr','page':0,
+        'words':[{'text':'Поиск','rect':[0.1,0.2,0.5,0.4]}],
+      },source:source);
+      final copy = await reader.open(result);
+      try {
+        check((await reader.readText(copy, 0)).text == 'Поиск', 'DjVu text lost');
+        final pdf = await reader.djvuCopy(copy, {'page':0});
+        check(String.fromCharCodes(pdf.take(5)) == '%PDF-', 'DjVu print failed');
+        check((await reader.readText(original, 0)).text.isEmpty, 'DjVu source changed');
+      } finally { await reader.close(copy); }
+    } finally { await reader.close(original); }
+    stdout.writeln('PASS DjVu worker: OCR copy, reopen, PDF export');
+  }
   final directory = await Directory.systemTemp.createTemp('aoc-native-worker-');
   try {
     for (final kind in NativeDocumentKind.values) {
@@ -72,6 +94,11 @@ Future<void> main() async {
         };
         final edited = await backend.editAndInspect(created, request);
         final file = File('${directory.path}/${kind.name}.bin');
+        if (kind != NativeDocumentKind.pdf) {
+          final pdf = await (backend as PdfExportDocuments).exportPdf(edited.bytes, {'sheet': 0});
+          check(pdf.length > 100 && String.fromCharCodes(pdf.take(5)) == '%PDF-',
+              'Invalid print output for ${kind.name}');
+        }
         await file.writeAsBytes(edited.bytes, flush: true);
         final preview = await backend.inspect(await file.readAsBytes());
         switch (kind) {
