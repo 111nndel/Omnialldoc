@@ -1,5 +1,6 @@
 //! Bounded paragraph editing through the pinned WordCraft document model.
 mod tables;
+mod revisions;
 mod page_setup;
 pub(crate) mod pictures;
 pub(crate) mod references;
@@ -234,7 +235,10 @@ pub extern "C" fn ac_docx_edit(data:*const u8,len:usize,req:*const u8,req_len:us
         let action=j.get("action").and_then(J::as_str).ok_or("Missing Word action")?;
         let mut doc=wordcraft_docx::read(decode(data,len,MAX_INPUT_BYTES)?).map_err(|e|e.to_string())?;
         if doc.settings.protection.is_some() || doc.settings.protect_formatting {return Err("Protected DOCX cannot be edited".into())}
-        if doc.settings.track_changes {return Err("Track changes must be resolved in a full editor first".into())}
+        if doc.settings.track_changes || matches!(action, "resolve_revision" | "track_changes" | "merge_text") {
+            revisions::apply(&mut doc,&j,action)?;
+            return wordcraft_docx::write(&doc).map_err(|e|e.to_string());
+        }
         if matches!(action, "add_comment" | "reply_comment" | "resolve_comment" | "footnote" | "insert_toc" | "cite") {
             references::edit(&mut doc, &j, action)?;
             return wordcraft_docx::write(&doc).map_err(|e| e.to_string());
@@ -383,6 +387,8 @@ pub fn preview(doc:&Document)->Vec<J>{
         let mut objects = p.objects.iter();
         let runs:Vec<J>=p.runs.iter().map(|r|{let start=off;off=off.saturating_add(r.len).min(p.text.len());
             let mut run = char_preview(&r.props);
+            if r.props.ins.is_some() { run["inserted"]=J::Bool(true); }
+            if r.props.del.is_some() { run["deleted"]=J::Bool(true); }
             let raw = p.text.get(start..off).unwrap_or("");
             run["text"] = if raw.contains(wordcraft_doc::para::OBJ) {
                 let mut parts = raw.split(wordcraft_doc::para::OBJ);
@@ -438,6 +444,7 @@ pub fn preview(doc:&Document)->Vec<J>{
             "spaceBefore":p.props.space_before.or(inherited_before).unwrap_or(0.0),
             "spaceAfter":p.props.space_after.or(inherited_after).unwrap_or(9.0),
             "lineSpacing":match p.props.line_spacing {Some(LineSpacing::Multiple(v))=>Some(v),_=>None}});
+        revisions::describe(doc,p,&mut block);
         if p.props.page_break_before.or(inherited_break) == Some(true) {
             block["pageBreakBefore"] = J::Bool(true);
         }
@@ -455,7 +462,7 @@ pub fn preview(doc:&Document)->Vec<J>{
 mod tests{
  use super::*;
  fn bytes(r:AcResult)->Result<Vec<u8>,String>{let status=r.status;let v=if r.len==0{vec![]}else{unsafe{std::slice::from_raw_parts(r.ptr,r.len).to_vec()}};super::super::ac_result_free(r);if status==0{Ok(v)}else{Err(String::from_utf8_lossy(&v).into())}}
- fn edit(input:&[u8],request:J)->Result<Vec<u8>,String>{let request=request.to_string();bytes(ac_docx_edit(input.as_ptr(),input.len(),request.as_ptr(),request.len()))}
+ pub(super) fn edit(input:&[u8],request:J)->Result<Vec<u8>,String>{let request=request.to_string();bytes(ac_docx_edit(input.as_ptr(),input.len(),request.as_ptr(),request.len()))}
  #[test]
  fn docx_citation_and_reused_source_survive_reopening() {
      let mut doc = Document::new();

@@ -152,6 +152,15 @@ class _Region {
 /// Read ahead using actual axis geometry, including gaps of hidden rows/columns.
 /// The existing native request bounds still apply; oversize padding is skipped.
 GridWindow prefetchGridWindow(GridWindow visible, GridLayout layout) {
+  // A sparse window can contain row 1 and row 1,000,000 at the same time.
+  // Never inflate that gap into a contiguous prefetch.
+  if (visible.rows > 8192 || visible.columns > 2048 ||
+      (layout.frozenRows > 0 || layout.frozenColumns > 0) &&
+      visible.rowIndices != null &&
+      (visible.rows > visible.rowIndices!.length + 32 ||
+       visible.columns > visible.columnIndices!.length + 16)) {
+    return visible;
+  }
   final rows = layout.rows.visible(
     layout.rows.offset(visible.row),
     layout.rows.offset(visible.row + visible.rows),

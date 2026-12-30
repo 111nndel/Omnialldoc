@@ -60,11 +60,9 @@ Future<void> historyAction(WidgetTester tester, bool undo) async {
 
 void main() {
   for (final (kind, pending) in {
-    'word': {'Исправления', 'Сравнение и слияние'},
-    'grid': {
-      'Закрепление областей',
-    },
-    'deck': {'Образцы и размер'},
+    'word': <String>{},
+    'grid': <String>{},
+    'deck': <String>{},
     'pdf': {
       'Читать вслух',
       'Пароль и шифрование',
@@ -134,6 +132,65 @@ void main() {
       expect(backend.viewed!['hasPicture'], isNull);
     });
   }
+
+  testWidgets('XLSX freezes the first row and restores the original split', (
+    tester,
+  ) async {
+    final backend = FeaturesBackend({
+      'sheets': [
+        {'name': 'Data', 'cells': <String, dynamic>{}},
+      ],
+    });
+    await setup(
+      tester,
+      const Size(393, 873),
+      1,
+      NativeGridScreen(
+        backend: backend,
+        launch: EditorLaunch(bytes: await backend.create()),
+      ),
+    );
+    await tool(tester, 'Вид', 'Закрепление областей');
+    await press(tester, 'Закрепить верхнюю строку');
+    expect(backend.viewed!['layout']['freeze'], [1, 0]);
+    await historyAction(tester, true);
+    expect(backend.viewed!['layout'], isNull);
+  });
+
+  testWidgets(
+    'PPTX applies a layout to this slide and resizes the deck with undo',
+    (tester) async {
+      final backend = FeaturesBackend({
+        'slides': [
+          {'id': 0, 'layout': 10, 'shapes': [], 'notes': ''},
+        ],
+        'layouts': [
+          {'id': 10, 'name': 'Title'},
+          {'id': 11, 'name': 'Second layout'},
+        ],
+        'width': 960,
+        'height': 540,
+      });
+      await setup(
+        tester,
+        const Size(393, 873),
+        1,
+        NativeDeckScreen(
+          backend: backend,
+          launch: EditorLaunch(bytes: await backend.create()),
+        ),
+      );
+      await tool(tester, 'Дизайн', 'Образцы и размер');
+      await press(tester, 'Second layout');
+      expect(backend.viewed!['slides'][0]['layout'], 11);
+      await press(tester, '4:3');
+      expect(backend.viewed!['width'], 720);
+      await historyAction(tester, true);
+      expect(backend.viewed!['width'], 960);
+      await historyAction(tester, true);
+      expect(backend.viewed!['slides'][0]['layout'], 10);
+    },
+  );
 
   testWidgets('DOCX references use the selected paragraph and share undo', (
     tester,

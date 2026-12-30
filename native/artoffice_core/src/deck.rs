@@ -189,6 +189,7 @@ fn preview(presentation: &Presentation, media: &media::MediaIndex<'_>) -> J {
         slides.push(json!({
             "index":i, "id":slide.id.0, "title":slide.title(),
             "name":slide.name, "shapes":shapes, "hidden":slide.hidden,
+            "layout":slide.layout.0,"graphics":slide.show_master_shapes,
             "theme":ctx.as_ref().map(|c| &c.master.theme.name),
             "entrances":design::entrances(slide),
             "transition":slide.transition.as_ref().map(|t| t.kind.as_str()),
@@ -205,8 +206,9 @@ fn preview(presentation: &Presentation, media: &media::MediaIndex<'_>) -> J {
         "width":presentation.slide_size.width,"height":presentation.slide_size.height,
         "slides":slides,
         "themes":design::themes(),
-        "layouts":presentation.masters.iter().flat_map(|m| &m.layouts)
-            .take(256).map(|layout| json!({"id":layout.id.0, "name":layout.name}))
+        "layouts":presentation.masters.iter().flat_map(|m| m.layouts.iter().map(move |l|
+            json!({"id":l.id.0,"name":l.name,"master":m.name,"theme":m.theme.name})))
+            .take(256)
             .collect::<Vec<_>>(),
         "warnings":["Simplified text, rectangular graphics, direct RGB fills/strokes and position preview only. Embedded PNG/JPEG/WebP images are available in the preview; external links, groups, charts, SmartArt, fonts, animations and exact PowerPoint layout are not rendered. DOCX-like round-trip fidelity not guaranteed for complex PPTX files."]
     })
@@ -225,6 +227,8 @@ pub extern "C" fn ac_pptx_edit(data:*const u8,n:usize, request:*const u8, req_le
         match action {
             "add_table" | "edit_table" => tables::apply(&mut p, index, &value, action=="add_table")?,
             "reuse_picture" => tables::reuse(&mut p, index, &value)?,
+            "slide_master" => design::set_master(&mut p, index, &value)?,
+            "slide_size" => design::resize(&mut p, &value)?,
             "slide_theme" => design::theme(&mut p, index, &value)?,
             "object_animation" => design::animate(&mut p, index, &value)?,
             "insert_layout" => {

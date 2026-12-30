@@ -141,6 +141,8 @@ class GridLayout {
     this.rows,
     this.columns,
     List<GridMerge> merges, {
+    this.frozenRows = 0,
+    this.frozenColumns = 0,
     this.showGridlines = true,
     this.usedBounds,
     this.charts = const [],
@@ -184,6 +186,8 @@ class GridLayout {
         for (final entry in (json?['integerRules'] as Map? ?? const {}).entries)
           if (entry.value case [int lo, int hi]) entry.key as String: (lo, hi),
       },
+      frozenRows: (json?['freeze']?[0] as int? ?? 0).clamp(0, gridMaxRows - 1),
+      frozenColumns: (json?['freeze']?[1] as int? ?? 0).clamp(0, gridMaxColumns - 1),
       showGridlines: json?['showGridlines'] != false,
       tables: (json?['tables'] as List? ?? [])
           .map(
@@ -209,6 +213,7 @@ class GridLayout {
   final List<GridBounds> tables;
   final Map<String, (int, int)> integerRules;
   final Map<String, (String, double, String)> conditional;
+  final int frozenRows, frozenColumns;
   final bool showGridlines;
   final GridBounds? usedBounds;
 

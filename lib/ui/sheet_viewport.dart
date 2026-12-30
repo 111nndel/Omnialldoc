@@ -173,6 +173,46 @@ class SheetViewportState extends State<SheetViewport>
       document * zoom +
       _padding +
       Offset(transform.value.storage[12], transform.value.storage[13]);
+  // Imported panes can be larger than the phone. Keep a scrollable strip
+  // on each axis, without changing the saved split when zooming or rotating.
+  double _split(GridAxis axis, int count, double space) {
+    if (count <= 0) return 0;
+    final size = axis.offset(count);
+    return size * zoom <= space - 48 ? size : 0;
+  }
+
+  double get _fixedX => _split(
+    columns,
+    widget.layout?.frozenColumns ?? 0,
+    _size.width - _padding.dx,
+  );
+  double get _fixedY =>
+      _split(rows, widget.layout?.frozenRows ?? 0, _size.height - _padding.dy);
+
+  Offset _hitPoint(Offset screen) {
+    final local = (screen - _padding) / zoom;
+    final point = documentPoint(screen);
+    return Offset(
+      local.dx < _fixedX ? local.dx : point.dx,
+      local.dy < _fixedY ? local.dy : point.dy,
+    );
+  }
+
+  List<int> _indices(
+    GridAxis axis,
+    double start,
+    double end,
+    double split, {
+    int buffer = 2,
+  }) {
+    final moving = axis.visible(start, end, buffer: buffer);
+    if (split == 0) return moving;
+    return [
+      ...axis.visible(0, split, buffer: 0),
+      ...moving.where((i) => axis.offset(i) >= split),
+    ];
+  }
+
   void _matrix(double scale, double x, double y) {
     final padding = paddingAt(scale);
     double constrain(double value, double viewport, double end) =>
@@ -304,8 +344,10 @@ class SheetViewportState extends State<SheetViewport>
     _translate(
       widget.cellBuilder == null
           ? column * widget.columnExtent
-          : columns.offset(column),
-      widget.cellBuilder == null ? row * widget.rowExtent : rows.offset(row),
+          : math.max(0.0, columns.offset(column) - _fixedX),
+      widget.cellBuilder == null
+          ? row * widget.rowExtent
+          : math.max(0.0, rows.offset(row) - _fixedY),
       scale,
     );
   }
@@ -463,18 +505,21 @@ class SheetViewportState extends State<SheetViewport>
     ),
   );
 
-  Widget _cells(Rect rect) {
+  Widget _cells(Rect rect, {bool pinned = false}) {
     final top = math.max(0.0, rect.top), left = math.max(0.0, rect.left);
     final bottom = rect.bottom, right = rect.right;
     final rowAxis = rows, colAxis = columns;
-    final rowList = rowAxis.visible(top, bottom),
-        colList = colAxis.visible(left, right);
-    if (rowList.isNotEmpty && colList.isNotEmpty && _resizingRow == null) {
+    final rowList = rowAxis.visible(top, bottom, buffer: pinned ? 0 : 2),
+        colList = colAxis.visible(left, right, buffer: pinned ? 0 : 2);
+    if (!pinned &&
+        rowList.isNotEmpty &&
+        colList.isNotEmpty &&
+        _resizingRow == null) {
       _report(
         GridWindow.visible(
           0,
-          rowAxis.visible(top, bottom, buffer: 6),
-          colAxis.visible(left, right, buffer: 4),
+          _indices(rowAxis, top, bottom, _fixedY, buffer: 6),
+          _indices(colAxis, left, right, _fixedX, buffer: 4),
         ),
       );
     }
@@ -516,7 +561,8 @@ class SheetViewportState extends State<SheetViewport>
     // Pure translation often leaves the visible indices unchanged. Keep the
     // mounted widgets and reuse overlapping cells when an edge crosses a row.
     final layer = _cellLayer;
-    if (layer != null &&
+    if (!pinned &&
+        layer != null &&
         listEquals(rowList, _mountedRowIndices) &&
         listEquals(colList, _mountedColumnIndices)) {
       return layer;
@@ -538,7 +584,7 @@ class SheetViewportState extends State<SheetViewport>
 
     void addCell(int row, int col, [GridMerge? merge]) {
       final position = (row, col);
-      final mounted = _mountedCells[position];
+      final mounted = pinned ? null : _mountedCells[position];
       if (mounted != null) {
         nextCells[position] = mounted;
         return;
@@ -578,6 +624,13 @@ class SheetViewportState extends State<SheetViewport>
     }
     for (final merge in merges) {
       addCell(merge.row, merge.column, merge);
+    }
+    if (pinned) {
+      return SizedBox(
+        width: _width,
+        height: _height,
+        child: Stack(children: nextCells.values.toList(growable: false)),
+      );
     }
     _mountedRows = rowAxis;
     _mountedColumns = colAxis;
@@ -709,15 +762,28 @@ class SheetViewportState extends State<SheetViewport>
   List<Widget> _selectionWidgets() {
     final value = widget.selection;
     if (value == null) return const [];
-    final rect = Rect.fromPoints(
-      screenPoint(Offset(columns.offset(value.column), rows.offset(value.row))),
-      screenPoint(
+    double boundary(double pos, double split, double delta, bool end) {
+      if (split == 0) return pos * zoom + delta;
+      if (pos < split || (end && pos == split)) return pos * zoom;
+      return math.max(split * zoom, pos * zoom + delta);
+    }
+
+    Offset corner(int row, int column, bool end) =>
+        _padding +
         Offset(
-          columns.offset(value.endColumn + 1),
-          rows.offset(value.endRow + 1),
-        ),
-      ),
+          boundary(
+            columns.offset(column),
+            _fixedX,
+            transform.value.storage[12],
+            end,
+          ),
+          boundary(rows.offset(row), _fixedY, transform.value.storage[13], end),
+        );
+    final rect = Rect.fromPoints(
+      corner(value.row, value.column, false),
+      corner(value.endRow + 1, value.endColumn + 1, true),
     );
+    if (rect.isEmpty && _draggingCorner == null) return const [];
     Widget handle(bool start) {
       final point = start ? rect.topLeft : rect.bottomRight;
       if (_size.shortestSide < 44 ||
@@ -797,7 +863,7 @@ class SheetViewportState extends State<SheetViewport>
       onScaleEnd: _scaleEnd,
       onTapUp: (details) {
         if (zoom >= .5 || widget.compactCellsBuilder == null) return;
-        final point = documentPoint(details.localPosition);
+        final point = _hitPoint(details.localPosition);
         if (point.dx < 0 ||
             point.dy < 0 ||
             point.dx >= _width ||
@@ -811,7 +877,7 @@ class SheetViewportState extends State<SheetViewport>
       },
       onLongPressStart: (details) {
         if (zoom >= .5 || widget.compactCellsBuilder == null) return;
-        final point = documentPoint(details.localPosition);
+        final point = _hitPoint(details.localPosition);
         if (point.dx < 0 ||
             point.dy < 0 ||
             point.dx >= _width ||
@@ -834,7 +900,55 @@ class SheetViewportState extends State<SheetViewport>
               matrix.storage[13] + _padding.dy,
               0,
             );
-          final cells = _cells(Rect.fromPoints(top, bottom));
+          final fx = _fixedX, fy = _fixedY;
+          final x = -matrix.storage[12] / zoom + fx;
+          final y = -matrix.storage[13] / zoom + fy;
+          final cells = _cells(
+            Rect.fromLTRB(
+              fx > 0 ? x : top.dx,
+              fy > 0 ? y : top.dy,
+              bottom.dx,
+              bottom.dy,
+            ),
+          );
+          Widget pane(bool fixedX, bool fixedY) {
+            final rect = Rect.fromLTRB(
+              fixedX ? 0 : x,
+              fixedY ? 0 : y,
+              fixedX ? fx : bottom.dx,
+              fixedY ? fy : bottom.dy,
+            );
+            return Positioned(
+              key: ValueKey(('pane', fixedX, fixedY)),
+              left: _padding.dx + (fixedX ? 0 : fx * zoom),
+              top: _padding.dy + (fixedY ? 0 : fy * zoom),
+              width: math.max(0, rect.width * zoom),
+              height: math.max(0, rect.height * zoom),
+              child: ClipRect(
+                child: ColoredBox(
+                  color: DocumentColors.of(context).paper,
+                  child: OverflowBox(
+                    alignment: Alignment.topLeft,
+                    minWidth: _width,
+                    maxWidth: _width,
+                    minHeight: _height,
+                    maxHeight: _height,
+                    child: Transform(
+                      alignment: Alignment.topLeft,
+                      transform: Matrix4.diagonal3Values(zoom, zoom, zoom)
+                        ..setTranslationRaw(
+                          -rect.left * zoom,
+                          -rect.top * zoom,
+                          0,
+                        ),
+                      child: _cells(rect, pinned: true),
+                    ),
+                  ),
+                ),
+              ),
+            );
+          }
+
           final selection = _selectionWidgets();
           return Stack(
             fit: StackFit.expand,
@@ -851,6 +965,9 @@ class SheetViewportState extends State<SheetViewport>
                   child: cells,
                 ),
               ),
+              if (fx > 0) pane(true, false),
+              if (fy > 0) pane(false, true),
+              if (fx > 0 && fy > 0) pane(true, true),
               if (selection.isNotEmpty) selection.first,
               _headings(matrix),
               ...selection.skip(1),
@@ -867,10 +984,12 @@ class SheetViewportState extends State<SheetViewport>
     final scale = zoom, rowAxis = rows, colAxis = columns;
     final top = documentPoint(Offset.zero),
         bottom = documentPoint(Offset(_size.width, _size.height));
-    final rowList = rowAxis.visible(top.dy, bottom.dy),
-        colList = colAxis.visible(top.dx, bottom.dx);
-    final edgeX = widget.freezeHeadings ? 0.0 : matrix.storage[12];
-    final edgeY = widget.freezeHeadings ? 0.0 : matrix.storage[13];
+    final fx = _fixedX, fy = _fixedY;
+    final rowList = _indices(rowAxis, top.dy, bottom.dy, fy),
+        colList = _indices(colAxis, top.dx, bottom.dx, fx);
+    final pinned = widget.freezeHeadings || fx > 0 || fy > 0;
+    final edgeX = pinned ? 0.0 : matrix.storage[12];
+    final edgeY = pinned ? 0.0 : matrix.storage[13];
     return Stack(
       children: [
         Positioned(
@@ -880,10 +999,13 @@ class SheetViewportState extends State<SheetViewport>
           width: widget.rowHeaderExtent,
           child: widget.corner!,
         ),
-        for (final row in rowList)
+        for (final row in rowList.reversed)
           Positioned(
             key: ValueKey('row-position-$row'),
-            top: _heading + rowAxis.offset(row) * scale + matrix.storage[13],
+            top:
+                _heading +
+                rowAxis.offset(row) * scale +
+                (rowAxis.offset(row) < fy ? 0 : matrix.storage[13]),
             left: edgeX,
             width: widget.rowHeaderExtent,
             height: rowAxis.extent(row) * scale,
@@ -900,14 +1022,14 @@ class SheetViewportState extends State<SheetViewport>
           height: _heading,
           child: widget.corner!,
         ),
-        for (final col in colList)
+        for (final col in colList.reversed)
           Positioned(
             key: ValueKey('column-position-$col'),
             top: edgeY,
             left:
                 widget.rowHeaderExtent +
                 colAxis.offset(col) * scale +
-                matrix.storage[12],
+                (colAxis.offset(col) < fx ? 0 : matrix.storage[12]),
             width: colAxis.extent(col) * scale,
             height: _heading,
             child: _resizeHeader(

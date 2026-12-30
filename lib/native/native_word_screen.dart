@@ -21,6 +21,9 @@ import 'document_history.dart';
 import 'document_backend.dart';
 import 'picture_panel.dart';
 import 'word_references.dart';
+import 'word_revisions.dart';
+import 'imported_filename.dart';
+import 'dart:io';
 import '../ui/editor_file_title.dart';
 import '../ui/editor_startup.dart';
 import '../workspace/bookmarks.dart';
@@ -65,6 +68,28 @@ class _NativeWordScreenState extends State<NativeWordScreen>
   }
 
   bool reading = false, pageEditable = true;
+  bool get tracking => review['tracking']==true;
+  bool canType(Map block) => block['editable']==true || tracking && block['trackable']==true;
+  Map<String,dynamic> typedText(int id) => {
+    'action':'paragraph', 'block':id,'text':inline.text,
+    if(tracking) 'date':DateTime.now().toUtc().toIso8601String(),
+  };
+
+  Future<List<Map>?> compareCopy() async {
+    if(busy || operationPending || inlineDirty || engine==null) return null;
+    final snapshot=document;
+    final path=await widget.files.open(EditorKind.word);
+    if(!mounted || path==null || document!=snapshot) return null;
+    final file=File(path);
+    if(await file.length()>64*1024*1024) throw const FormatException('File too large');
+    final copy=await prepareOfficeCopy(EditorKind.word,await file.readAsBytes(),
+      pickedFilename(path,EditorKind.word));
+    if(!mounted || document!=snapshot) return null;
+    final second=await engine!.inspect(copy.bytes);
+    if(!mounted || document!=snapshot) return null;
+    return (second['blocks'] as List).cast<Map>();
+  }
+
   int zoom = 100;
 
   void queueDraft() {
@@ -83,7 +108,7 @@ class _NativeWordScreenState extends State<NativeWordScreen>
       widget.draft!.update(
         bytes: bytes,
         pending: inlineDirty && activeBlock != null
-              ? {'action':'paragraph', 'block':activeBlock,'text':inline.text} : null,
+              ? typedText(activeBlock!) : null,
         apply: (command) => engine!.edit(bytes,command),
         name: filename,
         dirty: changed || inlineDirty,
@@ -438,7 +463,7 @@ class _NativeWordScreenState extends State<NativeWordScreen>
         final updated = await engine!.editAndInspect(previous, {
           'action': 'paragraph',
           'block': id,
-          if (editing && inlineDirty) 'text': inline.text,
+          if (editing && inlineDirty) ...typedText(id),
           if (patch.containsKey('char') || patch.containsKey('case')) ...{
             'start': selection.isValid && !selection.isCollapsed
                 ? selection.start
@@ -452,7 +477,8 @@ class _NativeWordScreenState extends State<NativeWordScreen>
         await updatePreview(updated.bytes, preview: updated.preview);
         if (!mounted) return false;
         history.push(previous);
-        if (editing) {
+        if (editing && tracking) finish=true;
+        if (editing && !tracking) {
           final updatedBlock = blocks[textIndex.positionOf(id)!];
           var next = selection;
           if (patch.containsKey('case') && selection.isValid && !selection.isCollapsed) {
@@ -747,7 +773,7 @@ class _NativeWordScreenState extends State<NativeWordScreen>
   Future<void> editParagraph(Map<String, dynamic> block) async {
     if (busy ||
         operationPending ||
-        block['editable'] != true ||
+        !canType(block) ||
         activeBlock == block['block']) {
       return;
     }
@@ -838,7 +864,7 @@ class _NativeWordScreenState extends State<NativeWordScreen>
     final id = state['activeBlock'];
     if (id != null) {
       final block = blocks
-          .where((b) => b['block'] == id && b['editable'] == true)
+          .where((b) => b['block'] == id && canType(b))
           .firstOrNull;
       if (block == null) {
         throw const FormatException(
@@ -911,7 +937,9 @@ class _NativeWordScreenState extends State<NativeWordScreen>
           ? null : () => setPageOption(option, value));
 
   Widget editorPanel() {
-    final editing = activeBlock != null && !busy && !operationPending;
+    final editing = activeBlock != null && !busy && !operationPending && !tracking;
+    final canReview = !busy && !operationPending && review['canReview']==true &&
+        document!=null && document!.length<=history.byteBudget;
     final anchor = activeBlock ?? selectedBlock;
     final at = textIndex.positionOf(anchor ?? -1);
     final canEditAnchor =
@@ -1011,13 +1039,27 @@ class _NativeWordScreenState extends State<NativeWordScreen>
                 EditorTool(
                   'В конце документа',
                   Icons.post_add,
-                  onPressed: busy ? null : appendParagraph,
+                  onPressed: busy || !pageEditable ? null : appendParagraph,
                 ),
               ],
             ),
           ],
         },
         overrides: {
+          'Исправления': EditorTool('Исправления', Icons.rate_review_outlined,
+            builder: (_) => WordRevisions(
+              blocks: blocks, tracking: tracking,
+              jump: (block)=>jumpToBlock(textIndex.positionOf(block)??-1),
+              apply: canReview ? (request)=>editReference(request['block'] as int?,request) : null,
+            )),
+          'Сравнение и слияние': EditorTool('Сравнение и слияние', Icons.compare_outlined,
+            builder: (_) => inlineDirty ? const UiText('Завершите ввод перед сравнением')
+                : WordComparison(
+                  key: ValueKey(document),
+                  current: blocks,
+                  pick: busy || document==null ? null : compareCopy,
+                  apply: canReview ? (request)=>editReference(null,request) : null,
+                )),
           for (final (label, mode, icon) in [
             ('Комментарий','add_comment', Icons.add_comment_outlined),
             ('Сноска','footnote', Icons.format_list_numbered),
@@ -1477,7 +1519,7 @@ class _NativeWordScreenState extends State<NativeWordScreen>
       child: Material(
         color: highlighted ? colors.highlight : Colors.transparent,
         child: InkWell(
-          onTap: busy || reading || block['editable'] != true
+          onTap: busy || reading || !canType(block)
               ? null
               : () => editParagraph(block),
           child: Padding(

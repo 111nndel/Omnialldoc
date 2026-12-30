@@ -383,7 +383,8 @@ class _NativeDeckScreenState extends State<NativeDeckScreen>
 
   Future<void> editObject(Map<String, dynamic> patch) => action(() async {
     final id = patch['action'] == 'edit_table' ? patch['shape'] as int : selectedObject;
-    final background = patch['action'] == 'slide_background' || patch['action'] == 'slide_theme';
+    final background = const {'slide_background', 'slide_theme', 'slide_master', 'slide_size'}
+        .contains(patch['action']);
     if ((!background && id == null) || data == null) return;
     final slide = index;
     try {
@@ -520,6 +521,52 @@ class _NativeDeckScreenState extends State<NativeDeckScreen>
       ),
     );
   }
+
+  EditorTool masterTool() => EditorTool(
+    'Образцы и размер',
+    Icons.aspect_ratio_outlined,
+    builder: (_) {
+      if (slides.isEmpty) return const SizedBox.shrink();
+      final slide = slides[index];
+      final show = slide['graphics'] != false;
+      void master(int layout, bool graphics) => editObject({
+        'action': 'slide_master', 'layout': layout, 'graphics': graphics,
+      });
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        const UiText('Размер всех слайдов'),
+        Wrap(spacing: 8, runSpacing: 4, children: [
+          for (final (label, w, h) in [
+            ('16:9',960,540), ('4:3',720,540), ('16:10',720,450),
+            ('1:1',540,540), ('9:16',540,960),
+          ])
+            ChoiceChip(
+              label: Text(label),
+              selected: pageW == w && pageH == h,
+              onSelected: busy || pageW == w && pageH == h ? null
+                  : (_) => editObject({'action':'slide_size','preset':label}),
+            ),
+        ]),
+        const UiText('Объекты впишутся в новый размер. Проверьте переносы текста.'),
+        SwitchListTile(
+          title: const UiText('Графика образца на этом слайде'),
+          value: show,
+          onChanged: busy || slide['layout']==null ? null
+              : (v) => master(slide['layout'] as int, v),
+        ),
+        const UiText('Применить макет к текущему слайду'),
+        for (final (i, layout) in layouts.indexed)
+          ListTile(
+            title: Text((layout['name'] as String? ?? '').trim().isEmpty
+                ? '${tr(context, 'Макет')} ${i+1}' : layout['name'] as String),
+            subtitle: Text([layout['master'],layout['theme']].whereType<String>()
+                .where((s)=>s.isNotEmpty).toSet().join(' · ')),
+            trailing: layout['id']==slide['layout'] ? const Icon(Icons.check) : null,
+            onTap: busy || layout['id']==slide['layout'] ? null
+                : () => master(layout['id'] as int, show),
+          ),
+      ]);
+    },
+  );
 
   EditorTool themeTool() => EditorTool(
     'Тема',
@@ -1461,6 +1508,7 @@ class _NativeDeckScreenState extends State<NativeDeckScreen>
         'Таблицы и медиа': EditorTool('Таблицы и медиа', Icons.table_chart_outlined,
           builder: tablePanel),
         'Тема': themeTool(),
+        'Образцы и размер': masterTool(),
         'Анимация объекта': animationTool(),
         'Фон слайда': fillTool(background: true),
         'Удалить объект': EditorTool(

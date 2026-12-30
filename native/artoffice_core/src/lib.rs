@@ -118,6 +118,8 @@ pub extern "C" fn ac_docx_inspect(data:*const u8,len:usize)->AcResult {
             summary["pictures"] = word_edit::pictures::attach(&doc, &mut blocks);
         }
         summary["review"] = word_edit::references::summary(&doc);
+        summary["review"]["tracking"] = json!(doc.settings.track_changes);
+        summary["review"]["canReview"] = json!(doc.settings.protection.is_none() && !doc.settings.protect_formatting);
         summary["blocks"] = serde_json::Value::Array(blocks);
         serde_json::to_vec(&summary).map_err(|e|e.to_string())
     })

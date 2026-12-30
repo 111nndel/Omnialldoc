@@ -373,7 +373,7 @@ fn sheet_layout(sheet: &Sheet) -> Json {
         "analysis":analysis::metadata(sheet),
         "integerRules":review::range_limits(sheet),
         "conditional":rules::metadata(sheet),
-        "showGridlines":sheet.show_gridlines,"usedRange":used})
+        "freeze":sheet.freeze,"showGridlines":sheet.show_gridlines,"usedRange":used})
 }
 
 fn inspect_window(document: &reader::Document, req: &Json) -> Result<Vec<u8>, String> {

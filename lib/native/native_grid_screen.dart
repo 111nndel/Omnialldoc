@@ -1624,6 +1624,7 @@ class _NativeGridScreenState extends State<NativeGridScreen>
     String operation, {
     String? name,
     int? target,
+    String? freeze,
     bool? gridlines,
     String? color,
   }) async {
@@ -1639,7 +1640,7 @@ class _NativeGridScreenState extends State<NativeGridScreen>
       tip('В книге должен остаться хотя бы один видимый лист');
       return;
     }
-    final preserveView = const {'rename', 'move', 'copy', 'gridlines', 'tab_color'}
+    final preserveView = const {'rename', 'move', 'copy', 'gridlines', 'tab_color', 'freeze'}
         .contains(operation);
     final next = switch (operation) {
       'add' => sheets.length,
@@ -1662,6 +1663,7 @@ class _NativeGridScreenState extends State<NativeGridScreen>
       'sheet': sheetIndex, 'address': selected,
       if (inputDirty) 'value': input.text,
       'name': ?name,
+      'mode': ?freeze,
       'on': ?gridlines,
       'color': ?color,
       if (operation == 'move') 'to': target,
@@ -2423,6 +2425,30 @@ class _NativeGridScreenState extends State<NativeGridScreen>
               blocked: undoableEditBlocked,
               apply: busy ? null : applyReview,
             )),
+          'Закрепление областей': EditorTool(
+            'Закрепление областей', Icons.view_quilt_outlined,
+            builder: (_) => Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text('${tr(context, 'Строк сверху')} ${layout.frozenRows} · '
+                    '${tr(context, 'Столбцов слева')} ${layout.frozenColumns}'),
+                if (undoableEditBlocked != null) UiText(undoableEditBlocked!),
+                for (final (label, mode) in [
+                  ('Закрепить верхнюю строку','row'),
+                  ('Закрепить первый столбец','column'),
+                  ('Выше и левее ячейки','cell'),
+                  ('Снять закрепление областей','clear'),
+                ])
+                  ListTile(
+                    title: Text([tr(context,label), if (mode=='cell') selected].join(' ')),
+                    onTap: !canEditAppearance || (mode=='cell' && selected=='A1') ||
+                        (mode=='clear' && layout.frozenRows==0 && layout.frozenColumns==0)
+                        ? null : () => run(() => editSheet('freeze',freeze:mode)),
+                  ),
+                const UiText('Если область не помещается на экране, уменьшите масштаб.'),
+              ],
+            ),
+          ),
           'Защита и история': EditorTool('Защита и история', Icons.lock_outline,
             builder: (_) {
               if (sheets.isEmpty) return const SizedBox.shrink();

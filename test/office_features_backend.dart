@@ -46,6 +46,14 @@ class FeaturesBackend implements DocumentBackend {
         if (request['action'] == 'pivot') {
           data['sheets'].insert(0, {'name':'Report','cells':<String,dynamic>{}});
         }
+      case 'track_changes':
+        data['review']['tracking'] = request['enabled'];
+      case 'resolve_revision':
+        data['blocks'][request['block']]['revised'] = false;
+      case 'merge_text':
+        for (final change in request['changes']) {
+          data['blocks'][change['block']]['revised'] = true;
+        }
       case 'add_comment':
         data['review']={'comments':[{'id':1,'block':request['block'],'text':request['text']}]};
       case 'cite':
@@ -56,6 +64,12 @@ class FeaturesBackend implements DocumentBackend {
         data['review']['comments'][0]['resolved']=request['resolved'];
       case 'insert_toc':
         data['review']={'hasToc':true};
+      case 'slide_size':
+        data['width'] = 720;
+        data['height'] = 540;
+      case 'slide_master':
+        data['slides'][request['slide']]['layout'] = request['layout'];
+        data['slides'][request['slide']]['graphics'] = request['graphics'];
       case 'add_table':
       case 'edit_table':
         final objects = data['slides'][request['slide']]['shapes'] as List;
@@ -160,6 +174,8 @@ class FeaturesBackend implements DocumentBackend {
               'cells': <String, dynamic>{},
             });
             data['activeSheet'] = sheets.length - 1;
+          case 'freeze':
+            data['layout'] = {'freeze': request['mode']=='row' ? [1,0] : null};
           case 'gridlines':
             data['layout'] = {
               ...?data['layout'] as Map?,
