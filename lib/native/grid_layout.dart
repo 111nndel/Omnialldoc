@@ -143,6 +143,9 @@ class GridLayout {
     List<GridMerge> merges, {
     this.showGridlines = true,
     this.usedBounds,
+    this.charts = const [],
+    this.pivots = const [],
+    this.sparks = const {},
     this.tables = const [],
     this.integerRules = const {},
     this.conditional = const {},
@@ -151,6 +154,7 @@ class GridLayout {
     List<List<num>> runs(String key) => (json?[key] as List? ?? [])
         .map((v) => List<num>.from(v as List))
         .toList();
+    final analysis=json?['analysis'] as Map? ?? const {};
     return GridLayout(
       GridAxis(
         gridMaxRows,
@@ -168,6 +172,9 @@ class GridLayout {
                 GridMerge(v[0] as int, v[1] as int, v[2] as int, v[3] as int),
           )
           .toList(),
+      charts: (analysis['charts'] as List? ?? const []).whereType<Map>().toList(),
+      pivots: (analysis['pivots'] as List? ?? const []).whereType<Map>().toList(),
+      sparks: (analysis['sparks'] as Map? ?? const {}).cast<String,Map>(),
       conditional: {
         for (final entry in (json?['conditional'] as Map? ?? const {}).entries)
           if (entry.value case [String op, num threshold, String color])
@@ -197,6 +204,8 @@ class GridLayout {
   }
   final GridAxis rows, columns;
   final List<GridMerge> merges;
+  final List<Map> charts,pivots;
+  final Map<String,Map> sparks;
   final List<GridBounds> tables;
   final Map<String, (int, int)> integerRules;
   final Map<String, (String, double, String)> conditional;

@@ -49,10 +49,11 @@ class CountingGrid implements DocumentBackend, GridDocuments {
   Future<Map<String, dynamic>> gridView(
     Uint8List bytes,
     GridWindow window,
-    String selected,
-  ) {
+    String selected, {
+    bool reuseLayout = false,
+  }) {
     reads++;
-    return native.gridView(bytes, window, selected);
+    return native.gridView(bytes, window, selected, reuseLayout: reuseLayout);
   }
 
   @override

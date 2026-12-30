@@ -38,6 +38,14 @@ class FeaturesBackend implements DocumentBackend {
     if (failEdit) throw StateError('Edit failed');
     final data = decode(bytes);
     switch (request['action']) {
+      case 'chart':
+      case 'pivot':
+      case 'sparkline':
+      case 'table':
+        data['inserted'] = request['action'];
+        if (request['action'] == 'pivot') {
+          data['sheets'].insert(0, {'name':'Report','cells':<String,dynamic>{}});
+        }
       case 'add_comment':
         data['review']={'comments':[{'id':1,'block':request['block'],'text':request['text']}]};
       case 'cite':

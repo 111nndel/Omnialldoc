@@ -17,6 +17,8 @@ import 'document_backend.dart';
 import 'grid_window.dart';
 import 'grid_view_cache.dart';
 import 'grid_review.dart';
+import 'grid_analysis.dart';
+import '../ui/grid_plot.dart';
 import 'grid_rules.dart';
 import 'grid_selection.dart';
 import 'grid_clipboard.dart';
@@ -1179,7 +1181,9 @@ class _NativeGridScreenState extends State<NativeGridScreen>
   }) async {
     if (flushPending) await flushInput();
     if (!mounted) return false;
-    final previous = book!, window = loadedWindow;
+    // GridCraft inserts a pivot sheet immediately before its source.
+    final pivot = request['action'] == 'pivot';
+    final previous = book!, window = pivot ? GridWindow(sheetIndex, 0, 0) : loadedWindow;
     if (previous.length > history.byteBudget) {
       tip('Для отмены изменений размер книги должен быть не больше 24 МиБ');
       return false;
@@ -1188,13 +1192,13 @@ class _NativeGridScreenState extends State<NativeGridScreen>
       previous,
       {'sheet': sheetIndex, 'address': selected, ...request},
       window,
-      focus ?? selected,
+      pivot ? 'A3' : focus ?? selected,
     );
     if (updated.bytes.length > history.byteBudget) {
       tip('Результат превышает 24 МиБ и не помещается в историю отмены');
       return false;
     }
-    await acceptEdit(previous, updated, window);
+    await acceptEdit(previous, updated, window, resetView:pivot);
     return mounted;
   }
 
@@ -1930,6 +1934,7 @@ class _NativeGridScreenState extends State<NativeGridScreen>
     final numeric = item is Map && item['numeric'] == true;
     final conditional = item is Map ? item['conditionalFill'] : null;
     final fill = DocumentColors.explicitRgb(conditional ?? style['fill']) ?? colors.paper;
+    final spark = value.isEmpty ? GridPlot.spark(layout.sparks[address],colors.ink) : null;
     final text = Text(
       value,
       softWrap: style['wrap'] == true,
@@ -1992,7 +1997,8 @@ class _NativeGridScreenState extends State<NativeGridScreen>
                 ),
         ),
         child: ClipRect(
-          child: style['shrink'] == true && style['wrap'] != true
+          child: spark != null ? SizedBox.expand(child: CustomPaint(painter:spark))
+              : style['shrink'] == true && style['wrap'] != true
               ? FittedBox(
                   fit: BoxFit.scaleDown,
                   alignment: Alignment(switch (style['align']) {
@@ -2376,6 +2382,19 @@ class _NativeGridScreenState extends State<NativeGridScreen>
           ],
         },
         overrides: {
+          for (final (label, mode, icon) in [
+            ('Диаграмма','chart', Icons.bar_chart),
+            ('Сводная таблица','pivot', Icons.view_list_outlined),
+            ('Таблица и спарклайны','table', Icons.table_chart_outlined),
+          ])
+            label: EditorTool(label, icon, builder: (_) => GridAnalysis(
+              key: ValueKey((book,sheetIndex,selectedRange.address,mode)),
+              mode: mode,
+              initial: selectedRange,
+              layout: layout,
+              blocked: undoableEditBlocked,
+              apply: busy ? null : applyReview,
+            )),
           'Движок формул': EditorTool('Движок формул', Icons.calculate_outlined,
             builder: (_) => GridRules(
               key: ValueKey((book,'calc')),

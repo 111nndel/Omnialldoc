@@ -4,6 +4,9 @@
 
 - Insert pictures in documents, presentations and PDF pages. Replace, turn or remove individual PDF images.
 - Add DOCX comments and footnotes, reply to comments, resolve threads and insert a table of contents from heading levels 1–3.
+- Cite a book in DOCX or reuse a source from the document.
+- Insert Excel tables, charts and sparklines. Create a pivot report on a new sheet and refresh it from the source data.
+- Reuse the current sheet layout while scrolling between spreadsheet windows.
 - Configure iterative calculations in XLSX and highlight numeric values above, below or equal to a threshold.
 
 - Search connected tools under **All features** in the document, spreadsheet, presentation and PDF panels.

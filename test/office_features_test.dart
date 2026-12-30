@@ -62,9 +62,6 @@ void main() {
   for (final (kind, pending) in {
     'word': {'Исправления', 'Сравнение и слияние'},
     'grid': {
-      'Диаграмма',
-      'Сводная таблица',
-      'Таблица и спарклайны',
       'Защита и история',
       'Закрепление областей',
     },
@@ -197,6 +194,38 @@ void main() {
     expect(backend.viewed!['review']['hasToc'], true);
     await historyAction(tester, true);
     expect(backend.viewed!['review']['hasToc'], isNull);
+  });
+
+  testWidgets('XLSX inserts share range validation and undo', (tester) async {
+    final backend = FeaturesBackend({
+      'sheets': [
+        {'name': 'Sheet1', 'cells': <String, dynamic>{}},
+      ],
+    });
+    await setup(tester, const Size(393, 873), 1, NativeGridScreen(
+      backend:backend,launch:EditorLaunch(bytes:await backend.create()),
+    ));
+    for (final (label, address, button, action) in [
+      ('Диаграмма','A1:B5','Вставить диаграмму','chart'),
+      ('Таблица и спарклайны','B2:B5','Вставить спарклайн','sparkline'),
+      ('Таблица и спарклайны','A1:B5','Создать таблицу','table'),
+      ('Сводная таблица','A1:B5','Создать на новом листе','pivot'),
+    ]) {
+      await tool(tester, 'Вставка', label);
+      final field = find.byKey(const Key('analysis-range'));
+      await tester.enterText(field, 'B1:B9000');
+      await tester.pumpAndSettle();
+      expect(find.text('Выберите до 4096 ячеек без объединений'), findsOneWidget);
+      await tester.enterText(field,address);
+      await tester.pumpAndSettle();
+      await press(tester,button);
+      expect(backend.requests.last['action'],action);
+      expect(backend.requests.last['range'],address);
+      expect(backend.viewed!['inserted'],action);
+      await historyAction(tester,true);
+      expect(backend.viewed!['inserted'],isNull);
+      expect(backend.viewed!['sheets'],hasLength(1));
+    }
   });
 
   testWidgets('Grid rules accept decimal commas and reuse undo', (
