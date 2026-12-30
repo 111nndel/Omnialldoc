@@ -11,6 +11,46 @@ use pdfcraft_cos::{
 use pdfcraft_fonts::{document_latin_fonts, embedding, pdf::Metrics};
 use std::sync::Arc;
 
+// The last used column is normally the edge of GridCraft's clip rectangle.
+// Give text the same overflow room it gets inside a sheet, but only on the
+// existing last horizontal page, and never outside an explicit print area.
+pub(super) fn allow_overflow(
+    book: &gridcraft_model::Workbook,
+    plan: &mut gridcraft_engine::cmd::print::SheetLayout,
+) {
+    let Some(sh) = book.sheet(plan.sheet) else {
+        return;
+    };
+    let st = &plan.settings;
+    if st.print_area.is_some()
+        || st.center_h
+        || st.gridlines
+        || st.headings
+        || sh.right_to_left
+        || plan.title_cols.is_some()
+    {
+        return;
+    }
+    let Some((start, end)) = plan.col_bands.last_mut() else {
+        return;
+    };
+    if *end != plan.area.end.col {
+        return;
+    }
+    let free = (plan.page_w - plan.margins[0] - plan.margins[1]) / (0.75 * plan.scale);
+    let mut left = free - (*start..=*end).map(|c| sh.col_width(c)).sum::<f32>();
+    // Keep sparse sheets sparse, even if a file sets extremely narrow columns.
+    for col in *end + 1..gridcraft_core::MAX_COLS.min(*end + 17) {
+        let width = sh.col_width(col);
+        if width <= 0.0 || width > left || st.col_breaks.contains(&col) {
+            break;
+        }
+        left -= width;
+        *end = col;
+    }
+    plan.area.end.col = *end;
+}
+
 struct Face {
     reference: Object,
     metrics: Metrics,

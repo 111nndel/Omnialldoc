@@ -52,7 +52,10 @@ fn export(input: &[u8], req: &Value) -> Result<Vec<u8>, String> {
                 ranges: vec![],
                 fit_to_page: (req["fit"] == true).then_some(true),
             };
-            let plans = layouts(&book, &options);
+            let mut plans = layouts(&book, &options);
+            for plan in &mut plans {
+                grid_text::allow_overflow(&book, plan);
+            }
             let count: usize = plans.iter().map(|plan| plan.pages.len()).sum();
             // The upstream layout stops at MAX_PAGES without a truncation flag.
             if !(1..MAX_PAGES).contains(&count) {
@@ -138,6 +141,24 @@ mod tests {
                 .any(|b| b.text.contains("Проверка"))
         );
     }
+    #[test]
+    fn trailing_text_gets_blank_neighbours_without_moving_page_breaks() {
+        let mut book = gridcraft_model::Workbook::new();
+        grid::put(&mut book, 0, "B2", "Проверка длинной строки").unwrap();
+        let mut plan = layouts(&book, &PrintOptions::default()).remove(0);
+        let original = plan.clone();
+        grid_text::allow_overflow(&book, &mut plan);
+        assert!(plan.area.end.col > original.area.end.col);
+        assert_eq!(original.pages, plan.pages);
+        assert_eq!(original.scale, plan.scale);
+        let sheet = book.sheet_mut(0).unwrap();
+        assert_eq!(sheet.used_range().unwrap().end.col, original.area.end.col);
+        sheet.print.print_area = Some(original.area);
+        let mut fixed = layouts(&book, &PrintOptions::default()).remove(0);
+        grid_text::allow_overflow(&book, &mut fixed);
+        assert_eq!(fixed.area, original.area);
+    }
+
     #[test]
     fn grid_respects_sheet_and_rejects_bad_selection() {
         let mut wb = gridcraft_model::Workbook::new();
