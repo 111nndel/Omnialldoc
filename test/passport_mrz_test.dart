@@ -151,6 +151,10 @@ void main() {
     final lines = '$header\n$data';
     expect(looksLikePassport(lines), isTrue);
     final fields = parsePassportMrz(lines);
+    const caption = 'PASSPORT UNITED STATES OF AMERICA';
+    expect(parsePassportMrz('$caption\n$data'), isEmpty);
+    expect(parsePassportMrz('$caption\n$lines').first.value, 'SMITH ALICE');
+    expect(parsePassportMrz('P<GBRDOE<<ALICE\n$lines'), isEmpty);
     expect(
       {for (final field in fields) field.label: field.value},
       {

@@ -6,12 +6,13 @@ The bottom panel uses the ordered labels in lib/ui/office_tool_sections.dart. Ea
 
 | Editor | Commands | Boundaries |
 | --- | --- | --- |
+| DOCX, XLSX, PPTX | Save in another format | Export a separate copy. Documents support ODT, OTT, FODT, RTF, TXT, MD, HTML and TeX. CSV and TSV use the current sheet’s displayed values. TXT and RTF presentation outlines omit hidden slides. DeckCraft keeps all slides. |
 | DOCX, XLSX, PPTX | Export to PDF from the file menu and preview the printed pages | Includes pending edits. Saving the PDF leaves the original document, undo stack and draft in place. |
 | DOCX | Print with or without comments | Preview uses WordCraft pagination. Editing still uses the reflow view. |
 | XLSX | Goal Seek and print the active or all visible sheets | Goal Seek changes one numeric input on the current sheet after convergence. The PDF print limit is 1,999 pages. |
 | PPTX | Print slides, notes or handouts | Hidden slides are skipped. Handouts use four slides per A4 page. |
 | PDF | Add page numbers to a range | Bottom centre, physical page numbers, undoable as one edit. Check the footer for overlap. |
-| DjVu | Extract or omit pages, merge files, set title and author, save OCR on one page, read aloud, export a range to PDF | Each edit saves a copy of the active file. Open the copy before the next edit. Existing text layers are protected. Spoken text requires an installed Android voice. |
+| DjVu | Extract or omit pages, merge files, set title and author, save OCR on one page, read aloud, preview and save a page, range or entire file as PDF | Each edit saves a copy of the active file. Open the copy before the next edit. Existing text layers are protected. Spoken text requires an installed Android voice. |
 
 ## Connected in 0.94.0
 
@@ -27,7 +28,7 @@ The bottom panel uses the ordered labels in lib/ui/office_tool_sections.dart. Ea
 
 | Editor | Commands | Boundaries |
 | --- | --- | --- |
-| DOCX | Picture, comment insertion, comment threads, footnotes, contents, citations | Add a book or reuse a source by tag to insert a CITATION field. The initial result uses the author or title and an optional year. The source picker lists the first 256 entries.  Use a simple paragraph as the anchor. A selected range is preserved for comments. Footnotes are inserted at the selection end. Resolve, reopen or reply to a thread. Paragraphs with inline objects are protected from plain text edits. The table of contents uses outline levels 1–3 and a Word field without page numbers. Refresh the field in Word after editing headings. |
+| DOCX | Picture, comment insertion, comment threads, footnotes, contents, citations | Add a book or reuse a source by tag to insert a CITATION field. The initial result uses the author or title and an optional year. The source picker lists the first 256 entries.  Use a simple paragraph as the anchor. A selected range is preserved for comments. Footnotes are inserted at the selection end. Resolve, reopen or reply to a thread. Paragraphs with inline objects are protected from plain text edits. The table of contents uses outline levels 1–3 and a TOC field without page numbers. Refresh the field in a compatible editor after editing headings. |
 | XLSX | Formula settings, conditional formatting, charts, tables, sparklines and pivot tables | Change iterative calculation, maximum iterations (1–1000) and tolerance, then recalculate. Use numeric greater-than, less-than or equal-to fills for one contiguous range of at most 4096 cells. The preview supports up to 256 simple rules. Other or overlapping rules cannot be replaced. |
 | PPTX | Picture, theme, object animation | Add a movable image. Apply built-in themes to slides using the same master. Use click-to-reveal appear, fade and zoom effects for shapes or pictures, one entrance per object. Complex timelines stay read-only. |
 | PDF | Images | Insert an image and list, replace, rotate or remove individual raster images. Nested form contents are excluded. |

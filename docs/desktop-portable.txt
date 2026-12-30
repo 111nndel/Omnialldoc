@@ -1,3 +1,7 @@
+Archived desktop builds
+
+Android is the active platform. These instructions apply to older Windows and Linux packages.
+
 Omnialldoc Desktop Preview
 ==========================
 
