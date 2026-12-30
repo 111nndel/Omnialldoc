@@ -17,6 +17,7 @@
 - Draw on PDF pages, highlight by hand, place check marks and add a handwritten signature. Undo individual strokes before applying the drawing or undo the entire drawing in the editor.
 
 - In DOCX, XLSX and PPTX, choose **Whole words only** in **Find and replace** to change “cat” while keeping “catalog” and “cat2”. This also works in speaker notes when you include them.
+- Update djvu-rs to main at `e73a383a8f09`. Keep previews and zoomed regions on the same pixel grid at fractional scales, including rotated scans.
 - In PDF and DjVu, open **Export → Extract text → Page list**. Enter individual pages or ranges in any order, then copy the text or save a TXT file. The dialog reuses recently extracted text, including offline OCR results.
 - Android checks writable originals while reading them. The viewer can reuse a visible page for a queued thumbnail.
 - Updated the Android file picker, speech runtime and build tools.

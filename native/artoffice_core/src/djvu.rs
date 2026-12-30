@@ -166,7 +166,8 @@ fn raster(page: &djvu_rs::Page<'_>, request: &Value, detail: bool) -> Result<Vec
     let pix = if detail {
         let [x, y, tw, th]: [u32; 4] =
             serde_json::from_value(request["tile"].clone()).map_err(|_| "Invalid DjVu tile")?;
-        let height = (h * width as f64 / w).ceil().max(1.0) as u32;
+        // Match the display-space height in PdfViewport and the whole-page preview.
+        let height = (width as f64 * (h / w)).floor().max(1.0) as u32;
         let width = width as u32;
         if tw == 0
             || th == 0
@@ -183,8 +184,13 @@ fn raster(page: &djvu_rs::Page<'_>, request: &Value, detail: bool) -> Result<Vec
         let scale = (width as f64 / w)
             .min(2880.0 / h)
             .min((MAX_PIXELS as f64 / (w * h)).sqrt());
-        let tw = (w * scale).floor().max(1.) as u32;
-        let th = (h * scale).floor().max(1.) as u32;
+        let tw = if scale == width as f64 / w {
+            width as u32
+        } else {
+            (w * scale).floor().max(1.) as u32
+        };
+        let th = (tw as f64 * (h / w)).floor().clamp(1.0, 2880.0) as u32;
+        let th = th.min((MAX_PIXELS / u64::from(tw)) as u32);
         if request["thumbnail"] == true
             && width <= 160
             && page.rotation() == djvu_rs::Rotation::None
@@ -370,7 +376,11 @@ mod tests {
     #[test]
     fn normalized_search_matches_words_and_multiline_text() {
         for text in ["  КНИГА  ", "строка\t\nДВА", "ΑΒΣ", "a\u{a0}b", " \t"] {
-            let expected = text.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
+            let expected = text
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ")
+                .to_lowercase();
             assert_eq!(fold(text), expected);
         }
     }
@@ -422,6 +432,41 @@ mod tests {
         command(&fixture("slow"), &open, &mut s).unwrap();
         assert!(s.books[&token].inner().render_cache_bytes() <= TOTAL_CACHE_BYTES / 2);
         assert!(command(&book, &open, &mut s).is_err());
+    }
+
+    #[test]
+    fn zoomed_region_matches_the_preview_at_fractional_scales() {
+        fn pixels(data: Vec<u8>) -> (usize, usize, Vec<u8>) {
+            let mut reader = png::Decoder::new(std::io::Cursor::new(data))
+                .read_info()
+                .unwrap();
+            let mut bytes = vec![0; reader.output_buffer_size().unwrap()];
+            let frame = reader.next_frame(&mut bytes).unwrap();
+            (frame.width as usize, frame.height as usize, bytes)
+        }
+        for name in ["boy_jb2_rotate90", "boy", "DjVu3Spec_bundled"] {
+            let mut s = Sessions::default();
+            let doc: Value = serde_json::from_slice(
+                &command(&fixture(name), &json!({"op":"open"}), &mut s).unwrap(),
+            )
+            .unwrap();
+            let mut req = json!({"op":"page","page":0,"session":doc["session"],"width":393});
+            let (w, h, page) = pixels(command(&[], &req, &mut s).unwrap());
+            assert_eq!(w, 393);
+            req["op"] = json!("tile");
+            req["tile"] = json!([w - 157, h - 113, 157, 113]);
+            let (tw, th, tile) = pixels(command(&[], &req, &mut s).unwrap());
+            assert_eq!((tw, th), (157, 113));
+            for row in 0..th {
+                let end = (h - th + row + 1) * w * 4;
+                assert!(
+                    page[end - tw * 4..end] == tile[row * tw * 4..(row + 1) * tw * 4],
+                    "{name}, row {row}"
+                );
+            }
+            req["tile"] = json!([0, h, 1, 1]);
+            assert!(command(&[], &req, &mut s).is_err());
+        }
     }
 
     #[test]
