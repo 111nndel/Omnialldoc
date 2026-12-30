@@ -2,6 +2,7 @@
 use std::sync::Arc;
 
 mod media;
+mod tables;
 mod design;
 use deckcraft_model::{
     defaults, ColorRef, Fill, Geom, LayoutType, Presentation, Rgba, Shape, ShapeId, ShapeKind,
@@ -120,7 +121,7 @@ fn can_fill(shape: &Shape) -> bool {
 
 fn movable(shape: &Shape) -> bool {
     !shape.locked
-        && matches!(shape.kind, ShapeKind::Shape | ShapeKind::Picture { .. })
+        && (matches!(shape.kind, ShapeKind::Shape | ShapeKind::Picture { .. }) || tables::editable(shape))
         && shape.xfrm.is_some_and(|rect| {
             [rect.x, rect.y, rect.w, rect.h].into_iter().all(f64::is_finite)
                 && rect.w > 0.0 && rect.h > 0.0 && rect.rot == 0.0
@@ -138,6 +139,7 @@ pub extern "C" fn ac_pptx_inspect(data:*const u8,n:usize)->AcResult {
 
 fn preview(presentation: &Presentation, media: &media::MediaIndex<'_>) -> J {
     let mut slides = Vec::with_capacity(presentation.slides.len());
+    let mut table_budget = 512 * 1024;
     let mut note_budget = NOTES_PREVIEW_BYTES;
     for (i,slide) in presentation.slides.iter().enumerate() {
         let deletable = allow_delete(slide);
@@ -166,6 +168,8 @@ fn preview(presentation: &Presentation, media: &media::MediaIndex<'_>) -> J {
                 "kind":shape.kind_name(),
                 "geometry":geometry,
                 "imageId":image_id,
+                "reusable":image_id.is_some() && !shape.locked && shape.xfrm.is_some(),
+                "table":tables::preview(shape, &mut table_budget),
                 "fillRgb":fill_rgb,
                 "strokeRgb":stroke_rgb,
                 "text":shape.text.as_ref().map(|t|t.text()).unwrap_or_default(),
@@ -219,6 +223,8 @@ pub extern "C" fn ac_pptx_edit(data:*const u8,n:usize, request:*const u8, req_le
         if text.len()>MAX_SLIDE_TEXT_BYTES {return Err("Slide text exceeds 64 KiB".into())}
         let mut p=load(bytes)?;
         match action {
+            "add_table" | "edit_table" => tables::apply(&mut p, index, &value, action=="add_table")?,
+            "reuse_picture" => tables::reuse(&mut p, index, &value)?,
             "slide_theme" => design::theme(&mut p, index, &value)?,
             "object_animation" => design::animate(&mut p, index, &value)?,
             "insert_layout" => {
@@ -344,6 +350,9 @@ pub extern "C" fn ac_pptx_edit(data:*const u8,n:usize, request:*const u8, req_le
                     let (x, y, w, h) = (coordinate("x")?, coordinate("y")?, coordinate("w")?, coordinate("h")?);
                     if w < 1.0 || h < 1.0 { return Err("Shape size must be positive".into()); }
                     let rect = shape.xfrm.as_mut().ok_or("Missing shape geometry")?;
+                    if let ShapeKind::Table(t) = &mut shape.kind {
+                        tables::resize(t, w, h);
+                    }
                     rect.x = x;
                     rect.y = y;
                     rect.w = w;
@@ -521,7 +530,7 @@ mod tests {
         assert_eq!(status,0,"{}",String::from_utf8_lossy(&b));
         b
     }
-    fn edit(data:&[u8],v:J)->Vec<u8>{
+    pub(super) fn edit(data:&[u8],v:J)->Vec<u8>{
         let j=v.to_string();
         bytes(ac_pptx_edit(data.as_ptr(),data.len(),j.as_ptr(),j.len()))
     }

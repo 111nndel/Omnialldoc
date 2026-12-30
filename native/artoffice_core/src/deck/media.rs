@@ -44,7 +44,7 @@ pub(super) fn previewable(media: &MediaItem) -> bool {
         )
 }
 
-fn raster(media: &MediaItem) -> Result<&[u8], String> {
+pub(super) fn raster(media: &MediaItem) -> Result<&[u8], String> {
     if media.link.is_some() {
         return Err("External images are not fetched".into());
     }

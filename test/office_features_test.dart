@@ -64,7 +64,7 @@ void main() {
     'grid': {
       'Закрепление областей',
     },
-    'deck': {'Таблицы и медиа', 'Образцы и размер'},
+    'deck': {'Образцы и размер'},
     'pdf': {
       'Читать вслух',
       'Пароль и шифрование',
@@ -415,6 +415,29 @@ void main() {
     await historyAction(tester,true);
   });
 
+
+  testWidgets('Insert and edit a presentation table then undo the change', (tester) async {
+    final backend = FeaturesBackend({
+      'width': 960, 'height': 540,
+      'slides': [{'id': 0, 'shapes': [], 'entrances': []}],
+    });
+    await setup(tester, const Size(393, 873), 1, NativeDeckScreen(
+      backend: backend, launch: EditorLaunch(bytes: await backend.create()),
+    ));
+    await tool(tester, 'Вставка', 'Таблицы и медиа');
+    await tester.enterText(find.byKey(const ValueKey('deck-cell-null-0-0')), 'Цена');
+    await tester.pumpAndSettle();
+    await press(tester, 'Вставить таблицу');
+    expect(backend.requests.last['cells'][0][0], 'Цена');
+    await tool(tester, 'Вставка', 'Таблицы и медиа');
+    await tester.enterText(find.byKey(const ValueKey('deck-cell-87-0-0')), 'Стоимость');
+    await tester.pumpAndSettle();
+    await press(tester, 'Обновить таблицу');
+    expect(backend.requests.last['shape'], 87);
+    expect(backend.requests.last['cells'][0][0], 'Стоимость');
+    await historyAction(tester, true);
+    expect(backend.viewed!['slides'][0]['shapes'][0]['table']['cells'][0][0], 'Цена');
+  });
 
   testWidgets(
     'Theme and entrance use history and the first click reveals the shape',

@@ -1,5 +1,10 @@
 // English UI catalog. Placeholders preserve user data verbatim.
 const english = <String, String>{
+  "Новая таблица": "New table",
+  "Обновить таблицу": "Update table",
+  "Изображения из презентации": "Pictures from this presentation",
+  "Слишком много текста в таблице": "Too much text in the table",
+  "Слайд": "Slide",
   "Пароль листа": "Sheet password",
   "Пароль листа (необязательно)": "Sheet password (optional)",
   "Повторите пароль": "Repeat password",

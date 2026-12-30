@@ -14,6 +14,7 @@ import '../ui/page_reading.dart';
 import 'document_backend.dart';
 import 'picture_panel.dart';
 import 'deck_search_panel.dart';
+import 'deck_table_panel.dart';
 import 'document_history.dart';
 import 'document_range_panel.dart';
 import '../ui/editor_file_title.dart';
@@ -292,14 +293,14 @@ class _NativeDeckScreenState extends State<NativeDeckScreen>
   void insertText() =>
       beginText('Новый текстовый блок', {'action': 'add_text', 'slide': index});
 
-  Future<void> insertShape({String? preset, int? source, Map<String,dynamic>? picture}) => action(() async {
+  Future<void> insertShape({String? preset, int? source, Map<String,dynamic>? request}) => action(() async {
     if (data == null) return;
     await applyPendingText();
     if (!mounted) return;
     final previous = data!, slide = index;
     final update = await engine!.editAndInspect(previous, {
       'slide': slide,
-      if (picture != null) ...picture else ...{
+      if (request != null) ...request else ...{
         'action': source == null ? 'add_shape' : 'duplicate_shape',
         if (source == null) 'preset': preset else 'shape': source,
       },
@@ -381,13 +382,16 @@ class _NativeDeckScreenState extends State<NativeDeckScreen>
   }
 
   Future<void> editObject(Map<String, dynamic> patch) => action(() async {
-    final id = selectedObject;
+    final id = patch['action'] == 'edit_table' ? patch['shape'] as int : selectedObject;
     final background = patch['action'] == 'slide_background' || patch['action'] == 'slide_theme';
     if ((!background && id == null) || data == null) return;
     final slide = index;
     try {
       await applyPendingText();
-      if (!mounted || slide != index || id != selectedObject) return;
+      if (!mounted || slide != index ||
+          (patch['action'] != 'edit_table' && id != selectedObject)) {
+        return;
+      }
       final previous = data!;
       final update = await engine!.editAndInspect(previous, {
         ...patch,
@@ -400,7 +404,13 @@ class _NativeDeckScreenState extends State<NativeDeckScreen>
         selected: slide,
         changed: true,
       );
-      if (mounted) history.push(previous, position: slide);
+      if (mounted) {
+        history.push(previous, position: slide);
+        if (patch['action'] == 'edit_table') {
+          setState(() => selectedObject = id);
+          toolPanel.currentState?.setExpanded(false);
+        }
+      }
     } finally {
       if (mounted) cancelObjectDrag();
     }
@@ -458,6 +468,56 @@ class _NativeDeckScreenState extends State<NativeDeckScreen>
             ),
         ],
       ],
+    );
+  }
+
+  Widget tablePanel(BuildContext context) {
+    if (slides.isEmpty) return const SizedBox.shrink();
+    final canAdd = slides[index]['canAddShape'] != false;
+    final images = <int, (int, int)>{};
+    if (canAdd) {
+      for (final (source, slide) in slides.indexed) {
+        for (final shape in slide['shapes'] as List? ?? const []) {
+          if (shape['reusable'] == true) {
+            images.putIfAbsent(shape['imageId'] as int, () => (source, shape['id'] as int));
+          }
+        }
+      }
+    }
+    final entries = images.entries.toList(growable: false);
+    return DeckTablePanel(
+      key: ValueKey((data, index, 'table')),
+      shapes: slides[index]['shapes'] as List? ?? const [],
+      selected: selectedObject,
+      canAdd: canAdd,
+      apply: busy ? null : (request) => request['action'] == 'edit_table'
+          ? editObject(request) : insertShape(request: request),
+      pictures: entries.isEmpty ? null : SizedBox(
+        height: 84,
+        child: ListView.builder(
+          scrollDirection: Axis.horizontal,
+          itemCount: entries.length,
+          itemExtent: 100,
+          itemBuilder: (_, i) {
+            final (source, shape) = entries[i].value;
+            final id = entries[i].key;
+            return Semantics(
+              button: true,
+              label: [tr(context, 'Слайд'), source + 1, tr(context, 'Изображение'), i + 1].join(' '),
+              child: InkWell(
+                onTap: busy ? null : () => insertShape(request: {
+                  'action': 'reuse_picture', 'source': source, 'shape': shape, 'imageId': id,
+                }),
+                child: Padding(
+                  padding: const EdgeInsets.all(4),
+                  child: _DeckPicture(source: (slides, source, id), thumbnail: true,
+                    load: () => _picture(source, id)),
+                ),
+              ),
+            );
+          },
+        ),
+      ),
     );
   }
 
@@ -901,7 +961,7 @@ class _NativeDeckScreenState extends State<NativeDeckScreen>
                       ((shape['text']?.toString() ?? '').isNotEmpty ||
                           shape['fillRgb'] != null ||
                           shape['strokeRgb'] != null ||
-                          shape['imageId'] is int))
+                          shape['table'] is Map || shape['imageId'] is int))
                     _paintShape(
                       shape,
                       w,
@@ -1083,6 +1143,8 @@ class _NativeDeckScreenState extends State<NativeDeckScreen>
         child: Stack(
           fit: StackFit.expand,
           children: [
+            if (shape['table'] case final Map table)
+              CustomPaint(painter: DeckTablePreview(table, ink)),
             if (shape['imageId'] case final int id)
               _DeckPicture(
                 source: (slides, slide, id),
@@ -1317,7 +1379,7 @@ class _NativeDeckScreenState extends State<NativeDeckScreen>
           builder: (_) => PicturePanel(
             key: ValueKey((data,index)),
             apply: busy || slides.isEmpty || slides[index]['canAddShape'] == false
-                ? null : (request) => insertShape(picture: request),
+                ? null : (request) => insertShape(request: request),
           ),
         ),
         'Макет': EditorTool(
@@ -1396,6 +1458,8 @@ class _NativeDeckScreenState extends State<NativeDeckScreen>
           ),
         ),
         'Формат объекта': fillTool(),
+        'Таблицы и медиа': EditorTool('Таблицы и медиа', Icons.table_chart_outlined,
+          builder: tablePanel),
         'Тема': themeTool(),
         'Анимация объекта': animationTool(),
         'Фон слайда': fillTool(background: true),

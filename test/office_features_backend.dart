@@ -56,6 +56,19 @@ class FeaturesBackend implements DocumentBackend {
         data['review']['comments'][0]['resolved']=request['resolved'];
       case 'insert_toc':
         data['review']={'hasToc':true};
+      case 'add_table':
+      case 'edit_table':
+        final objects = data['slides'][request['slide']]['shapes'] as List;
+        if (request['action'] == 'add_table') {
+          objects.add({'id': 87, 'name': 'Table 87', 'movable': true,
+            'rect': {'x': 20, 'y': 80, 'w': 600, 'h': 120}});
+        }
+        final grid = request['cells'] as List;
+        objects.last['table'] = {
+          'cells': grid,
+          'widths': List.filled(grid.first.length as int, 100),
+          'heights': List.filled(grid.length, 32),
+        };
       case 'insert_picture':
         data['hasPicture']=true;
         if(data.containsKey('slides')){
