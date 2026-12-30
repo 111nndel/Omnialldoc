@@ -182,7 +182,7 @@ void main() {
       expect(find.text('Fill up'), findsOneWidget);
       expect(
         find.text(
-          'Select a range without merged cells or Excel tables',
+          'Select a range without merged cells or formatted tables',
         ),
         findsOneWidget,
       );

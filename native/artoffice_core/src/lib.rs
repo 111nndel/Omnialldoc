@@ -7,6 +7,7 @@ use std::ptr;
 use serde_json::json;
 mod text_edit;
 mod office_import;
+mod office_export;
 mod office_pdf;
 mod djvu;
 mod word_edit;

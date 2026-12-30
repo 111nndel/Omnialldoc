@@ -9,7 +9,9 @@ import '../workspace/editor_kind.dart';
 import '../workspace/editor_launch.dart';
 
 void editorNotice(BuildContext context, String message) {
-  ScaffoldMessenger.of(context).showSnackBar(transientNotice(message));
+  ScaffoldMessenger.of(context).showSnackBar(
+    transientNotice(message, duration: const Duration(seconds: 3)),
+  );
 }
 
 Future<String?> _write(

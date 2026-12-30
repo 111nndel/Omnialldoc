@@ -17,6 +17,7 @@ import '../ui/editor_tools.dart';
 import 'document_backend.dart';
 import 'editor_file_actions.dart';
 import 'office_pdf_export.dart';
+import 'office_format_export.dart';
 import 'grid_window.dart';
 import 'grid_view_cache.dart';
 import 'grid_review.dart';
@@ -634,10 +635,24 @@ class _NativeGridScreenState extends State<NativeGridScreen>
       edited: true,
     );
   });
-  Future<void> exportPdf() => run(() async {
+  Future<void> exportCopy({bool asPdf = true}) => run(() async {
     if (restoringDraft || book == null) return;
     await flushInput();
     if (!mounted) return;
+    if (!asPdf) {
+      await exportOfficeFormat(
+        context,
+        backend: bridge as FormatExportDocuments,
+        kind: EditorKind.excel,
+        bytes: book!,
+        name: filename,
+        originalName: widget.launch?.name,
+        files: widget.files,
+        sheet: sheetIndex,
+        notify: tip,
+      );
+      return;
+    }
     await exportOfficePdf(
       context,
       backend: bridge as PdfExportDocuments,
@@ -3051,8 +3066,10 @@ class _NativeGridScreenState extends State<NativeGridScreen>
                 ),
                 actions: [
                   EditorFileMenu(
+                    onExportFormat: book != null && !restoringDraft && bridge is FormatExportDocuments
+                        ? () => exportCopy(asPdf: false) : null,
                     onExportPdf: book != null && !restoringDraft && bridge is PdfExportDocuments
-                        ? exportPdf : null,
+                        ? exportCopy : null,
                     bookmarks: book != null && sheets.isNotEmpty && !busy
                         ? (current: _bookmarkPlace, jump: _jumpToBookmark)
                         : null,

@@ -97,6 +97,11 @@ Future<void> main() async {
         final edited = await backend.editAndInspect(created, request);
         final file = File('${directory.path}/${kind.name}.bin');
         if (kind != NativeDocumentKind.pdf) {
+          final format = kind == NativeDocumentKind.grid ? 'csv' : 'txt';
+          final output = await (backend as FormatExportDocuments).exportFormat(
+            edited.bytes, {'format': format, 'sheet': 0},
+          );
+          check(utf8.decode(output).trim().isNotEmpty, 'Empty ${kind.name} export');
           final pdf = await (backend as PdfExportDocuments).exportPdf(edited.bytes, {'sheet': 0});
           check(pdf.length > 100 && String.fromCharCodes(pdf.take(5)) == '%PDF-',
               'Invalid print output for ${kind.name}');

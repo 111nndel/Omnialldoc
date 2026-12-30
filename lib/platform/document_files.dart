@@ -52,13 +52,12 @@ final class MobileDocumentFiles implements DocumentFiles {
     required Uint8List bytes,
     required String name,
   }) async {
-    if (!Platform.isAndroid ||
-        !name.toLowerCase().endsWith('.${kind.extension}')) {
-      return saveData(bytes: bytes, name: name, mimeType: kind.mimeType);
+    if (!Platform.isAndroid) {
+      return saveData(bytes: bytes, name: name, mimeType: kind.mimeForSave(name));
     }
     final uri = await documentChannel.invokeMethod<String>('createUri', {
       'name': name,
-      'mime': kind.mimeType,
+      'mime': kind.mimeForSave(name),
     });
     if (uri == null) return null;
     final folder = await Directory.systemTemp.createTemp('export-');
@@ -101,7 +100,7 @@ final class DesktopDocumentFiles implements DocumentFiles {
     required EditorKind kind,
     required Uint8List bytes,
     required String name,
-  }) => saveData(bytes: bytes, name: name, mimeType: kind.mimeType);
+  }) => saveData(bytes: bytes, name: name, mimeType: kind.mimeForSave(name));
 
   static Future<String?> saveData({
     required Uint8List bytes,

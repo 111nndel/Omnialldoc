@@ -14,6 +14,7 @@ import '../ui/page_reading.dart';
 import 'document_backend.dart';
 import 'editor_file_actions.dart';
 import 'office_pdf_export.dart';
+import 'office_format_export.dart';
 import 'picture_panel.dart';
 import 'deck_search_panel.dart';
 import 'deck_table_panel.dart';
@@ -189,10 +190,23 @@ class _NativeDeckScreenState extends State<NativeDeckScreen>
       changed: true,
     );
   });
-  Future<void> exportPdf() => action(() async {
+  Future<void> exportCopy({bool asPdf = true}) => action(() async {
     if (restoringDraft || data == null) return;
     if (textDraftDirty) await applyTextDraft();
     if (!mounted) return;
+    if (!asPdf) {
+      await exportOfficeFormat(
+        context,
+        backend: engine as FormatExportDocuments,
+        kind: EditorKind.slides,
+        bytes: data!,
+        name: filename,
+        originalName: widget.launch?.name,
+        files: widget.files,
+        notify: message,
+      );
+      return;
+    }
     await exportOfficePdf(
       context,
       backend: engine as PdfExportDocuments,
@@ -1697,8 +1711,10 @@ class _NativeDeckScreenState extends State<NativeDeckScreen>
                 ),
                 actions: [
                   EditorFileMenu(
+                    onExportFormat: data != null && !restoringDraft && engine is FormatExportDocuments
+                        ? () => exportCopy(asPdf: false) : null,
                     onExportPdf: data != null && !restoringDraft && engine is PdfExportDocuments
-                        ? exportPdf : null,
+                        ? exportCopy : null,
                     bookmarks: loaded && slides.isNotEmpty && !busy
                         ? (current: _bookmarkPlace, jump: _jumpToBookmark)
                         : null,

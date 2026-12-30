@@ -21,6 +21,7 @@ import 'document_history.dart';
 import 'document_backend.dart';
 import 'editor_file_actions.dart';
 import 'office_pdf_export.dart';
+import 'office_format_export.dart';
 import 'picture_panel.dart';
 import 'word_references.dart';
 import 'word_revisions.dart';
@@ -802,10 +803,22 @@ class _NativeWordScreenState extends State<NativeWordScreen>
     }
     setState(() => changed = true);
   });
-  Future<void> exportPdf() => guarded(() async {
+  Future<void> exportCopy({bool asPdf = true}) => guarded(() async {
     if (restoringDraft || document == null) return;
-
     if (!mounted) return;
+    if (!asPdf) {
+      await exportOfficeFormat(
+        context,
+        backend: engine as FormatExportDocuments,
+        kind: EditorKind.word,
+        bytes: document!,
+        name: filename,
+        originalName: widget.launch?.name,
+        files: widget.files,
+        notify: inform,
+      );
+      return;
+    }
     await exportOfficePdf(
       context,
       backend: engine as PdfExportDocuments,
@@ -1652,8 +1665,10 @@ class _NativeWordScreenState extends State<NativeWordScreen>
                 ),
                 actions: [
                   EditorFileMenu(
+                    onExportFormat: document != null && !restoringDraft && engine is FormatExportDocuments
+                        ? () => exportCopy(asPdf: false) : null,
                     onExportPdf: document != null && !restoringDraft && engine is PdfExportDocuments
-                        ? exportPdf : null,
+                        ? exportCopy : null,
                     bookmarks: document != null && !busy && !operationPending
                         ? (current: _bookmarkPlace, jump: _jumpToBookmark)
                         : null,
