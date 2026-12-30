@@ -62,7 +62,6 @@ void main() {
   for (final (kind, pending) in {
     'word': {'Исправления', 'Сравнение и слияние'},
     'grid': {
-      'Защита и история',
       'Закрепление областей',
     },
     'deck': {'Таблицы и медиа', 'Образцы и размер'},
@@ -225,6 +224,41 @@ void main() {
       expect(backend.viewed!['inserted'],isNull);
       expect(backend.viewed!['sheets'],hasLength(1));
     }
+  });
+
+  testWidgets('Sheet protection requires matching passwords and refreshes the panel', (
+    tester,
+  ) async {
+    final backend = FeaturesBackend({
+      'sheets': [
+        {'name': 'Sheet1', 'cells': <String, dynamic>{}},
+      ],
+    });
+    await setup(
+      tester,
+      const Size(393, 873),
+      1,
+      NativeGridScreen(
+        backend: backend,
+        launch: EditorLaunch(bytes: await backend.create()),
+      ),
+    );
+    await tool(tester, 'Рецензирование', 'Защита и история');
+    Future<void> enter(String label) async {
+      await tester.enterText(find.byKey(ValueKey(label)), 'abc');
+      await tester.pumpAndSettle();
+    }
+    await enter('Пароль листа (необязательно)');
+    await press(tester, 'Защитить лист');
+    expect(backend.requests, isEmpty);
+    await enter('Повторите пароль');
+    await press(tester, 'Защитить лист');
+    expect(backend.viewed!['sheets'][0]['sheetProtected'], true);
+    await tool(tester, 'Рецензирование', 'Защита и история');
+    await enter('Пароль листа');
+    await press(tester, 'Снять защиту листа');
+    expect(backend.viewed!['sheets'][0]['sheetProtected'], false);
+    expect(backend.requests.last['password'], 'abc');
   });
 
   testWidgets('Grid rules accept decimal commas and reuse undo', (

@@ -8,6 +8,7 @@ use gridcraft_numfmt::{NumberFormat, format_value};
 use std::collections::HashMap;
 mod reader;
 mod review;
+mod protection;
 mod rules;
 mod analysis;
 use serde_json::{json, Value as Json};
@@ -245,6 +246,9 @@ pub extern "C" fn ac_xlsx_set_cell(data:*const u8,n:usize, request:*const u8,req
         let address=req.get("address").and_then(Json::as_str).ok_or("Missing A1 address")?;
         let mut wb=workbook(bytes)?;
         let action=req.get("action").and_then(Json::as_str).unwrap_or("value");
+        if action == "sheet_protection" {
+            return protection::set(wb, idx, address, &req);
+        }
         if matches!(action, "chart" | "delete_chart" | "pivot" | "refresh_pivot" | "table" | "sparkline" | "remove_sparkline") {
             return analysis::edit(wb, idx, &req, action);
         }
@@ -475,6 +479,8 @@ fn inspect_window(document: &reader::Document, req: &Json) -> Result<Vec<u8>, St
     for (i,s) in wb.sheets.iter().enumerate() {
         let mut sheet=json!({"index":i,"name":s.name,"visible":s.visibility==Visibility::Visible,
             "protected":s.protection.is_some() || wb.protected_structure,
+            "sheetProtected":s.protection.is_some(),
+            "passwordRequired":s.protection.as_ref().is_some_and(|p|p.password.is_some()||p.legacy_password_hash.is_some()),
             "tabColor":s.tab_color.and_then(|color| color.hex(&wb.theme))});
         // Move the active window once; serializing owned JSON through json! would clone it.
         sheet["cells"]=if i==idx {Json::Object(std::mem::take(&mut cells))} else {json!({})};

@@ -1,5 +1,17 @@
 // English UI catalog. Placeholders preserve user data verbatim.
 const english = <String, String>{
+  "Пароль листа": "Sheet password",
+  "Пароль листа (необязательно)": "Sheet password (optional)",
+  "Повторите пароль": "Repeat password",
+  "Защита листа ограничивает редактирование. Содержимое файла остаётся доступным для чтения.": "Sheet protection restricts editing. The file remains readable.",
+  "Смена защиты очистит историю отмены.": "Changing protection clears the undo history.",
+  "Снять защиту листа": "Unprotect sheet",
+  "Защитить лист": "Protect sheet",
+  "История изменений пока пуста": "No changes in history yet",
+  "Не удалось снять защиту. Проверьте пароль.": "Could not unprotect the sheet. Check the password.",
+  "Не удалось защитить лист": "Could not protect the sheet",
+  "Недопустимый пароль листа": "Invalid sheet password",
+  "Защита листа снята": "Sheet unprotected",
   "Введите значение": "Enter a value",
   "Отметить": "Check",
   "Выберите вариант": "Choose an option",

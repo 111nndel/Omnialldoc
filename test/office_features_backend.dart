@@ -128,6 +128,11 @@ class FeaturesBackend implements DocumentBackend {
         data['paragraphs'] = (data['blocks'] as List)
             .map((b) => b['text'])
             .toList();
+      case 'sheet_protection':
+        final target = data['sheets'][request['sheet']];
+        target['protected'] = target['sheetProtected'] = request['protect'];
+        target['passwordRequired'] = request['protect'] == true &&
+            (request['password'] as String).isNotEmpty;
       case 'sheet_structure':
         if (request['value'] != null) {
           data['sheets'][request['sheet']]['cells'][request['address']] = {
