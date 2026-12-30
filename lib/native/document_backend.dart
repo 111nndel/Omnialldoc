@@ -122,8 +122,9 @@ abstract interface class GridDocuments {
   Future<Map<String, dynamic>> gridView(
     Uint8List bytes,
     GridWindow window,
-    String selected,
-  );
+    String selected, {
+    bool reuseLayout = false,
+  });
   Future<DocumentSnapshot> editGridView(
     Uint8List bytes,
     Map<String, dynamic> edit,
@@ -209,11 +210,12 @@ extension GridTransactions on DocumentBackend {
   Future<Map<String, dynamic>> inspectGrid(
     Uint8List bytes,
     GridWindow window,
-    String selected,
-  ) async {
+    String selected, {
+    bool reuseLayout = false,
+  }) async {
     final backend = this;
     if (backend is GridDocuments) {
-      return (backend as GridDocuments).gridView(bytes, window, selected);
+      return (backend as GridDocuments).gridView(bytes, window, selected, reuseLayout: reuseLayout);
     }
     final parsed = await inspect(bytes);
     final sheets = parsed['sheets'] as List;
@@ -399,9 +401,13 @@ final class NativeDocumentBackend
   Future<Map<String, dynamic>> gridView(
     Uint8List bytes,
     GridWindow window,
-    String selected,
-  ) async =>
-      await _call('gridInspect', bytes, window.request(selected))
+    String selected, {
+    bool reuseLayout = false,
+  }) async =>
+      await _call('gridInspect', bytes, {
+        ...window.request(selected),
+        if (reuseLayout) 'reuseLayout': true,
+      })
           as Map<String, dynamic>;
   @override
   Future<GridFindBatch> findGridCells(

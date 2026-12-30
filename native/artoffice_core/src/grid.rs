@@ -9,6 +9,7 @@ use std::collections::HashMap;
 mod reader;
 mod review;
 mod rules;
+mod analysis;
 use serde_json::{json, Value as Json};
 use super::{AcResult, decode, protect, MAX_INPUT_BYTES, MAX_TEXT_BYTES};
 
@@ -244,6 +245,9 @@ pub extern "C" fn ac_xlsx_set_cell(data:*const u8,n:usize, request:*const u8,req
         let address=req.get("address").and_then(Json::as_str).ok_or("Missing A1 address")?;
         let mut wb=workbook(bytes)?;
         let action=req.get("action").and_then(Json::as_str).unwrap_or("value");
+        if matches!(action, "chart" | "delete_chart" | "pivot" | "refresh_pivot" | "table" | "sparkline" | "remove_sparkline") {
+            return analysis::edit(wb, idx, &req, action);
+        }
         if action == "conditional" {
             CellRef::parse(address).ok_or("Invalid A1 address")?;
             rules::apply(&mut wb, idx, &req)?;
@@ -362,6 +366,7 @@ fn sheet_layout(sheet: &Sheet) -> Json {
         "columns":axis_runs(&sheet.cols,sheet.default_col_width),
         "merges":sheet.merges.iter().map(|m|[m.start.row,m.start.col,m.end.row,m.end.col]).collect::<Vec<_>>(),
         "tables":sheet.tables.iter().map(|t|[t.range.start.row,t.range.start.col,t.range.end.row,t.range.end.col]).collect::<Vec<_>>(),
+        "analysis":analysis::metadata(sheet),
         "integerRules":review::range_limits(sheet),
         "conditional":rules::metadata(sheet),
         "showGridlines":sheet.show_gridlines,"usedRange":used})
@@ -483,7 +488,9 @@ fn inspect_window(document: &reader::Document, req: &Json) -> Result<Vec<u8>, St
         "iterations":wb.calc.max_iterations,"change":wb.calc.max_change});
     result["sheets"]=Json::Array(sheets);
     result["selection"]=selection;
-    result["layout"]=document.layout(idx).clone();
+    if req["reuseLayout"] != true {
+        result["layout"]=document.layout(idx).clone();
+    }
     result["defaultCellStyle"]=style_json(wb,Default::default());
     serde_json::to_vec(&result).map_err(|e|e.to_string())
 }
@@ -498,6 +505,18 @@ mod window_tests {
         let status=r.status; super::super::ac_result_free(r);
         if status==0 {Ok(serde_json::from_slice(&data).unwrap())} else {Err(String::from_utf8_lossy(&data).into_owned())}
     }
+    #[test]
+    fn scrolling_only_omits_layout_when_requested() {
+        let data = write(&Workbook::new()).unwrap();
+        let mut req=json!({"sheet":0,"row":0,"column":0,"rows":4,"columns":3,"selected":"A2"});
+        let mut full=view(&data,req.clone()).unwrap();
+        req["reuseLayout"]=json!(true);
+        let small=view(&data,req).unwrap();
+        assert!(full.as_object_mut().unwrap().remove("layout").is_some());
+        full["window"]["reuseLayout"]=json!(true);
+        assert_eq!(full,small);
+    }
+
     #[test]
     fn numeric_highlights_and_iterations_roundtrip_through_the_window() {
         let mut wb = Workbook::new();

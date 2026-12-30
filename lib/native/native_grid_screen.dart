@@ -758,7 +758,8 @@ class _NativeGridScreenState extends State<NativeGridScreen>
     final address = selected;
     _loadingView.value = true;
     try {
-      final parsed = await bridge!.inspectGrid(bytes, window, address);
+      final parsed = await bridge!.inspectGrid(bytes, window, address,
+          reuseLayout: viewCache.isBoundTo(bytes, window.sheet));
       if (mounted &&
           !busy &&
           identical(bytes, book) &&

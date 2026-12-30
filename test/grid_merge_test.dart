@@ -52,8 +52,9 @@ class MergeBackend extends FeaturesBackend implements GridDocuments {
   Future<Map<String, dynamic>> gridView(
     Uint8List bytes,
     GridWindow w,
-    String selected,
-  ) async {
+    String selected, {
+    bool reuseLayout = false,
+  }) async {
     windows.add(w);
     if (w.columns > 2048) throw StateError('Native column bound exceeded');
     final data = await super.inspect(bytes);
