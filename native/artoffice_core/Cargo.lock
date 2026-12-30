@@ -94,6 +94,7 @@ dependencies = [
  "pdfcraft-cos",
  "pdfcraft-edit",
  "pdfcraft-fonts",
+ "pdfcraft-forms",
  "pdfcraft-model",
  "pdfcraft-organize",
  "pdfcraft-render",
@@ -2401,6 +2402,17 @@ dependencies = [
  "pdfcraft-cos",
  "skrifa 0.44.0",
  "unicode-bidi",
+]
+
+[[package]]
+name = "pdfcraft-forms"
+version = "0.23.2"
+dependencies = [
+ "pdfcraft-content",
+ "pdfcraft-cos",
+ "pdfcraft-fonts",
+ "pdfcraft-model",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

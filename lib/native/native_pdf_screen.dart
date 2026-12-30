@@ -9,6 +9,7 @@ import '../ui/pdf_viewport.dart';
 import '../ui/page_reading.dart';
 import 'pdf_ocr_panel.dart';
 import 'pdf_drawing.dart';
+import 'pdf_form_panel.dart';
 import 'pdf_outline_panel.dart';
 import 'document_range_panel.dart';
 import 'pdf_text_panel.dart';
@@ -334,6 +335,7 @@ class _NativePdfScreenState extends State<NativePdfScreen>
   List<Map<String, dynamic>> pages = [];
   List<PdfBookmark> bookmarks = [];
   List<_PdfNote> notes = [];
+  Map form = const {};
   bool outlineLimited = false;
   List<Size> pageSizes = [];
   late String filename = widget.djvu ? 'DjVu' : 'Новый документ.pdf';
@@ -536,6 +538,7 @@ class _NativePdfScreenState extends State<NativePdfScreen>
         pages = nextPages;
         bookmarks = outline;
         notes = comments;
+        form = summary['form'] as Map? ?? const {};
         outlineLimited = summary['outlineLimited'] == true;
         if (!retainViewport || !listEquals(pageSizes, sizes)) {
           pageSizes = sizes;
@@ -762,6 +765,7 @@ class _NativePdfScreenState extends State<NativePdfScreen>
     _PdfNote? note,
     ({int page, Offset at, int size})? insertion,
     List<PdfOcrWord>? ocrWords,
+    List<Map<String,dynamic>>? changes,
     Map<String,dynamic>? drawing,
     Map<String,dynamic>? picture,
   }) => execute(() async {
@@ -773,6 +777,7 @@ class _NativePdfScreenState extends State<NativePdfScreen>
       'action': action,
       'page': operationPage,
       'drawing': ?drawing,
+      'changes': ?changes,
       ...?picture,
       'to': ?to,
       'reverseBacks': ?reverseBacks,
@@ -824,14 +829,14 @@ class _NativePdfScreenState extends State<NativePdfScreen>
       preview: preview,
       page: next,
       edited: true,
-      retainViewport: picture != null || drawing != null || note != null || insertion != null || ocrWords != null,
+      retainViewport: changes != null || picture != null || drawing != null || note != null || insertion != null || ocrWords != null,
     );
     if (!mounted) return;
     history.push(previous, position: previousPage);
     if (action == 'add_note') {
       noteText.clear();
       tip('Заметка добавлена');
-    } else if (picture != null) {
+    } else if (changes != null || picture != null) {
       tip('Изменения применены');
     } else if (drawing != null) {
       tip('Рисунок добавлен на страницу');
@@ -1371,6 +1376,18 @@ class _NativePdfScreenState extends State<NativePdfScreen>
           Icons.document_scanner_outlined,
           builder: (_) => ocrPanel(),
         ),
+        'Поля формы': EditorTool('Поля формы', Icons.edit_note, builder: (_) {
+          final original = contents;
+          return PdfFormPanel(
+            key: ValueKey(original),
+            form: form,
+            currentPage: selected,
+            onJump: busy ? null : selectPage,
+            apply: busy || original == null ? null : (changes) {
+              if (identical(original, contents)) edit('fill_form', changes: changes);
+            },
+          );
+        }),
         'Изображения PDF': EditorTool('Изображения PDF', Icons.image_outlined,
           builder: (_) {
             final document = contents, page = selected, backend = engine;

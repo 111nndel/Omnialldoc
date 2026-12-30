@@ -1,5 +1,15 @@
 // English UI catalog. Placeholders preserve user data verbatim.
 const english = <String, String>{
+  "Введите значение": "Enter a value",
+  "Отметить": "Check",
+  "Выберите вариант": "Choose an option",
+  "Значение сохранено. Шрифт формы не отображает часть символов.": "Value saved. The form font cannot display some characters.",
+  "Заполнение может нарушить цифровую подпись": "Filling may invalidate the digital signature",
+  "Заполнение запрещено в этом PDF": "This PDF restricts form filling",
+  "Эта форма требует неподдерживаемых сценариев или XFA": "This form requires unsupported scripts or XFA",
+  "Нет полей, доступных для заполнения": "No fillable fields available",
+  "Показана часть полей формы": "Only some form fields are shown",
+  "Применить к форме": "Apply to form",
   "Название диаграммы": "Chart title",
   "Вставить диаграмму": "Insert chart",
   "Удалить диаграмму": "Delete chart",

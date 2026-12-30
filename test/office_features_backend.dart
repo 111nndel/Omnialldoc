@@ -77,6 +77,11 @@ class FeaturesBackend implements DocumentBackend {
         data['sheets'][request['sheet']]['cells'][request['address']] = {
           'comment': request['text'], 'input':'', 'display':'',
         };
+      case 'fill_form':
+        for (final change in request['changes']) {
+          final field = data['form']['items'].firstWhere((f)=>f['name']==change['name']);
+          field['current']=change['value'];
+        }
       case 'draw':
         data['pages'][request['page']]['drawing'] = request['drawing'];
       case 'split_paragraph':

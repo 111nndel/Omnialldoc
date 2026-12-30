@@ -68,7 +68,6 @@ void main() {
     'deck': {'Таблицы и медиа', 'Образцы и размер'},
     'pdf': {
       'Читать вслух',
-      'Поля формы',
       'Пароль и шифрование',
       'Редакция данных',
       'Цифровая подпись',
@@ -325,6 +324,31 @@ void main() {
     await press(tester, 'Применить');
     expect(backend.requests.last, {'sheet':0,'address':'A1','action':'validation',
       'range':'A1:A1','min':10,'max':12});
+  });
+
+  testWidgets('Apply PDF form fields as one undoable change', (tester) async {
+    final backend = FeaturesBackend({
+      'pages': [{'index': 0, 'width': 595, 'height': 842, 'rotation': 0}],
+      'form': {'items': [
+        {'name':'User','page':0,'kind':'text','current':'','limit':12},
+        {'name':'Check','page':0,'kind':'check','current':false},
+      ]},
+    });
+    await setup(tester, const Size(393, 873), 1, NativePdfScreen(
+      backend:backend, renderer:MemoryPdfRenderer(),
+      launch:EditorLaunch(bytes:await backend.create(),name:'Form.pdf'),
+    ));
+    await tool(tester, 'Заполнить','Поля формы');
+    await tester.enterText(find.byKey(const ValueKey(('pdf-field','User'))), 'Анна');
+    await tester.pumpAndSettle();
+    await press(tester,'Отметить');
+    await press(tester,'Применить к форме');
+    expect(backend.requests.single['action'],'fill_form');
+    expect(backend.viewed!['form']['items'][0]['current'],'Анна');
+    expect(backend.viewed!['form']['items'][1]['current'],true);
+    await historyAction(tester,true);
+    expect(backend.viewed!['form']['items'][0]['current'],'');
+    expect(backend.viewed!['form']['items'][1]['current'],false);
   });
 
   testWidgets('PDF strokes normalize the visible page and apply as one edit', (tester) async {

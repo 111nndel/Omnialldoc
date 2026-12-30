@@ -1,5 +1,6 @@
 //! Pinned PDFCraft page structure, annotations and text edits.
 //! Navigation reads the upstream outline without executing bookmark actions.
+mod forms;
 mod marks;
 mod pictures;
 use std::{fmt::Write as _, sync::Arc};
@@ -394,6 +395,7 @@ pub(super) fn summary(doc: &Document, all: &[Page]) -> J {
         "canCopy": doc.permissions().is_none_or(|permissions| permissions.copy()),
         "pages": meta,
         "bookmarks": bookmarks,
+        "form": forms::preview(doc),
         "notes": text_notes(doc, all),
         "outlineLimited": outline.next.is_some(),
         "warnings": [
@@ -495,6 +497,7 @@ pub extern "C" fn ac_pdf_edit(data:*const u8,n:usize,req:*const u8,req_len:usize
         }
         match action {
             "insert_picture" | "edit_picture" => pictures::edit(&mut doc, &all[index], index, &j)?,
+            "fill_form" => forms::fill(&mut doc, &j)?,
             "draw" => marks::draw(&mut doc, &all[index], index, &j["drawing"])?,
             "add_ocr_layer" => add_ocr_layer(&mut doc, &all[index], index, &j)?,
             "insert_text" => insert_text(&mut doc, &all[index], index, &j)?,

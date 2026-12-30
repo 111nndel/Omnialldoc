@@ -26,6 +26,7 @@ pdfcraft-cos = { path = "../../upstream/staged/pdfcraft/v0.23.2-1955e5635f37/cra
 pdfcraft-model = { path = "../../upstream/staged/pdfcraft/v0.23.2-1955e5635f37/crates/model" }
 pdfcraft-annot = { path = "../../upstream/staged/pdfcraft/v0.23.2-1955e5635f37/crates/annot" }
 pdfcraft-edit = { path = "../../upstream/staged/pdfcraft/v0.23.2-1955e5635f37/crates/edit" }
+pdfcraft-forms = { path = "../../upstream/staged/pdfcraft/v0.23.2-1955e5635f37/crates/forms" }
 pdfcraft-fonts = { path = "../../upstream/staged/pdfcraft/v0.23.2-1955e5635f37/crates/fonts" }
 pdfcraft-organize = { path = "../../upstream/staged/pdfcraft/v0.23.2-1955e5635f37/crates/organize" }
 deckcraft-model = { path = "../../upstream/staged/deckcraft/v0.21.0-fc21937dcc04/crates/model" }
