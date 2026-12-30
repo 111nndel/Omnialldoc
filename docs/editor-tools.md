@@ -2,6 +2,17 @@
 
 The bottom panel uses the ordered labels in lib/ui/office_tool_sections.dart. Each editor supplies its own callbacks and forms. The command search reads the current panel and skips pending entries and inline controls. Adding a working command to a section makes it searchable without maintaining a second list.
 
+## Connected in 0.95.0
+
+| Editor | Commands | Boundaries |
+| --- | --- | --- |
+| DOCX, XLSX, PPTX | Export to PDF from the file menu and preview the printed pages | Includes pending edits. Saving the PDF leaves the original document, undo stack and draft in place. |
+| DOCX | Print with or without comments | Preview uses WordCraft pagination. Editing still uses the reflow view. |
+| XLSX | Goal Seek and print the active or all visible sheets | Goal Seek changes one numeric input on the current sheet after convergence. The PDF print limit is 1,999 pages. |
+| PPTX | Print slides, notes or handouts | Hidden slides are skipped. Handouts use four slides per A4 page. |
+| PDF | Add page numbers to a range | Bottom centre, physical page numbers, undoable as one edit. Check the footer for overlap. |
+| DjVu | Extract or omit pages, merge files, set title and author, save OCR on one page, read aloud, export a range to PDF | Each edit saves a copy of the active file. Open the copy before the next edit. Existing text layers are protected. Spoken text requires an installed Android voice. |
+
 ## Connected in 0.94.0
 
 | Editor | Commands | Boundaries |

@@ -18,11 +18,13 @@ void check(bool condition, String message) {
 Future<void> main() async {
   final info = await readNativeBuildInfo();
   check(info?['abi'] == 1, 'Native build info/ABI unavailable');
-  final root = Platform.environment['GITHUB_WORKSPACE'];
-  if (root != null) {
-    final commit = info!['engines']['djvu-rs']['commit'] as String;
-    final path = '$root/upstream/staged/djvu-rs/main-${commit.substring(0, 12)}/tests/fixtures/boy_jb2_rotate90.djvu';
-    final source = await File(path).readAsBytes();
+  {
+    // Same two-page synthetic scan as the Android import test.
+    final source = base64Decode(
+        'QVQmVEZPUk0AAACSREpWTURJUk0AAAAmgQACAAAAPgAAAG7//8iJKoJGiR7qzgE8LbuAzkny'
+        '41yENwyy/OlGT1JNAAAAKERKVlVJTkZPAAAACgAgABgYACwBFgBTamJ6AAAACoPptUXlOfmZ'
+        'CLxGT1JNAAAAKERKVlVJTkZPAAAACgAgABgYACwBFgBTamJ6AAAACoPptUXlOfmZB+0=',
+    );
     final reader = NativePdfPageRenderer(djvu: true);
     final original = await reader.open(source);
     try {

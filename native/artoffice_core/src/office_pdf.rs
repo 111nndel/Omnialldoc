@@ -1,5 +1,6 @@
 //! Native print pipelines. All exports are independent snapshots. Never replace
 //! an editor session, reuse a screen-sized raster or return a partial PDF.
+mod grid_text;
 use super::{AcResult, MAX_INPUT_BYTES, decode, grid, protect};
 use gridcraft_engine::cmd::print::{MAX_PAGES, PrintOptions, layouts, render_pdf};
 use serde_json::Value;
@@ -32,8 +33,17 @@ fn export(input: &[u8], req: &Value) -> Result<Vec<u8>, String> {
         }
         Some("grid") => {
             let book = grid::workbook(input)?;
-            let index = req["sheet"].as_u64().unwrap_or(0) as usize;
-            if book.sheet(index).is_none() {
+            let index = match req.get("sheet") {
+                None => 0,
+                Some(v) => v
+                    .as_u64()
+                    .and_then(|n| usize::try_from(n).ok())
+                    .ok_or("Invalid print sheet")?,
+            };
+            if book
+                .sheet(index)
+                .is_none_or(|s| s.visibility != gridcraft_model::Visibility::Visible)
+            {
                 return Err("Invalid print sheet".into());
             }
             book.set_active_sheet(index);
@@ -53,7 +63,7 @@ fn export(input: &[u8], req: &Value) -> Result<Vec<u8>, String> {
             if result.missing_arabic_font {
                 return Err("Missing Arabic font".into());
             }
-            verified(result.bytes, Some(count))
+            verified(grid_text::embed_cyrillic(result.bytes)?, Some(count))
         }
         Some("deck") => {
             use deckcraft_pdf::{PageLayout, PdfOptions};
@@ -145,6 +155,41 @@ mod tests {
             text.iter().map(|b| &b.text).collect::<Vec<_>>()
         );
         assert!(export(&data, &json!({"kind":"grid","sheet":20})).is_err());
+    }
+    #[test]
+    fn print_selected_or_all_visible_sheets_and_reuse_the_font() {
+        use gridcraft_model::{Sheet, Visibility, Workbook};
+        let mut book = Workbook::new();
+        book.sheets.push(Arc::new(Sheet::new("Second")));
+        book.sheets.push(Arc::new(Sheet::new("Hidden")));
+        for (i, value) in ["Май", "Июнь", "Секрет"].iter().enumerate() {
+            grid::put(&mut book, i, "A1", value).unwrap();
+        }
+        book.sheet_mut(2).unwrap().visibility = Visibility::Hidden;
+        let data = grid::write(&book).unwrap();
+        for (all, expected) in [(false, vec!["Июнь"]), (true, vec!["Май", "Июнь"])] {
+            let bytes = export(
+                &data,
+                &json!({"kind":"grid","sheet":1,"fit":true,"all":all}),
+            )
+            .unwrap();
+            let doc = pdfcraft_cos::Document::open(Arc::new(bytes)).unwrap();
+            let pages = pdfcraft_model::pages(&doc);
+            assert_eq!(pages.len(), expected.len());
+            let mut reference = None;
+            for (i, word) in expected.iter().enumerate() {
+                let blocks = pdfcraft_edit::reading_blocks_checked(&doc, i)
+                    .unwrap()
+                    .blocks;
+                assert!(blocks.iter().any(|b| b.text.contains(*word)));
+                let resources = doc.dict(pages[i].dict.get(b"Resources").unwrap()).unwrap();
+                let fonts = doc.dict(resources.get(b"Font").unwrap()).unwrap();
+                let id = fonts.reference(b"AocInter").unwrap();
+                assert_eq!(*reference.get_or_insert(id), id);
+            }
+        }
+        assert!(export(&data, &json!({"kind":"grid","sheet":-1})).is_err());
+        assert!(export(&data, &json!({"kind":"grid","sheet":2})).is_err());
     }
     #[test]
     fn handouts_pack_visible_slides_only() {

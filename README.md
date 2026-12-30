@@ -1,6 +1,6 @@
 # Omnialldoc
 
-Edit Office documents and PDFs and read DjVu books offline on Android, Windows and Linux.
+Work with Office documents, PDFs and self-contained DjVu files offline on Android, Windows and Linux.
 The interface supports English and Russian.
 
 **[Download Omnialldoc](https://github.com/111nndel/Omnialldoc/releases)** · [Portable desktop setup](docs/desktop-portable.txt) · [Build and contribute](CONTRIBUTING.md)
@@ -8,14 +8,16 @@ The interface supports English and Russian.
 | Editor | What you can do |
 | --- | --- |
 | DOCX | Edit hyperlinks, split and join paragraphs, format text, navigate headings, edit simple tables and dictate in Russian. |
-| XLSX | Split and join columns, adjust values in bulk, fill gaps, replace text, edit formulas, calculate totals, sort and filter. |
+| XLSX | Split and join columns, adjust values in bulk, fill gaps, replace text, edit formulas, calculate totals, use Goal Seek, sort and filter. |
 | PPTX | Present slides with transitions, hide slides, replace text in slides and notes, arrange objects and reorder slide groups. |
-| PDF | Search, annotate, export a page to PNG, rotate, delete or extract selected pages and add searchable text to scans. |
-| DjVu | Read single-page and bundled DJVU/DJV files, zoom into scans, search embedded text and export PNG or text with offline OCR fallback. |
+| PDF | Search, annotate, export a page to PNG, rotate, number, delete or extract selected pages and add searchable text to scans. |
+| DjVu | Read and search DJVU/DJV files, edit metadata, combine files, save or omit pages, add an OCR layer and export PDF, PNG or text. |
 
 On **Home**, tap **Open file** and choose a format to browse your device. The four cards marked **+** create documents. The **DjVu** card opens the book picker directly.
 
 In DOCX, XLSX and PPTX, enable **Whole words only** under **Find and replace** to skip matches inside longer words or identifiers. Search is case-sensitive. In Word, use the microphone on the bottom toolbar to dictate.
+
+Use **File menu → Export to PDF** to print the current document, workbook, slides or DjVu file. For Office formats, choose **Preview** to check page breaks before saving. In DjVu, choose **Export → Export to PDF** for a specific page range. DjVu edits save independent copies. Open a saved copy to apply another change to it.
 
 In PDF and DjVu, choose **Export → Extract text** for the current page, a page list or the whole file. For example, `1, 5-3` reads pages 1, 5, 4 and 3. Pages without a text layer use offline OCR when available. Search highlights words or lines when the book provides text coordinates. For a scan without text, choose **Export → Scan and OCR**. In DjVu and PDF, the full-screen control hides the toolbars. Tap the page or press Back to restore them.
 
