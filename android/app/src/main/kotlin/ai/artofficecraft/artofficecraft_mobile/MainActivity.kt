@@ -23,11 +23,13 @@ class MainActivity : FlutterActivity() {
     private var incomingDocuments: IncomingDocuments? = null
     private var appUpdates: AppUpdates? = null
     private var capture: CapturePlatform? = null
+    private var pdf: PdfPlatform? = null
     private var camera: DocumentCamera? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         val messenger = flutterEngine.dartExecutor.binaryMessenger
+        pdf = PdfPlatform(this, messenger, worker)
         incomingDocuments = IncomingDocuments(this, messenger, worker).also { it.accept(intent) }
         appUpdates = AppUpdates(this, messenger, worker)
         capture = CapturePlatform(this, messenger, worker)
@@ -144,6 +146,7 @@ class MainActivity : FlutterActivity() {
 
     @Deprecated("Delegates the existing Android activity result contract")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (pdf?.picked(requestCode, resultCode, data) == true) return
         if (incomingDocuments?.created(requestCode, resultCode, data) != true) {
             super.onActivityResult(requestCode, resultCode, data)
         }
@@ -160,6 +163,8 @@ class MainActivity : FlutterActivity() {
         for (name in listOf(workspaceChannel, clipboardChannel)) {
             MethodChannel(messenger, name).setMethodCallHandler(null)
         }
+        pdf?.close()
+        pdf = null
         incomingDocuments?.close()
         incomingDocuments = null
         appUpdates?.close()
@@ -169,6 +174,11 @@ class MainActivity : FlutterActivity() {
         camera?.close()
         camera = null
         super.cleanUpFlutterEngine(flutterEngine)
+    }
+
+    override fun onStop() {
+        pdf?.stop()
+        super.onStop()
     }
 
     override fun onDestroy() {

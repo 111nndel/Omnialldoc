@@ -1209,6 +1209,26 @@ void main() {
     const replacement = 'Новый заголовок';
     final firstPage = await backend.pdfTextBlocks(original, 0);
     expect(firstPage.blocks.map((block) => block.text), [title, keep]);
+    // Exercise both copy-only transformations on Android before editing the source.
+    final redacted = await backend.edit(original, {
+      'action': 'redact_pdf', 'page': 0,
+      'rects': [[0.02, 0.04, 0.9, 0.15]],
+    });
+    expect((await backend.pdfTextBlocks(redacted, 0)).blocks.map((b) => b.text), [keep]);
+    final locked = await backend.edit(redacted, {
+      'action': 'encrypt_pdf', 'page': 0, 'password': 'Тест 42',
+    });
+    final protectedRenderer = NativePdfPageRenderer();
+    await expectLater(protectedRenderer.open(locked), throwsFormatException);
+    final protected = await protectedRenderer.openProtected(locked, 'Тест 42');
+    try {
+      expect(protected.summary?['encrypted'], isTrue);
+      final read = await protectedRenderer.readText(protected.session, 0);
+      expect(read.text, contains(keep));
+      expect(read.text, isNot(contains(title)));
+    } finally {
+      await protectedRenderer.close(protected.session);
+    }
     expect((await backend.pdfTextBlocks(original, 1)).blocks, isEmpty);
     await expectLater(
       backend.edit(original, {

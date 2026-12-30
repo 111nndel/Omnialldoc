@@ -139,6 +139,10 @@ final class PdfCraftBridge {
     try {
       return _memory.take(call(p, bytes.length, q, payload.length));
     } finally {
+      if (request.containsKey('password')) {
+        q.asTypedList(payload.length).fillRange(0, payload.length, 0);
+        payload.fillRange(0, payload.length, 0);
+      }
       _memory.release(q);
       _memory.release(p);
     }

@@ -78,9 +78,15 @@ final class NativePdfPageRenderer
     Uint8List pdf,
   ) => _open(pdf, inspect: true);
 
+  Future<({int session, Map<String, dynamic>? summary})> openProtected(
+    Uint8List pdf,
+    String password,
+  ) => _open(pdf, inspect: true, password: password);
+
   Future<({int session, Map<String, dynamic>? summary})> _open(
     Uint8List pdf, {
     required bool inspect,
+    String? password,
   }) async {
     final header = djvu ? 'AT&TFORM' : '%PDF-';
     if (pdf.length < header.length ||
@@ -100,6 +106,7 @@ final class NativePdfPageRenderer
     try {
       final bytes = await worker.request('raster', {
         'op': 'open',
+        'password': ?password,
         if (inspect) 'inspect': true,
         'bytes': TransferableTypedData.fromList([pdf]),
       }) as TransferableTypedData;

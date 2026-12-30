@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../l10n/app_strings.dart';
 
 enum PdfPen {
+  redact('Редакция данных', Color(0xff000000), 1),
   ink('Рисование', Color(0xff0066de), 2),
   highlight('Выделить', Color(0x59fff000), 14),
   signature('Рукописная подпись', Color(0xff000000), 1.5),
@@ -81,6 +82,11 @@ class _PdfDrawingState extends State<PdfDrawing> {
     if (pointer != event.pointer || points >= 8192) return;
     final next = normalized(event.localPosition, size);
     if (strokes.last.last == next) return;
+    if (widget.pen == PdfPen.redact && strokes.last.length == 2) {
+      strokes.last.last = next;
+      revision.value++;
+      return;
+    }
     strokes.last.add(next);
     points++;
     revision.value++;
@@ -90,7 +96,10 @@ class _PdfDrawingState extends State<PdfDrawing> {
     if (pointer != event.pointer) return;
     if (event is PointerUpEvent) move(event, size);
     pointer = null;
-    if (strokes.last.length < 2 || event is PointerCancelEvent) {
+    if (strokes.last.length < 2 ||
+        event is PointerCancelEvent ||
+        (widget.pen == PdfPen.redact &&
+            Rect.fromPoints(strokes.last.first, strokes.last.last).isEmpty)) {
       undo();
     } else {
       setState(() {});
@@ -104,6 +113,17 @@ class _PdfDrawingState extends State<PdfDrawing> {
   }
 
   void apply() {
+    if (widget.pen == PdfPen.redact) {
+      final rects = [
+        for (final line in strokes) Rect.fromPoints(line.first, line.last),
+      ];
+      Navigator.pop(context, {
+        'rects': [
+          for (final r in rects) [r.left, r.top, r.right, r.bottom],
+        ],
+      });
+      return;
+    }
     Navigator.pop(context, {
       'pen': widget.pen.name,
       'strokes': [
@@ -145,6 +165,10 @@ class _PdfDrawingState extends State<PdfDrawing> {
       body: SafeArea(
         child: Column(
           children: [
+            if (widget.pen == PdfPen.redact)
+              const UiText(
+                'Выделите прямоугольники. Содержимое этих областей будет удалено из копии. Проверьте копию перед отправкой.',
+              ),
             if (widget.pen == PdfPen.signature)
               const UiText('Подпись рисунком без сертификата'),
             if (full || points > (widget.pen == PdfPen.mark ? 8189 : 8190))
@@ -234,6 +258,14 @@ class _StrokePainter extends CustomPainter {
       ..strokeWidth = pen.width * size.width / page.width;
     for (final line in lines) {
       if (line.length < 2) continue;
+      if (pen == PdfPen.redact) {
+        final rect = Rect.fromPoints(
+          line.first.scale(size.width, size.height),
+          line.last.scale(size.width, size.height),
+        );
+        canvas.drawRect(rect, paint..style = PaintingStyle.fill);
+        continue;
+      }
       final path = Path()
         ..moveTo(line.first.dx * size.width, line.first.dy * size.height);
       for (final point in line.skip(1)) {

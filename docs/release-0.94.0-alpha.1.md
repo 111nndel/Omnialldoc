@@ -2,6 +2,11 @@
 
 ## What's New
 
+- Track text changes in Word and accept or reject revisions. Compare matching paragraphs in two DOCX files and import selected changes for review.
+- Freeze spreadsheet rows and columns. Protect or unlock a worksheet and review recent edits.
+- Create and edit slide tables, reuse embedded pictures, change layouts and master graphics, and resize the presentation.
+- Fill supported PDF forms. Read the current page aloud with an installed offline Russian or English voice on Android.
+- Save a PDF copy with AES-256 password protection, remove content from selected rectangles or sign a copy with a P12 or PFX identity.
 - Insert pictures in documents, presentations and PDF pages. Replace, turn or remove individual PDF images.
 - Add DOCX comments and footnotes, reply to comments, resolve threads and insert a table of contents from heading levels 1–3.
 - Cite a book in DOCX or reuse a source from the document.
@@ -29,7 +34,9 @@
 
 - DOCX page options apply to all sections. The editor displays continuous single-column text.
 - The spreadsheet checks literal whole-number limits on direct input. It does not evaluate arbitrary validation formulas. Threaded discussions cannot be overwritten by the note editor.
-- Handwritten signatures are ink annotations and do not certify a PDF.
+- Word comparison requires matching document structure. It compares simple paragraph text and skips complex objects. Changing worksheet protection clears undo history.
+- Signed and encrypted PDFs open read-only. Redaction affects the selected areas on one page. Review the saved copy before sharing.
+- Certificate signing checks the signature against the selected identity. It does not check certificate trust or revocation. Handwritten signatures are ink annotations.
 
 - Replacement is case-sensitive. Word searches body paragraphs. Spreadsheet edits skip numbers, formulas and hidden cells.
 - DjVu originals remain read-only. OCR accuracy depends on scan quality and requires the offline models. Page lists reject duplicate or out-of-range numbers.

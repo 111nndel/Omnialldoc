@@ -25,11 +25,22 @@ All three picture insertions use one PNG picker limited to 680,000 pixels and 3 
 
 For XLSX insertion, select or enter up to 4096 unmerged cells. Charts accept up to eight columns. The tool previews line and clustered column series from the same sheet. A sparkline takes a single row or column and uses the free cell on the right. Sparkline previews are shown in the grid. The sheet preview covers up to 64 charts, 512 sparklines and 16,384 points in total. Tables and pivot sources require unique text headers. A pivot groups by one column, aggregates a second column and opens on a new sheet. Refresh it from the pivot tool after editing the source.
 
-## Remaining commands in the panel (11)
+## Final 11 commands in the 0.94.0 list
 
-- DOCX — revision tracking, comparison and merge.
-- XLSX — protection and history, freeze panes.
-- PPTX — tables and media, masters and page size.
-- PDF — read aloud, interactive form fields, password and encryption, redaction, certificate signing.
+All 26 originally pending entries now have handlers. The panel test checks the four editable formats for pending labels. Document permissions, supported field types and installed Android voices still determine which actions are available.
 
-Keep unavailable entries disabled until the action reaches the backend. For file edits, cover the serialized result after reopening and test editor undo. Check permissions before writing. Reading and navigation must leave the document bytes unchanged.
+| Editor | Commands | Scope |
+| --- | --- | --- |
+| DOCX | Track changes, compare and merge | Review inserted and deleted text and accept or reject a simple paragraph revision. The list shows up to 64 revised paragraphs at a time. Compare corresponding paragraphs in two documents with the same block structure and bring selected text across as revisions. Complex revisions are read-only. |
+| XLSX | Protection and history, freeze panes | Protect or unlock the current worksheet. Changing protection clears the session undo history. This restricts editing only. Freeze the first row, the first column or the area above and to the left of the selected cell. Zoom out if the pinned area cannot fit on screen. |
+| PPTX | Tables and media, masters and size | Create a table of up to 12 rows and 8 columns, edit supported cells, or reuse an embedded picture from a slide. Pick an existing layout, toggle master graphics and choose a slide size for the whole deck. Check wrapping after resizing. |
+| PDF | Read aloud, form fields | Read one page of extractable text using an installed offline Russian or English Android voice. Changing pages stops playback. Fill up to 256 supported AcroForm controls, including text, check boxes, radio buttons and single-choice lists. XFA and protected fields are excluded. |
+| PDF | Password and encryption, redaction, digital signature | Save a new copy. Encrypted or signed inputs open read-only. File permissions still apply to extraction. |
+
+### PDF copies
+
+- **Password and encryption** requires the new password twice (up to 127 UTF-8 bytes). The app checks that the AES-256 copy opens with the password and rejects an unauthenticated open. The password is requested when reopening the file.
+- **Redaction** accepts up to 128 rectangles on one page. The engine rewrites the file, checks the marked areas and refuses to save if its residual text check is incomplete or reports matches. Inspect the exported copy before sharing. Other pages and unselected areas can still contain sensitive information.
+- **Digital signature** uses a P12 or PFX file containing a private key (up to 1 MiB). The app checks the invisible signature against the selected certificate and the complete output length. Certificate trust, revocation and legal status are outside this check. Use the separate ink tool for a handwritten mark.
+
+Exports do not become the current document or enter the undo history. Unsupported edits and cancelled saves leave the working document unchanged.

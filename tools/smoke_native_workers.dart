@@ -153,6 +153,30 @@ Future<void> main() async {
                 'Portable PDF worker raster failed');
             } finally { await renderer.close(session); }
             stdout.writeln('PASS PDF raster: portable worker, real FFI, no OS fallback');
+            final encrypted = await backend.edit(edited.bytes, {
+              'action': 'encrypt_pdf', 'page': 0, 'password': 'Проверка 42',
+            });
+            for (final password in [null, 'Incorrect']) {
+              try {
+                if (password == null) {
+                  await renderer.openInspected(encrypted);
+                } else {
+                  await renderer.openProtected(encrypted, password);
+                }
+                throw StateError('Unexpected access to protected PDF');
+              } on FormatException catch (error) {
+                check(error.message == (password == null
+                    ? 'PDF password required' : 'Wrong PDF password'),
+                    'Unexpected password challenge');
+              }
+            }
+            final opened = await renderer.openProtected(encrypted, 'Проверка 42');
+            try {
+              check(opened.summary?['encrypted'] == true, 'Missing encryption flag');
+              final png = await renderer.render(opened.session, 1, width: 600);
+              check(png.length > 24, 'Encrypted page unavailable');
+            } finally { await renderer.close(opened.session); }
+            stdout.writeln('PASS PDF encrypted copy, password retry and rendering');
         }
         stdout.writeln('PASS ${kind.name}: default loader, worker, edit, reopen');
       } finally {

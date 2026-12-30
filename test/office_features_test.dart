@@ -63,12 +63,7 @@ void main() {
     'word': <String>{},
     'grid': <String>{},
     'deck': <String>{},
-    'pdf': {
-      'Читать вслух',
-      'Пароль и шифрование',
-      'Редакция данных',
-      'Цифровая подпись',
-    },
+    'pdf': <String>{},
   }.entries.map((item) => (item.key, item.value))) {
     testWidgets('$kind pending commands and picture history', (tester) async {
       final backend = FeaturesBackend(switch (kind) {

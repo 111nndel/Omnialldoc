@@ -158,6 +158,10 @@ class NativeDocumentCall {
           maxBytes: maxBytes,
         );
       } finally {
+        if (options.containsKey('password')) {
+          args.asTypedList(request.length).fillRange(0, request.length, 0);
+          request.fillRange(0, request.length, 0);
+        }
         _memory.release(args);
       }
     } finally {
