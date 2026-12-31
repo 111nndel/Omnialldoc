@@ -461,6 +461,21 @@ pub fn preview(doc:&Document)->Vec<J>{
 #[cfg(test)]
 mod tests{
  use super::*;
+
+ #[test]
+ fn comments_in_plain_exports_require_explicit_selection() {
+     let raw = crate::office_import::convert(b"Project", "docx", "txt").unwrap();
+     let data = edit(&raw, json!({"action":"add_comment","block":0,"start":0,"end":7,"text":"Check totals"})).unwrap();
+     for ext in ["txt", "md", "html"] {
+         let mut req = json!({"kind":"word","format":ext});
+         let plain = crate::office_export::export(&data, &req).unwrap();
+         assert!(!std::str::from_utf8(&plain).unwrap().contains("Check totals"));
+         req["comments"] = json!(true);
+         let marked = crate::office_export::export(&data, &req).unwrap();
+         assert!(std::str::from_utf8(&marked).unwrap().contains("Check totals"), "{ext}");
+     }
+ }
+
  fn bytes(r:AcResult)->Result<Vec<u8>,String>{let status=r.status;let v=if r.len==0{vec![]}else{unsafe{std::slice::from_raw_parts(r.ptr,r.len).to_vec()}};super::super::ac_result_free(r);if status==0{Ok(v)}else{Err(String::from_utf8_lossy(&v).into())}}
  pub(super) fn edit(input:&[u8],request:J)->Result<Vec<u8>,String>{let request=request.to_string();bytes(ac_docx_edit(input.as_ptr(),input.len(),request.as_ptr(),request.len()))}
  #[test]

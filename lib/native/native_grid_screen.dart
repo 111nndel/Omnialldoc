@@ -651,11 +651,21 @@ class _NativeGridScreenState extends State<NativeGridScreen>
     );
   });
 
-  Future<void> exportCopy({bool asPdf = true}) => run(() async {
+  Future<void> exportCopy([EditorExport target = EditorExport.pdf]) => run(() async {
     if (restoringDraft || book == null) return;
     await flushInput();
     if (!mounted) return;
-    if (!asPdf) {
+    if (target == EditorExport.share) {
+      await shareEditorCopy(
+        files: widget.files,
+        kind: EditorKind.excel,
+        bytes: book!,
+        name: filename,
+        notify: tip,
+      );
+      return;
+    }
+    if (target == EditorExport.format) {
       await exportOfficeFormat(
         context,
         backend: bridge as FormatExportDocuments,
@@ -3086,10 +3096,12 @@ class _NativeGridScreenState extends State<NativeGridScreen>
                 ),
                 actions: [
                   EditorFileMenu(
+                    onShare: book != null && !restoringDraft && canShareDocument(widget.files)
+                        ? () => exportCopy(EditorExport.share) : null,
                     onInfo: book != null && !restoringDraft && bridge is DocumentStatistics
                         ? fileInformation : null,
                     onExportFormat: book != null && !restoringDraft && bridge is FormatExportDocuments
-                        ? () => exportCopy(asPdf: false) : null,
+                        ? () => exportCopy(EditorExport.format) : null,
                     onExportPdf: book != null && !restoringDraft && bridge is PdfExportDocuments
                         ? exportCopy : null,
                     bookmarks: book != null && sheets.isNotEmpty && !busy

@@ -62,6 +62,52 @@ fn word(ext: &str, data: &[u8]) -> Result<Vec<u8>, String> {
     wordcraft_docx::write(&doc).map_err(|e| e.to_string())
 }
 
+// GridCraft 0.20 scans the next 12 bytes for ';'. If that window ends
+// inside a UTF-8 character, the reader leaves even a leading &lt; literal.
+// Pad only affected references to exactly 12 ASCII bytes before parsing.
+// Do not unescape markup here or decode a literal "&amp;lt;" twice.
+fn grid_html_entities(data: &[u8]) -> Option<Vec<u8>> {
+    let html = std::str::from_utf8(data).ok()?;
+    let mut out = Vec::new();
+    let mut start = 0;
+    for (i, _) in html.match_indices('&') {
+        if i + 12 >= data.len() || html.is_char_boundary(i + 12) {
+            continue;
+        }
+        let Some(n) = data[i..i + 12].iter().position(|&b| b == b';') else {
+            continue;
+        };
+        let entity = &html[i + 1..i + n];
+        let value = match entity {
+            "amp" => '&',
+            "lt" => '<',
+            "gt" => '>',
+            "quot" => '"',
+            "apos" => '\'',
+            "nbsp" => '\u{a0}',
+            _ => {
+                let code = entity
+                    .strip_prefix("#x")
+                    .or_else(|| entity.strip_prefix("#X"))
+                    .and_then(|s| u32::from_str_radix(s, 16).ok())
+                    .or_else(|| entity.strip_prefix('#')?.parse().ok());
+                let Some(ch) = code.and_then(char::from_u32) else {
+                    continue;
+                };
+                ch
+            }
+        };
+        out.extend_from_slice(&data[start..i]);
+        out.extend_from_slice(format!("&#{:09};", value as u32).as_bytes());
+        start = i + n + 1;
+    }
+    if start == 0 {
+        return None;
+    }
+    out.extend_from_slice(&data[start..]);
+    Some(out)
+}
+
 fn grid(ext: &str, data: &[u8]) -> Result<(Vec<u8>, Option<u8>), String> {
     use gridcraft_engine::io::{self, FileKind};
     let filename = format!("Import.{ext}");
@@ -81,7 +127,12 @@ fn grid(ext: &str, data: &[u8]) -> Result<(Vec<u8>, Option<u8>), String> {
         }
         _ => {}
     }
-    let (book, _) = io::open_bytes(&filename, data).map_err(|e| e.to_string())?;
+    let normalized = match ext {
+        "html" | "htm" => grid_html_entities(data),
+        _ => None,
+    };
+    let (book, _) = io::open_bytes(&filename, normalized.as_deref().unwrap_or(data))
+        .map_err(|e| e.to_string())?;
     let output = io::save_bytes(&book, "Import.xlsx").map_err(|e| e.to_string())?;
     Ok((output, book.csv_delimiter))
 }
@@ -120,7 +171,12 @@ pub(super) fn convert(data: &[u8], target: &str, ext: &str) -> Result<Vec<u8>, S
     import(data, target, ext, false)
 }
 
-fn import(data: &[u8], target: &str, ext: &str, include_delimiter: bool) -> Result<Vec<u8>, String> {
+fn import(
+    data: &[u8],
+    target: &str,
+    ext: &str,
+    include_delimiter: bool,
+) -> Result<Vec<u8>, String> {
     if data.is_empty()
         || data.len() > MAX_INPUT_BYTES
         || ext.is_empty()

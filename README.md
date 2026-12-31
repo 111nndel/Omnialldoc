@@ -25,7 +25,7 @@ The scanner read the [U.S. Department of State sample passport](https://travel.s
 | PDF | Search, annotate, fill forms, number pages and run OCR on scans. |
 | DjVu | Search, read aloud, combine files, extract pages, edit metadata and add a text layer. |
 
-**File menu → File information** shows the full name, size and statistics for the open file.
+**File menu → File information** shows the full name, size and statistics for the open file. **Share a copy** opens the Android share sheet with the current working file and leaves autosave in place.
 
 Use **File menu → Export to PDF** to preview a document, spreadsheet, presentation or DjVu file before saving. [All editor tools](docs/editor-tools.md)
 
@@ -38,8 +38,10 @@ Writable DOCX, XLSX, PPTX and PDF files autosave to the original. **Save as** sw
 | Editor | Other export formats |
 | --- | --- |
 | Documents | ODT, OTT, FODT, RTF, TXT, Markdown, HTML, TeX |
-| Spreadsheets | CSV or TSV with the current sheet’s values, without formulas or styling |
+| Spreadsheets | CSV or TSV with the current sheet’s values, or HTML with formatting |
 | Presentations | DeckCraft with all slides, or a TXT or RTF outline of visible slides |
+
+Document exports to TXT, Markdown and HTML can include comments. TXT slide outlines can include speaker notes. Both options are off by default.
 
 <details>
 <summary>Import formats and limits</summary>

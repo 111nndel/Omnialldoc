@@ -673,6 +673,17 @@ class _NativePdfScreenState extends State<NativePdfScreen>
     }
   }
 
+  Future<void> shareCopy() => execute(() async {
+    if (contents == null || !canCopy || restoringDraft || placement != null) return;
+    await shareEditorCopy(
+      files: widget.files,
+      kind: kind,
+      bytes: contents!,
+      name: filename,
+      notify: tip,
+    );
+  });
+
   Future<void> fileInformation() => execute(() async {
     final session = _session;
     final page = selected;
@@ -2086,6 +2097,9 @@ class _NativePdfScreenState extends State<NativePdfScreen>
                 ),
                 actions: [
                   EditorFileMenu(
+                    onShare: contents != null && canCopy && !restoringDraft &&
+                            placement == null && canShareDocument(widget.files)
+                        ? shareCopy : null,
                     onInfo: contents != null && pages.isNotEmpty && placement == null
                         ? fileInformation : null,
                     bookmarks: contents != null && !busy && placement == null

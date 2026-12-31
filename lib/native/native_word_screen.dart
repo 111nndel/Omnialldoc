@@ -817,10 +817,20 @@ class _NativeWordScreenState extends State<NativeWordScreen>
     );
   });
 
-  Future<void> exportCopy({bool asPdf = true}) => guarded(() async {
+  Future<void> exportCopy([EditorExport target = EditorExport.pdf]) => guarded(() async {
     if (restoringDraft || document == null) return;
     if (!mounted) return;
-    if (!asPdf) {
+    if (target == EditorExport.share) {
+      await shareEditorCopy(
+        files: widget.files,
+        kind: EditorKind.word,
+        bytes: document!,
+        name: filename,
+        notify: inform,
+      );
+      return;
+    }
+    if (target == EditorExport.format) {
       await exportOfficeFormat(
         context,
         backend: engine as FormatExportDocuments,
@@ -1682,10 +1692,12 @@ class _NativeWordScreenState extends State<NativeWordScreen>
                 ),
                 actions: [
                   EditorFileMenu(
+                    onShare: document != null && !restoringDraft && canShareDocument(widget.files)
+                        ? () => exportCopy(EditorExport.share) : null,
                     onInfo: document != null && !restoringDraft && engine is DocumentStatistics
                         ? fileInformation : null,
                     onExportFormat: document != null && !restoringDraft && engine is FormatExportDocuments
-                        ? () => exportCopy(asPdf: false) : null,
+                        ? () => exportCopy(EditorExport.format) : null,
                     onExportPdf: document != null && !restoringDraft && engine is PdfExportDocuments
                         ? exportCopy : null,
                     bookmarks: document != null && !busy && !operationPending

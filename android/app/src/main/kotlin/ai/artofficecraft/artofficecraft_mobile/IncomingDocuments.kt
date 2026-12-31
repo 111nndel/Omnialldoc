@@ -12,7 +12,7 @@ import java.security.MessageDigest
 import java.util.concurrent.Executor
 
 private const val CREATE_DOCUMENT = 31971
-private const val MAX_DOCUMENT_BYTES = 64L * 1024 * 1024
+internal const val MAX_DOCUMENT_BYTES = 64L * 1024 * 1024
 
 /** Android URI grants only. Format selection and editor navigation live in Dart. */
 class IncomingDocuments(private val activity: Activity, messenger: BinaryMessenger, private val worker: Executor) {
@@ -20,12 +20,43 @@ class IncomingDocuments(private val activity: Activity, messenger: BinaryMesseng
     private val pending = ArrayDeque<Pair<Uri, String?>>()
     private var closed = false
     private var creating: MethodChannel.Result? = null
+    private val shares = SharedDocuments(activity)
+
     init {
+        worker.execute { shares.clean() }
         channel.setMethodCallHandler { call, result ->
             when (call.method) {
                 "openUri" -> {
                     val uri = Uri.parse(requireNotNull(call.argument<String>("uri")))
                     read(uri, null, result, retainGrant = true)
+                }
+                "shareDirectory" -> worker.execute {
+                    val directory = runCatching { shares.directory() }.getOrNull()
+                    activity.runOnUiThread {
+                        if (closed || directory == null) {
+                            result.error("SHARE", "Cannot prepare share directory", null)
+                        } else {
+                            result.success(directory)
+                        }
+                    }
+                }
+                "shareFile" -> {
+                    val path = call.argument<String>("path")
+                    val mime = call.argument<String>("mime")
+                    worker.execute {
+                        val chooser = runCatching {
+                            shares.chooser(requireNotNull(path), requireNotNull(mime))
+                        }.getOrNull()
+                        activity.runOnUiThread {
+                            try {
+                                check(!closed && !activity.isFinishing && !activity.isDestroyed)
+                                activity.startActivity(requireNotNull(chooser))
+                                result.success(null)
+                            } catch (_: Exception) {
+                                result.error("SHARE", "Cannot open the share sheet", null)
+                            }
+                        }
+                    }
                 }
                 "createUri" -> {
                     if (creating != null) {

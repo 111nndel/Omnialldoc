@@ -459,6 +459,40 @@ mod tests {
     }
 
     #[test]
+    fn merged_copies_share_dictionaries_without_changing_the_pages() {
+        let data = fixture("DjVu3Spec_bundled");
+        let doc = parse(&data).unwrap();
+        let count = doc.page_count();
+        let raw = djvu_rs::djvm::merge(&[&data, &data]).unwrap();
+        let output = edit::create(
+            &doc,
+            &[data.as_slice(), &data].concat(),
+            &json!({"action":"merge","size":data.len()}),
+        )
+        .unwrap();
+        assert!(output.len() < raw.len());
+        let copy = parse(&output).unwrap();
+        let shared = |book: &Document| {
+            book.inner()
+                .component_directory()
+                .unwrap()
+                .iter()
+                .filter(|e| e.kind == 'I')
+                .count()
+        };
+        assert!(shared(&doc) > 0);
+        assert_eq!(shared(&copy), shared(&doc));
+        assert_eq!(copy.page_count(), 2 * count);
+        let reference = doc.page(1).unwrap();
+        let pixels = reference.render_to_size(200, 260).unwrap().data;
+        for i in [1, count + 1] {
+            let page = copy.page(i).unwrap();
+            assert_eq!(page.text().unwrap(), reference.text().unwrap());
+            assert!(page.render_to_size(200, 260).unwrap().data == pixels);
+        }
+    }
+
+    #[test]
     fn djvu_copy_preserves_named_targets_and_renumbers_after_merge_and_deletion() {
         let data = fixture("DjVu3Spec_bundled");
         let doc = parse(&data).unwrap();

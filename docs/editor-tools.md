@@ -16,6 +16,14 @@ The bottom panel uses the ordered labels in lib/ui/office_tool_sections.dart. Ea
 
 **Save in another format** remembers the import format across tab changes and reopening from Recent files. CSV offers comma, semicolon or tab and selects the delimiter detected on import. Tabular TXT and TAB default to TSV. These hints apply to new imports. Older copies without import information keep their usual defaults.
 
+**Share a copy** opens the Android share sheet with a read-only snapshot in the working format. A CSV import, for example, shares as XLSX. The receiving app gets access only to that copy. Autosave keeps its existing destination. PDFs with copying restrictions hide the command. The app removes cached copies older than 24 hours on the next launch or share.
+
+**Export options**
+
+- Documents can include comments in TXT, Markdown and HTML. Presentations can include speaker notes under each visible slide in TXT. Both options start unchecked. Importing the outline reads the notes as indented text.
+- HTML exports the active sheet as a web page. Formulas become values. The data range can span up to 100,000 cells, including gaps. Text exports have a 4 MiB limit.
+- When a merged DjVu file is at most 16 MiB, the reader checks for identical shared dictionaries. It keeps the smaller result only if it reopens with the expected page count. Pages retain their original encoding.
+
 ## Connected in 0.95.0
 
 | Editor | Commands | Boundaries |

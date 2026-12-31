@@ -348,8 +348,8 @@ def prepare_arm64(private, key, build_tools, output, token):
         env={**os.environ, 'GH_TOKEN': token}, timeout=360)
     info = json.loads((stage / 'build-info.json').read_text())
     previous_version, previous_code, previous_sha256 = (
-        '0.94.0', 2104,
-        '2bfb4811e028edb191050fbbca190a929a8007439691680d0f85603453d5895b',
+        '0.95.0', 2105,
+        'dbf7a2f74d8e1e42f12686fc65c27a12228353614140e4785e95eef67f7255b5',
     )
     if info['sourceCommit'] != os.environ['GITHUB_SHA'] or info['versionCode'] <= previous_code:
         raise ValueError('Unexpected ARM64 candidate')
@@ -512,6 +512,7 @@ def checks(device, output, *, recognition_only=False, release_ocr_only=False, su
                 print((ROOT / 'build/recents-021/result.json').read_text(), flush=True)
                 run(['node', 'tools/test_grid_touch_import.js', device, signed],
                     output / 'test_grid_touch_import.log', timeout=420)
+                print((ROOT / 'build/grid-touch-import-018/result.json').read_text(), flush=True)
                 fixtures = prepared.result()
                 signed.unlink()
                 signed_baseline.unlink()

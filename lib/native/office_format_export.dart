@@ -10,11 +10,13 @@ import 'editor_file_actions.dart';
 
 const _formats = {
   EditorKind.word: ['odt', 'rtf', 'txt', 'md', 'html', 'tex', 'ott', 'fodt'],
-  EditorKind.excel: ['csv', 'tsv'],
+  EditorKind.excel: ['csv', 'tsv', 'html'],
   EditorKind.slides: ['deckcraft', 'txt', 'rtf'],
 };
 
 String _description(EditorKind kind, String format) => switch (kind) {
+  EditorKind.excel when format == 'html' =>
+    'Веб-страница с текущим листом. Формулы сохранятся как значения.',
   EditorKind.excel =>
     'Только текущий лист. Сохранятся значения без формул и оформления.',
   EditorKind.slides when format != 'deckcraft' =>
@@ -54,7 +56,13 @@ Future<void> exportOfficeFormat(
   if (formats == null) return;
   final preferred = _preferred(kind, sourceExtension);
   var format = formats.contains(preferred) ? preferred! : formats.first;
-  var separator = const [';', '\t'].contains(csvSeparator) ? csvSeparator! : ',';
+  var includeDetails = false;
+  bool comments() =>
+      kind == EditorKind.word && const ['txt', 'md', 'html'].contains(format);
+  bool notes() => kind == EditorKind.slides && format == 'txt';
+  var separator = const [';', '\t'].contains(csvSeparator)
+      ? csvSeparator!
+      : ',';
   final confirmed = await showDialog<bool>(
     context: context,
     builder: (context) => StatefulBuilder(
@@ -79,9 +87,24 @@ Future<void> exportOfficeFormat(
                   ),
               ],
               onChanged: (value) {
-                if (value != null) update(() => format = value);
+                if (value != null && value != format) {
+                  update(() {
+                    format = value;
+                    includeDetails = false;
+                  });
+                }
               },
             ),
+            if (comments() || notes())
+              CheckboxListTile(
+                value: includeDetails,
+                controlAffinity: ListTileControlAffinity.leading,
+                contentPadding: EdgeInsets.zero,
+                title: notes()
+                    ? const UiText('Включить заметки докладчика')
+                    : const UiText('Включить комментарии'),
+                onChanged: (v) => update(() => includeDetails = v == true),
+              ),
             if (format == 'csv') ...[
               const SizedBox(height: 12),
               DropdownButtonFormField<String>(
@@ -125,6 +148,11 @@ Future<void> exportOfficeFormat(
       'format': format,
       if (kind == EditorKind.excel) 'sheet': sheet,
       if (format == 'csv') 'separator': separator,
+      if (includeDetails && comments()) 'comments': true,
+      if (includeDetails && notes()) ...{
+        'notes': true,
+        'notesLabel': tr(context, 'Заметки докладчика'),
+      },
     });
     if (output.isEmpty) throw const FormatException('Empty export');
   } catch (error) {
@@ -134,6 +162,8 @@ Future<void> exportOfficeFormat(
         'Для экспорта нужен хотя бы один видимый слайд.',
       FormatException(message: 'Invalid export sheet') =>
         'Выберите видимый лист для экспорта.',
+      FormatException(message: 'Sheet too large for HTML') =>
+        'Для HTML выберите лист с диапазоном до 100 000 ячеек.',
       FormatException(message: 'Empty export') => 'Нет данных для экспорта.',
       FormatException(message: 'Export exceeds import limit') => 'Копия слишком большая для повторного открытия. Выберите другой формат.',
       _ => 'Не удалось создать копию. Исходный файл не изменён.',

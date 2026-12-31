@@ -204,11 +204,21 @@ class _NativeDeckScreenState extends State<NativeDeckScreen>
     );
   });
 
-  Future<void> exportCopy({bool asPdf = true}) => action(() async {
+  Future<void> exportCopy([EditorExport target = EditorExport.pdf]) => action(() async {
     if (restoringDraft || data == null) return;
     if (textDraftDirty) await applyTextDraft();
     if (!mounted) return;
-    if (!asPdf) {
+    if (target == EditorExport.share) {
+      await shareEditorCopy(
+        files: widget.files,
+        kind: EditorKind.slides,
+        bytes: data!,
+        name: filename,
+        notify: message,
+      );
+      return;
+    }
+    if (target == EditorExport.format) {
       await exportOfficeFormat(
         context,
         backend: engine as FormatExportDocuments,
@@ -1728,10 +1738,12 @@ class _NativeDeckScreenState extends State<NativeDeckScreen>
                 ),
                 actions: [
                   EditorFileMenu(
+                    onShare: data != null && !restoringDraft && canShareDocument(widget.files)
+                        ? () => exportCopy(EditorExport.share) : null,
                     onInfo: data != null && !restoringDraft
                         ? fileInformation : null,
                     onExportFormat: data != null && !restoringDraft && engine is FormatExportDocuments
-                        ? () => exportCopy(asPdf: false) : null,
+                        ? () => exportCopy(EditorExport.format) : null,
                     onExportPdf: data != null && !restoringDraft && engine is PdfExportDocuments
                         ? exportCopy : null,
                     bookmarks: loaded && slides.isNotEmpty && !busy

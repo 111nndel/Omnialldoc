@@ -2,6 +2,10 @@
 
 ## What's New
 
+- Share a copy from any editor using the Android share sheet. Autosave stays with the current file.
+- Export the active sheet to HTML. Include comments in TXT, Markdown or HTML documents and speaker notes in TXT slide outlines when needed.
+- Save space when merging DjVu files that share identical dictionaries.
+
 - Open File information in any editor to see the full filename and size.
 - Count words, characters and paragraphs in a document. Inspect the active sheet’s data range, filled cells and formulas. Check hidden slides and speaker notes.
 - Check for searchable text on a PDF or DjVu page without running OCR.
@@ -9,6 +13,10 @@
 - Reopen a working copy and export in the original format when supported. CSV remembers the detected comma, semicolon or tab.
 
 ## Known Limitations
+
+- Sharing uses the working format. PDFs that restrict copying hide the command.
+- HTML table exports support ranges up to 100,000 cells. Text exports are limited to 4 MiB.
+- DjVu checks for duplicate dictionaries in merged files up to 16 MiB.
 
 - Copies created before this version may lack import information. CSV and TSV contain the current sheet’s values only.
 - File information reports whether a PDF contains a digital signature. It does not validate the signature.
