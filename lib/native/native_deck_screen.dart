@@ -13,6 +13,7 @@ import '../ui/editor_tools.dart';
 import '../ui/page_reading.dart';
 import 'document_backend.dart';
 import 'editor_file_actions.dart';
+import 'file_information.dart';
 import 'office_pdf_export.dart';
 import 'office_format_export.dart';
 import 'picture_panel.dart';
@@ -190,6 +191,19 @@ class _NativeDeckScreenState extends State<NativeDeckScreen>
       changed: true,
     );
   });
+  Future<void> fileInformation() => action(() async {
+    if (restoringDraft || data == null) return;
+    if (textDraftDirty) await applyTextDraft();
+    if (!mounted) return;
+    await showFileInformation(
+      context,
+      name: filename,
+      importedExtension: widget.draft?.live?.importedExtension,
+      bytes: data!.length,
+      details: slideDetails(slides),
+    );
+  });
+
   Future<void> exportCopy({bool asPdf = true}) => action(() async {
     if (restoringDraft || data == null) return;
     if (textDraftDirty) await applyTextDraft();
@@ -201,7 +215,8 @@ class _NativeDeckScreenState extends State<NativeDeckScreen>
         kind: EditorKind.slides,
         bytes: data!,
         name: filename,
-        originalName: widget.launch?.name,
+        sourceExtension: widget.draft?.live?.importedExtension ??
+            widget.launch?.name?.split('.').last,
         files: widget.files,
         notify: message,
       );
@@ -1295,8 +1310,10 @@ class _NativeDeckScreenState extends State<NativeDeckScreen>
         );
         if (!mounted) return;
         restoreDraft(request.recovery);
-        if (copy.converted) widget.draft?.live?.writable = false;
-        if (copy.converted) message(importNotice);
+        if (copy.sourceExtension case final String ext) {
+          widget.draft?.live?.rememberImport(ext);
+          message(importNotice);
+        }
         if (request.recovery == null) await rememberCurrent();
       }),
     );
@@ -1711,6 +1728,8 @@ class _NativeDeckScreenState extends State<NativeDeckScreen>
                 ),
                 actions: [
                   EditorFileMenu(
+                    onInfo: data != null && !restoringDraft
+                        ? fileInformation : null,
                     onExportFormat: data != null && !restoringDraft && engine is FormatExportDocuments
                         ? () => exportCopy(asPdf: false) : null,
                     onExportPdf: data != null && !restoringDraft && engine is PdfExportDocuments

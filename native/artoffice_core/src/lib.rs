@@ -9,6 +9,7 @@ mod text_edit;
 mod office_import;
 mod office_export;
 mod office_pdf;
+mod statistics;
 mod djvu;
 mod word_edit;
 mod grid;

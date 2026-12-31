@@ -109,6 +109,10 @@ abstract interface class PdfSearchDocuments {
   );
 }
 
+abstract interface class DocumentStatistics {
+  Future<Map<String, dynamic>> statistics(Uint8List bytes, {int sheet = 0});
+}
+
 abstract interface class FormatExportDocuments {
   Future<Uint8List> exportFormat(Uint8List bytes, Map<String, dynamic> options);
 }
@@ -288,6 +292,7 @@ final class NativeDocumentBackend
         PdfMergeDocuments,
         PdfExportDocuments,
         FormatExportDocuments,
+        DocumentStatistics,
         GridDocuments,
         GridFilterDocuments,
         GridSearchDocuments,
@@ -344,6 +349,16 @@ final class NativeDocumentBackend
     };
     _started = true;
     return _worker.request(operation, payload);
+  }
+
+  @override
+  Future<Map<String, dynamic>> statistics(Uint8List bytes, {int sheet = 0}) async {
+    final result = switch (kind) {
+      NativeDocumentKind.grid => await _call('gridInspect', bytes, {'statistics': sheet}),
+      NativeDocumentKind.word => await _call('statistics', bytes, const {}),
+      _ => throw UnsupportedError('Statistics are already in the preview'),
+    };
+    return Map<String, dynamic>.from(result as Map);
   }
 
   @override
@@ -695,6 +710,7 @@ class _NativeEngine {
     switch (kind) {
       case NativeDocumentKind.word:
         final engine = bridge as WordCraftBridge;
+        if (operation == 'statistics') return engine.statistics(bytes!);
         if (operation == 'create') {
           return engine.create(request['text'] as String? ?? '');
         }

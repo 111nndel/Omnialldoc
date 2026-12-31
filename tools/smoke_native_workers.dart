@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:artofficecraft_mobile/native/document_backend.dart';
 import 'package:artofficecraft_mobile/native/native_build_info.dart';
+import 'package:artofficecraft_mobile/native/native_core_library.dart';
 import 'package:artofficecraft_mobile/native/native_pdf_page_renderer.dart';
 import 'package:artofficecraft_mobile/native/grid_clipboard.dart';
 import 'package:artofficecraft_mobile/native/grid_window.dart';
@@ -26,7 +27,9 @@ Future<void> main() async {
         'CLxGT1JNAAAAKERKVlVJTkZPAAAACgAgABgYACwBFgBTamJ6AAAACoPptUXlOfmZB+0=',
     );
     final reader = NativePdfPageRenderer(djvu: true);
-    final original = await reader.open(source);
+    final opened = await reader.openInspected(source);
+    final original = opened.session;
+    check(opened.summary?['pages'][0]['dpi'] == 300, 'Missing DjVu resolution');
     try {
       final result = await reader.djvuCopy(original, {
         'action':'ocr','page':0,
@@ -95,6 +98,15 @@ Future<void> main() async {
           },
         };
         final edited = await backend.editAndInspect(created, request);
+        if (kind == NativeDocumentKind.word || kind == NativeDocumentKind.grid) {
+          final info = await (backend as DocumentStatistics).statistics(edited.bytes);
+          if (kind == NativeDocumentKind.word) {
+            check(info['characters'] == 12 && info['withoutSpaces'] == 10,
+                'Document statistics do not reflect edits');
+          } else {
+            check(info['formulas'] == 1, 'Formula count after edit');
+          }
+        }
         final file = File('${directory.path}/${kind.name}.bin');
         if (kind != NativeDocumentKind.pdf) {
           final format = kind == NativeDocumentKind.grid ? 'csv' : 'txt';
@@ -124,6 +136,18 @@ Future<void> main() async {
           case NativeDocumentKind.grid:
             final cells = (preview['sheets'] as List).first['cells'] as Map;
             check(cells['B2']['display'] == '20', 'Grid formula lost');
+            final imported = NativeDocumentCall(openNativeCore(), 'ac_office_import')(
+              utf8.encode('sep=;\nname;count\n"x,y";2\n'),
+              {'source':'csv', 'target':'xlsx', 'includeDelimiter':true},
+              maxBytes: 1024 * 1024,
+            );
+            final separator = String.fromCharCode(imported.last);
+            final back = await (backend as FormatExportDocuments).exportFormat(
+              Uint8List.sublistView(imported, 0, imported.length - 1),
+              {'format':'csv', 'sheet':0, 'separator':separator},
+            );
+            check(separator == ';' && utf8.decode(back).contains('name;count'),
+                'CSV delimiter lost in the working copy');
             const window = GridWindow(0, 0, 0, rows: 4, columns: 4);
             for (var i = 0; i < 3; i++) {
               final view = await backend.inspectGrid(

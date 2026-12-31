@@ -25,6 +25,30 @@ class LiveDocument {
   String? _expected;
   bool ready = false, failed = false, detached = false;
   Map<String, dynamic> position = const {};
+  // The working file has a new suffix. Keep just the import hint (no
+  // original filename or document content) with the local tab's state.
+  String? get importedExtension {
+    final ext = position['importedExtension'];
+    return ext is String && kind.extensions.contains(ext) ? ext : null;
+  }
+
+  String? get csvSeparator => importedExtension == 'csv'
+      ? switch (position['csvSeparator']) {
+          ';' => ';',
+          '\t' => '\t',
+          _ => ',',
+        }
+      : null;
+
+  void rememberImport(String extension, {String? separator}) {
+    writable = false;
+    position = {
+      ...position,
+      'importedExtension': extension,
+      'csvSeparator': extension == 'csv' ? separator : null,
+    };
+  }
+
   Uint8List? _lastBytes;
   Map<String, dynamic>? _lastEdit;
   Timer? _timer;
@@ -66,8 +90,16 @@ class LiveDocument {
   }
 
   void move(Map<String, dynamic> value) {
-    if (!ready || mapEquals(position, value)) return;
-    position = value;
+    if (!ready) return;
+    final next = position.containsKey('importedExtension')
+        ? {
+            ...value,
+            'importedExtension': position['importedExtension'],
+            'csvSeparator': position['csvSeparator'],
+          }
+        : value;
+    if (mapEquals(position, next)) return;
+    position = next;
     _timer?.cancel();
     _timer = Timer(const Duration(milliseconds: 220), () {
       unawaited(flushPosition().catchError((Object _) {}));

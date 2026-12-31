@@ -25,13 +25,15 @@ The scanner read the [U.S. Department of State sample passport](https://travel.s
 | PDF | Search, annotate, fill forms, number pages and run OCR on scans. |
 | DjVu | Search, read aloud, combine files, extract pages, edit metadata and add a text layer. |
 
+**File menu → File information** shows the full name, size and statistics for the open file.
+
 Use **File menu → Export to PDF** to preview a document, spreadsheet, presentation or DjVu file before saving. [All editor tools](docs/editor-tools.md)
 
 ## Saving files
 
 Writable DOCX, XLSX, PPTX and PDF files autosave to the original. **Save as** switches autosave to the new file. Imported files use a local working copy. DjVu edits and exports always create separate copies.
 
-**File menu → Save in another format** creates a copy and leaves the current file open. The app preselects the imported format when a matching writer is available.
+**File menu → Save in another format** creates a copy and leaves the current file open. Working copies remember the source format when a matching writer is available, including the detected CSV delimiter.
 
 | Editor | Other export formats |
 | --- | --- |

@@ -16,9 +16,12 @@ import 'office_features_test.dart' show tool;
 import 'pdf_session_lifetime_test.dart' show MemoryPdfRenderer;
 
 class _Reader extends MemoryPdfRenderer implements PdfReadingPageRenderer {
+  final reads = <int>[];
   @override
-  Future<PdfReadingText> readText(int session, int page) async =>
-      (text: 'Страница ${page + 1}', truncated: false);
+  Future<PdfReadingText> readText(int session, int page) async {
+    reads.add(page);
+    return (text: 'Страница ${page + 1}', truncated: false);
+  }
 }
 
 Future<(FeaturesBackend, RecordingDocumentFiles)> _open(
@@ -62,6 +65,23 @@ Future<void> _tap(WidgetTester tester, String name) async {
 }
 
 void main() {
+  for (final copy in [true, false]) {
+    testWidgets('Page information respects PDF copy permission ($copy)', (tester) async {
+      await _open(tester, copy: copy);
+      final reader = tester.widget<NativePdfScreen>(find.byType(NativePdfScreen)).renderer as _Reader;
+      await tester.tap(find.byTooltip('Меню файла'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Сведения о файле'));
+      await tester.pumpAndSettle();
+      expect(reader.reads, copy ? [0] : isEmpty);
+      expect(find.text('Текст для поиска на странице'), copy ? findsOneWidget : findsNothing);
+      expect(find.text('Копирование разрешено'), findsOneWidget);
+      expect(find.text('Страница 1'), findsNothing);
+      await tester.tap(find.text('Закрыть'));
+      await tester.pumpAndSettle();
+    });
+  }
+
   test('signature date uses UTC', () {
     expect(
       pdfDate(DateTime.parse('2026-06-02T01:02:03+03:00')),

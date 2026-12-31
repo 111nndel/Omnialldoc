@@ -27,6 +27,7 @@ fn export(input: &[u8], req: &Value) -> Result<Vec<u8>, String> {
                 book.csv_delimiter = Some(match req.get("separator").and_then(Value::as_str) {
                     None | Some(",") => b',',
                     Some(";") => b';',
+                    Some("\t") => b'\t',
                     _ => return Err("Invalid CSV separator".into()),
                 });
             }
@@ -117,7 +118,7 @@ mod tests {
         grid::put(&mut book, 1, "B1", "50").unwrap();
         book.sheet_mut(2).unwrap().visibility = Visibility::Hidden;
         let input = grid::write(&book).unwrap();
-        for (ext, sep) in [("csv", ","), ("csv", ";"), ("tsv", "\t")] {
+        for (ext, sep) in [("csv", ","), ("csv", ";"), ("csv", "\t"), ("tsv", "\t")] {
             let out = export(
                 &input,
                 &json!({"kind":"grid","sheet":1,"format":ext,"separator":sep}),

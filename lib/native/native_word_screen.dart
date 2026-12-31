@@ -20,6 +20,7 @@ import 'word_navigation_panel.dart';
 import 'document_history.dart';
 import 'document_backend.dart';
 import 'editor_file_actions.dart';
+import 'file_information.dart';
 import 'office_pdf_export.dart';
 import 'office_format_export.dart';
 import 'picture_panel.dart';
@@ -803,6 +804,19 @@ class _NativeWordScreenState extends State<NativeWordScreen>
     }
     setState(() => changed = true);
   });
+  Future<void> fileInformation() => guarded(() async {
+    if (restoringDraft || document == null) return;
+    final counts = await (engine as DocumentStatistics).statistics(document!);
+    if (!mounted) return;
+    await showFileInformation(
+      context,
+      name: filename,
+      importedExtension: widget.draft?.live?.importedExtension,
+      bytes: document!.length,
+      details: textDetails(counts),
+    );
+  });
+
   Future<void> exportCopy({bool asPdf = true}) => guarded(() async {
     if (restoringDraft || document == null) return;
     if (!mounted) return;
@@ -813,7 +827,8 @@ class _NativeWordScreenState extends State<NativeWordScreen>
         kind: EditorKind.word,
         bytes: document!,
         name: filename,
-        originalName: widget.launch?.name,
+        sourceExtension: widget.draft?.live?.importedExtension ??
+            widget.launch?.name?.split('.').last,
         files: widget.files,
         notify: inform,
       );
@@ -879,8 +894,10 @@ class _NativeWordScreenState extends State<NativeWordScreen>
         });
         if (request.recovery == null) restorePosition();
         restoreDraft(request.recovery);
-        if (copy.converted) widget.draft?.live?.writable = false;
-        if (copy.converted) inform(importNotice);
+        if (copy.sourceExtension case final String ext) {
+          widget.draft?.live?.rememberImport(ext);
+          inform(importNotice);
+        }
         if (request.recovery == null) await rememberCurrent();
       }),
     );
@@ -1665,6 +1682,8 @@ class _NativeWordScreenState extends State<NativeWordScreen>
                 ),
                 actions: [
                   EditorFileMenu(
+                    onInfo: document != null && !restoringDraft && engine is DocumentStatistics
+                        ? fileInformation : null,
                     onExportFormat: document != null && !restoringDraft && engine is FormatExportDocuments
                         ? () => exportCopy(asPdf: false) : null,
                     onExportPdf: document != null && !restoringDraft && engine is PdfExportDocuments

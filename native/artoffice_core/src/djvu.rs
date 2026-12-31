@@ -112,7 +112,7 @@ fn open(data: &[u8], sessions: &mut Sessions) -> Result<Vec<u8>, String> {
         if width == 0 || height == 0 {
             return Err("Invalid DjVu dimensions".into());
         }
-        pages.push(json!({"width":width,"height":height}));
+        pages.push(json!({"width":width,"height":height,"dpi":p.dpi()}));
     }
     let mut bookmarks = vec![];
     let limited = outline(

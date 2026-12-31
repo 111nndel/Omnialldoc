@@ -21,6 +21,7 @@ import '../ui/office_tool_sections.dart';
 import '../ui/editor_tools.dart';
 import 'document_backend.dart';
 import 'editor_file_actions.dart';
+import 'file_information.dart';
 import 'pdf_export.dart';
 import 'picture_panel.dart';
 import 'document_history.dart';
@@ -671,6 +672,45 @@ class _NativePdfScreenState extends State<NativePdfScreen>
       await file.close();
     }
   }
+
+  Future<void> fileInformation() => execute(() async {
+    final session = _session;
+    final page = selected;
+    if (contents == null || page < 0 || page >= pages.length) return;
+    String? searchable;
+    final renderer = _pageRenderer;
+    if (canCopy && session != null && renderer is PdfReadingPageRenderer) {
+      // Read only the current page's existing text, without rendering or OCR.
+      try {
+        final layer = await (renderer as PdfReadingPageRenderer).readText(session, page);
+        if (layer.text.trim().isNotEmpty) {
+          searchable = 'Да';
+        } else {
+          searchable = layer.truncated ? 'Не удалось проверить' : 'Нет';
+        }
+      } catch (_) {
+        searchable = 'Не удалось проверить';
+      }
+      if (!mounted || session != _session || selected != page) return;
+    }
+    await showFileInformation(
+      context,
+      name: filename,
+      bytes: contents!.length,
+      details: pageDetails(
+        context,
+        pages: pages,
+        selected: page,
+        searchable: searchable,
+        djvu: widget.djvu,
+        title: djvuTitle,
+        author: djvuAuthor,
+        encrypted: protectedView,
+        signed: signedPdf,
+        canCopy: canCopy,
+      ),
+    );
+  });
 
   Future<void> save() => execute(() async {
     if (restoringDraft) {
@@ -2046,6 +2086,8 @@ class _NativePdfScreenState extends State<NativePdfScreen>
                 ),
                 actions: [
                   EditorFileMenu(
+                    onInfo: contents != null && pages.isNotEmpty && placement == null
+                        ? fileInformation : null,
                     bookmarks: contents != null && !busy && placement == null
                         ? (current: _bookmarkPlace, jump: _jumpToBookmark)
                         : null,

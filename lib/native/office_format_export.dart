@@ -25,8 +25,9 @@ String _description(EditorKind kind, String format) => switch (kind) {
   _ => 'Оформление может измениться. Некоторые элементы могут быть потеряны.',
 };
 
-String? _preferred(String? name) {
-  final ext = name?.split('.').last.toLowerCase();
+String? _preferred(EditorKind kind, String? source) {
+  final ext = source?.toLowerCase();
+  if (kind == EditorKind.excel && ext == 'txt') return 'tsv';
   return switch (ext) {
     'markdown' => 'md',
     'htm' => 'html',
@@ -43,16 +44,17 @@ Future<void> exportOfficeFormat(
   required EditorKind kind,
   required Uint8List bytes,
   required String name,
-  required String? originalName,
+  required String? sourceExtension,
+  String? csvSeparator,
   required DocumentFiles files,
   required ValueChanged<String> notify,
   int sheet = 0,
 }) async {
   final formats = _formats[kind];
   if (formats == null) return;
-  final preferred = _preferred(originalName);
+  final preferred = _preferred(kind, sourceExtension);
   var format = formats.contains(preferred) ? preferred! : formats.first;
-  var separator = ',';
+  var separator = const [';', '\t'].contains(csvSeparator) ? csvSeparator! : ',';
   final confirmed = await showDialog<bool>(
     context: context,
     builder: (context) => StatefulBuilder(
@@ -92,6 +94,7 @@ Future<void> exportOfficeFormat(
                     value: ';',
                     child: UiText('Точка с запятой'),
                   ),
+                  DropdownMenuItem(value: '\t', child: UiText('Табуляция')),
                 ],
                 onChanged: (value) {
                   if (value != null) update(() => separator = value);

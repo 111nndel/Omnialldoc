@@ -62,7 +62,7 @@ fn word(ext: &str, data: &[u8]) -> Result<Vec<u8>, String> {
     wordcraft_docx::write(&doc).map_err(|e| e.to_string())
 }
 
-fn grid(ext: &str, data: &[u8]) -> Result<Vec<u8>, String> {
+fn grid(ext: &str, data: &[u8]) -> Result<(Vec<u8>, Option<u8>), String> {
     use gridcraft_engine::io::{self, FileKind};
     let filename = format!("Import.{ext}");
     let kind = FileKind::from_path(&filename).ok_or("Unknown workbook format")?;
@@ -82,7 +82,8 @@ fn grid(ext: &str, data: &[u8]) -> Result<Vec<u8>, String> {
         _ => {}
     }
     let (book, _) = io::open_bytes(&filename, data).map_err(|e| e.to_string())?;
-    io::save_bytes(&book, "Import.xlsx").map_err(|e| e.to_string())
+    let output = io::save_bytes(&book, "Import.xlsx").map_err(|e| e.to_string())?;
+    Ok((output, book.csv_delimiter))
 }
 
 fn deck(ext: &str, data: &[u8]) -> Result<Vec<u8>, String> {
@@ -114,7 +115,12 @@ fn deck(ext: &str, data: &[u8]) -> Result<Vec<u8>, String> {
     super::deck::save(&deck)
 }
 
+#[cfg(test)]
 pub(super) fn convert(data: &[u8], target: &str, ext: &str) -> Result<Vec<u8>, String> {
+    import(data, target, ext, false)
+}
+
+fn import(data: &[u8], target: &str, ext: &str, include_delimiter: bool) -> Result<Vec<u8>, String> {
     if data.is_empty()
         || data.len() > MAX_INPUT_BYTES
         || ext.is_empty()
@@ -132,14 +138,23 @@ pub(super) fn convert(data: &[u8], target: &str, ext: &str) -> Result<Vec<u8>, S
     if data.len() > MAX_TEXT_BYTES && !package {
         return Err("Text import exceeds 4 MiB".into());
     }
-    let out = match target {
-        "docx" => word(ext, data)?,
+    let (mut out, delimiter) = match target {
+        "docx" => (word(ext, data)?, None),
         "xlsx" => grid(ext, data)?,
-        "pptx" => deck(ext, data)?,
+        "pptx" => (deck(ext, data)?, None),
         _ => return Err("Unsupported target".into()),
     };
     if out.len() > MAX_INPUT_BYTES {
         return Err("Converted document exceeds 64 MiB".into());
+    }
+    // Only opt-in CSV callers receive a trailing delimiter byte. Use the
+    // reader's decision, including quoted fields, encoding and sep= hints.
+    if include_delimiter && target == "xlsx" && ext == "csv" {
+        out.push(match delimiter {
+            Some(b';') => b';',
+            Some(b'\t') => b'\t',
+            _ => b',',
+        });
     }
     Ok(out)
 }
@@ -155,10 +170,11 @@ pub extern "C" fn ac_office_import(
         let data = decode(data, len, MAX_INPUT_BYTES)?;
         let options: serde_json::Value = serde_json::from_slice(decode(request, request_len, 256)?)
             .map_err(|e| e.to_string())?;
-        convert(
+        import(
             data,
             options["target"].as_str().ok_or("Missing target")?,
             options["source"].as_str().ok_or("Missing source")?,
+            options["includeDelimiter"] == true,
         )
     })
 }
@@ -166,6 +182,21 @@ pub extern "C" fn ac_office_import(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn csv_import_can_report_the_readers_delimiter_without_changing_the_package() {
+        for (src, delimiter) in [
+            ("sep=;\r\nA;B\r\n\"x,y\";2\r\n", b';'),
+            ("\"a,b,c\";name\n1;2", b';'),
+            ("name,\"a;b;c\"\n1,2", b','),
+            ("a\tb\n1\t2", b'\t'),
+        ] {
+            let mut out = import(src.as_bytes(), "xlsx", "csv", true).unwrap();
+            assert_eq!(out.pop(), Some(delimiter));
+            let (book, _) = gridcraft_xlsx::read_xlsx(&out).unwrap();
+            assert_eq!(book.sheet(0).unwrap().cells.iter().count(), 4);
+        }
+    }
+
     #[test]
     fn imports_editable_packages() {
         for (ext, data) in [

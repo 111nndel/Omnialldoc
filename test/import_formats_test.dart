@@ -24,8 +24,10 @@ class _Book extends MemoryPdfRenderer
     session: ++opened,
     summary: {
       'canCopy': true,
+      'title': 'Пример',
+      'author': 'Автор книги',
       'pages': [
-        for (var i = 0; i < 3; i++) {'width': 600, 'height': 850},
+        for (var i = 0; i < 3; i++) {'width': 600, 'height': 850, 'dpi': 300},
       ],
       'bookmarks': [
         {'title': 'End', 'page': 2, 'depth': 0},
@@ -144,6 +146,19 @@ void main() {
       final menu = tester.widget<EditorFileMenu>(find.byType(EditorFileMenu));
       expect(menu.copyLabel, isNull);
       expect(menu.onSave, isNull);
+      await tester.tap(find.byTooltip('Меню файла'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Сведения о файле'));
+      await tester.pumpAndSettle();
+      expect(find.text('Автор книги'), findsOneWidget);
+      expect(find.text('600 × 850 пикс.'), findsOneWidget);
+      expect(find.text('300 dpi'), findsOneWidget);
+      expect(find.text('Текст для поиска на странице'), findsOneWidget);
+      expect(find.text('Нет'), findsOneWidget);
+      expect(find.text('Шифрование'), findsNothing);
+      expect(renderer.opened, 1);
+      await tester.tap(find.text('Закрыть'));
+      await tester.pumpAndSettle();
       final panel = tester.widget<EditorToolPanel>(
         find.byType(EditorToolPanel),
       );

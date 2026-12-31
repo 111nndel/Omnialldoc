@@ -2,6 +2,20 @@
 
 The bottom panel uses the ordered labels in lib/ui/office_tool_sections.dart. Each editor supplies its own callbacks and forms. The command search reads the current panel and skips pending entries and inline controls. Adding a working command to a section makes it searchable without maintaining a second list.
 
+## Connected in 0.96.0
+
+**File menu → File information** shows the current working file’s name and size in bytes.
+
+| Editor | Details |
+| --- | --- |
+| Documents | Words, characters with and without spaces, and paragraphs. Includes table cells, linked text boxes, footnotes and endnotes. |
+| Spreadsheets | Sheet count, active sheet, data range, nonempty cells and formulas. Style-only cells are excluded. |
+| Presentations | Total slides, hidden slides and slides with speaker notes. |
+| PDF | Page count, current page size in millimetres, searchable text when copying is allowed, encryption, signature presence and copying permission. Signature validity is not checked. |
+| DjVu | Title and author when present, page count, current page dimensions in pixels, scan resolution and searchable text. |
+
+**Save in another format** remembers the import format across tab changes and reopening from Recent files. CSV offers comma, semicolon or tab and selects the delimiter detected on import. Tabular TXT and TAB default to TSV. These hints apply to new imports. Older copies without import information keep their usual defaults.
+
 ## Connected in 0.95.0
 
 | Editor | Commands | Boundaries |

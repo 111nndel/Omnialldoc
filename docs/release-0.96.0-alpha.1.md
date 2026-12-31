@@ -1,0 +1,14 @@
+# Omnialldoc 0.96.0
+
+## What's New
+
+- Open File information in any editor to see the full filename and size.
+- Count words, characters and paragraphs in a document. Inspect the active sheet’s data range, filled cells and formulas. Check hidden slides and speaker notes.
+- Check for searchable text on a PDF or DjVu page without running OCR.
+- Inspect PDF page dimensions and copying permissions, or see a DjVu scan’s resolution, title and author.
+- Reopen a working copy and export in the original format when supported. CSV remembers the detected comma, semicolon or tab.
+
+## Known Limitations
+
+- Copies created before this version may lack import information. CSV and TSV contain the current sheet’s values only.
+- File information reports whether a PDF contains a digital signature. It does not validate the signature.

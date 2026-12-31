@@ -194,6 +194,7 @@ fn preview(presentation: &Presentation, media: &media::MediaIndex<'_>) -> J {
             "entrances":design::entrances(slide),
             "transition":slide.transition.as_ref().map(|t| t.kind.as_str()),
             "durationMs":slide.transition.as_ref().map(|t| t.duration_ms),
+            "hasNotes":!notes.trim().is_empty(),
             "notes":notes_editable.then_some(notes),
             "backgroundRgb":background, "customBackground":slide.background.is_some(),
             "shapeCount":slide.shapes.len(),
