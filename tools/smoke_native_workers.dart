@@ -93,6 +93,7 @@ Future<void> main() async {
           },
           NativeDocumentKind.deck => <String, dynamic>{
             'action': 'add_text', 'slide': 0, 'text': 'Linux edit 😀',
+            'format': {'bold': true, 'size': 32, 'color': '#3565CA', 'align': 'right'},
           },
           NativeDocumentKind.pdf => <String, dynamic>{
             'action': 'duplicate', 'page': 0,
@@ -204,6 +205,16 @@ Future<void> main() async {
                   '20',
               'Grid reader undo is stale',
             );
+            final marked = await backend.editAndInspectGrid(changed.bytes, {
+              'action': 'conditional', 'sheet': 0, 'address': 'B2', 'range': 'B2:B2',
+              'operator': 'ends', 'text': 'GED', 'color': '#FFEB9C',
+            }, window, 'B2');
+            check(marked.preview['selection']['conditionalFill'] == '#FFEB9C',
+                'Text rule did not match the edited value');
+            final reopenedRule = await backend.inspectGrid(marked.bytes, window, 'B2');
+            check(reopenedRule['layout']['conditional']['B2:B2'][1] == 'GED',
+                'Text rule changed after reopening');
+            stdout.writeln('PASS XLSX worker: case-insensitive suffix, preview and reopen');
             final clipboard = GridClipboard(_HostClipboard());
             final copied = await backend.copyGrid(edited.bytes, {
               'sheet': 0, 'range': 'B2',
@@ -225,6 +236,11 @@ Future<void> main() async {
             stdout.writeln('PASS grid clipboard: portable session, native copy/paste, reopen');
           case NativeDocumentKind.deck:
             check(jsonEncode(preview).contains('Linux edit 😀'), 'Deck edit lost');
+            final style = (preview['slides'][0]['shapes'] as List).last['textStyle'];
+            check(style['bold'] == true && style['size'] == 32 &&
+                style['color'] == '#3565CA' && style['align'] == 'right',
+                'Slide text formatting lost after reopening');
+            stdout.writeln('PASS PPTX worker: font, colour and alignment after reopen');
           case NativeDocumentKind.pdf:
             check((preview['pages'] as List).length == 2, 'PDF edit lost');
             final renderer = NativePdfPageRenderer();

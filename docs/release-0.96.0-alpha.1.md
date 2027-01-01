@@ -3,6 +3,8 @@
 ## What's New
 
 - Edit documents in Pages view with automatic page breaks, columns and margins. Tap text to edit or the page number to jump.
+- Highlight numbers inside or outside a range, match text without case sensitivity and flag spreadsheet errors.
+- Preview bold, italic, underline, sizes, colours and alignment on slides. Apply a text box edit and its formatting together.
 - Share a copy from any editor using the Android share sheet. Autosave stays with the current file.
 - Export the active sheet to HTML. Include comments in TXT, Markdown or HTML documents and speaker notes in TXT slide outlines when needed.
 - Read bundled DjVu books up to 256 MiB. Search, zoom and recognize text on individual pages.

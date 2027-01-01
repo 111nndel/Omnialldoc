@@ -819,6 +819,80 @@ void main() {
     },
   );
 
+  testWidgets('Conditional limits survive Android export and undo', (tester) async {
+    final backend = NativeDocumentBackend(NativeDocumentKind.grid);
+    addTearDown(backend.close);
+    final original = await backend.edit(await backend.create(), {
+      'sheet': 0, 'address': 'A1', 'value': '=SUM(3,5)',
+    });
+    await present(tester, NativeGridScreen(
+      backend: backend, launch: EditorLaunch(bytes: original, name: 'Limits.xlsx'),
+    ));
+    await tool(tester, 'Данные', 'Условный формат');
+    await press(tester, 'В диапазоне');
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('threshold')), '-2,5');
+    await tester.enterText(find.byKey(const Key('upper')), '8');
+    await tester.pumpAndSettle();
+    await press(tester, 'Применить');
+    await until(tester, () => panel(tester).undo != null, 'conditional fill');
+    final saved = await save(tester, 'Сохранить копию');
+    const window = GridWindow(0, 0, 0);
+    final view = await backend.inspectGrid(saved, window, 'A1');
+    expect(view['selection']['conditionalFill'], '#C6EFCE');
+    expect(view['selection']['display'], '8');
+    expect(view['layout']['conditional']['A1:A1'], ['between', -2.5, '#C6EFCE', 8]);
+    await capture(tester, 'conditional-limits');
+    await history(tester, true);
+    final undone = await save(tester, 'Сохранить копию');
+    final before = await backend.inspectGrid(undone, window, 'A1');
+    expect(before['selection']['conditionalFill'], isNull);
+    expect(before['selection']['input'], '=SUM(3,5)');
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('Slide formatting without retyping survives export and undo', (tester) async {
+    final backend = NativeDocumentBackend(NativeDocumentKind.deck);
+    addTearDown(backend.close);
+    const title = 'План проекта';
+    final original = await backend.edit(await backend.create(), {
+      'action': 'add_text', 'slide': 0, 'text': title, 'format': {'size': 36},
+    });
+    await present(tester, NativeDeckScreen(
+      backend: backend, launch: EditorLaunch(bytes: original, name: 'Style.pptx'),
+    ));
+    await tool(tester, 'Главная', 'Текстовые объекты');
+    await press(tester, title);
+    await tester.pumpAndSettle();
+    await press(tester, 'Оформление всего блока');
+    await tester.pumpAndSettle();
+    for (final key in ['deck-format-bold', 'deck-format-center', 'deck-color-#3565CA']) {
+      final control = find.byKey(Key(key));
+      await tester.ensureVisible(control);
+      await tester.tap(control);
+      await tester.pumpAndSettle();
+    }
+    await capture(tester, 'text-format-controls');
+    await press(tester, 'Применить');
+    await until(tester, () => find.byKey(const Key('deck-text-input')).evaluate().isEmpty &&
+        panel(tester).undo != null, 'slide text formatting');
+    final saved = await save(tester, 'Сохранить копию PPTX');
+    final report = await backend.inspect(saved);
+    final shape = (report['slides'][0]['shapes'] as List).last;
+    expect(shape['text'], title);
+    expect(shape['textStyle']['color'], '#3565CA');
+    expect(shape['textStyle']['bold'], isTrue);
+    expect(shape['textStyle']['align'], 'center');
+    expect(shape['textStyle']['size'], 36);
+    await capture(tester, 'formatted-slide');
+    await history(tester, true);
+    final reverted = await backend.inspect(await save(tester, 'Сохранить копию PPTX'));
+    final before = await backend.inspect(original);
+    expect(reverted['slides'][0]['shapes'].last['textStyle'],
+        before['slides'][0]['shapes'].last['textStyle']);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets(
     'PPTX ordering and undo preserve embedded image bytes after export',
     (tester) async {
