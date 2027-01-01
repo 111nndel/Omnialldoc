@@ -42,8 +42,19 @@ impl Pages {
             .get("draft")
             .map(|v| v.as_str().ok_or("Invalid text"))
             .transpose()?;
-        if draft.is_none() && self.original.is_none() && !self.layout.pages.is_empty() {
-            return Ok(());
+        // Cursor moves within a draft need hit geometry only. Retain the
+        // existing lines and caches until the text or the edited block changes.
+        if !self.layout.pages.is_empty() {
+            match (draft, &self.original) {
+                (None, None) => return Ok(()),
+                (Some(text), Some((id, _)))
+                    if *id == index(req, "block")?
+                        && self.doc.body[*id].as_para().is_some_and(|p| p.text == text) =>
+                {
+                    return Ok(());
+                }
+                _ => {}
+            }
         }
         if let Some((id, old)) = self.original.take() {
             self.doc.body[id] = old;
@@ -331,6 +342,21 @@ mod tests {
             draft["page"].as_u64().unwrap() + 2,
             draft["count"].as_u64().unwrap()
         );
+        let rev = s.pages[&1].doc.body[0].as_para().unwrap().rev;
+        let moved = value(
+            &mut s,
+            &[],
+            json!({"op":"layout","session":session,"block":0,"draft":text,"cursor":2}),
+        );
+        assert_eq!(moved["page"], 0);
+        assert_eq!(moved["count"], draft["count"]);
+        assert_eq!(s.pages[&1].doc.body[0].as_para().unwrap().rev, rev);
+        let shorter = value(
+            &mut s,
+            &[],
+            json!({"op":"layout","session":session,"block":0,"draft":"Short","cursor":5}),
+        );
+        assert_eq!(shorter["count"], 2);
         let again = value(
             &mut s,
             &[],

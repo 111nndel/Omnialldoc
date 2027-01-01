@@ -20,6 +20,7 @@ class PdfViewport extends StatefulWidget {
     required this.pageHeight,
     this.turnAxis,
     this.widthFactor = 1,
+    this.followCaret = false,
     this.onTurn,
     this.onPageTap,
     this.pageIdentity,
@@ -30,6 +31,7 @@ class PdfViewport extends StatefulWidget {
   final double pageWidth, pageHeight;
   final Axis? turnAxis;
   final double widthFactor;
+  final bool followCaret;
   final ValueChanged<int>? onTurn;
   final ValueChanged<Offset>? onPageTap;
   final Object? pageIdentity;
@@ -66,7 +68,47 @@ class PdfViewportState extends State<PdfViewport> {
   void fitWidth() => _fit(_widthScale);
   void fitPage() => _fit(_pageScale);
 
-  void _reveal() => _fit(_widthScale * widget.widthFactor, fraction: widget.highlight?.top ?? 0);
+  void _reveal() {
+    _fit(
+      _widthScale * widget.widthFactor,
+      fraction: widget.highlight?.top ?? 0,
+    );
+    if (widget.followCaret) _keepCaretVisible();
+  }
+
+  // On the same sheet, preserve pinch zoom and move only as far as needed
+  // to reveal the cursor, including when the keyboard reduces the viewport.
+  void _keepCaretVisible() {
+    final caret = widget.highlight;
+    if (caret == null || _size.isEmpty) return;
+    final matrix = transform.value;
+    final scale = matrix.getMaxScaleOnAxis();
+    double shift(double origin, double extent, double viewport, double point) {
+      final margin = math.min(24.0, viewport / 3);
+      final current = origin + extent * point;
+      final visible = current.clamp(margin, viewport - margin);
+      if (current == visible || extent + 16 <= viewport) return origin;
+      return (origin + visible - current)
+          .clamp(viewport - extent - 8, 8.0)
+          .toDouble();
+    }
+
+    final x = shift(
+      matrix.storage[12],
+      widget.pageWidth * scale,
+      _size.width,
+      caret.left,
+    );
+    final y = shift(
+      matrix.storage[13],
+      widget.pageHeight * scale,
+      _size.height,
+      caret.center.dy,
+    );
+    if (x != matrix.storage[12] || y != matrix.storage[13]) {
+      transform.value = Matrix4.copy(matrix)..setTranslationRaw(x, y, 0);
+    }
+  }
 
   bool _atEdge(int delta) => canTurnAtEdge(
     transform,
@@ -83,9 +125,15 @@ class PdfViewportState extends State<PdfViewport> {
         widget.widthFactor != oldWidget.widthFactor ||
         widget.pageWidth != oldWidget.pageWidth ||
         widget.pageHeight != oldWidget.pageHeight ||
-        (widget.highlight != null && widget.highlight != oldWidget.highlight)) {
+        (!widget.followCaret &&
+            widget.highlight != null &&
+            widget.highlight != oldWidget.highlight)) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _reveal();
+      });
+    } else if (widget.followCaret && widget.highlight != oldWidget.highlight) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _keepCaretVisible();
       });
     }
   }
@@ -100,14 +148,21 @@ class PdfViewportState extends State<PdfViewport> {
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) {
       final resized = _size.width != box.maxWidth;
+      final heightChanged = _size.height != box.maxHeight;
       _size = box.biggest;
       if (resized) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted) _reveal();
         });
+      } else if (heightChanged && widget.followCaret) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _keepCaretVisible();
+        });
       }
       return PageTurnGesture(
-        key: ObjectKey(widget.image),
+        key: widget.followCaret
+            ? ValueKey(widget.pageIdentity)
+            : ObjectKey(widget.image),
         axis: widget.turnAxis,
         canTurn: _atEdge,
         onTurn: (delta) => widget.onTurn?.call(delta),
@@ -131,6 +186,7 @@ class PdfViewportState extends State<PdfViewport> {
                   animation: transform,
                   builder: (context, _) => PdfPageImage(
                     image: widget.image,
+                    editing: widget.followCaret,
                     pageSize: Size(widget.pageWidth, widget.pageHeight),
                     pageIdentity: widget.pageIdentity ?? widget.image,
                     renderTile: widget.renderTile,
@@ -161,6 +217,7 @@ class PdfPageImage extends StatelessWidget {
     super.key,
     required this.image,
     this.fit = BoxFit.fill,
+    this.editing = false,
     this.onPageTap,
     this.highlight,
     this.pageSize,
@@ -171,6 +228,7 @@ class PdfPageImage extends StatelessWidget {
 
   final Future<Uint8List?>? image;
   final BoxFit fit;
+  final bool editing;
   final Rect? highlight;
   final Size? pageSize;
   final PageRasterView? view;
@@ -216,7 +274,7 @@ class PdfPageImage extends StatelessWidget {
           );
         } else {
           page = DocumentColors.of(context)
-              .pdfRaster(Image.memory(png, fit: fit, gaplessPlayback: false));
+              .pdfRaster(Image.memory(png, fit: fit, gaplessPlayback: editing));
         }
         if (highlight case final Rect bounds when png.length >= 24) {
           final header = ByteData.sublistView(png, 16, 24);
@@ -226,7 +284,12 @@ class PdfPageImage extends StatelessWidget {
           );
           page = CustomPaint(
             key: const Key('pdf-search-highlight'),
-            foregroundPainter: _PdfMatchHighlight(bounds, imageSize, fit),
+            foregroundPainter: _PdfMatchHighlight(
+              bounds,
+              imageSize,
+              fit,
+              editing,
+            ),
             child: page,
           );
         }
@@ -461,7 +524,8 @@ class _PdfPageDetailState extends State<_PdfPageDetail> {
 }
 
 class _PdfMatchHighlight extends CustomPainter {
-  const _PdfMatchHighlight(this.bounds, this.imageSize, this.fit);
+  const _PdfMatchHighlight(this.bounds, this.imageSize, this.fit, this.editing);
+  final bool editing;
 
   final Rect bounds;
   final Size imageSize;
@@ -474,6 +538,17 @@ class _PdfMatchHighlight extends CustomPainter {
       fitted.destination,
       Offset.zero & size,
     );
+    if (editing) {
+      final x = area.left + bounds.left * area.width;
+      canvas.drawLine(
+        Offset(x, area.top + bounds.top * area.height),
+        Offset(x, area.top + bounds.bottom * area.height),
+        Paint()
+          ..color = const Color(0xff4384ef)
+          ..strokeWidth = 1.8,
+      );
+      return;
+    }
     canvas.drawRect(
       Rect.fromLTRB(
         area.left + bounds.left * area.width,
@@ -487,6 +562,7 @@ class _PdfMatchHighlight extends CustomPainter {
 
   @override
   bool shouldRepaint(_PdfMatchHighlight oldDelegate) =>
+      editing != oldDelegate.editing ||
       bounds != oldDelegate.bounds ||
       imageSize != oldDelegate.imageSize ||
       fit != oldDelegate.fit;

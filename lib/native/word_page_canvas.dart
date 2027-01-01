@@ -234,6 +234,7 @@ class _WordPageCanvasState extends State<WordPageCanvas> {
               pageWidth: page.width,
               pageHeight: page.height,
               widthFactor: widget.zoom / 100,
+              followCaret: true,
               turnAxis: Axis.horizontal,
               onTurn: _turn,
               onPageTap: _tap,

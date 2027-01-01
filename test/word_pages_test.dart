@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:artofficecraft_mobile/native/native_word_screen.dart';
 import 'package:artofficecraft_mobile/native/word_pages.dart';
+import 'package:artofficecraft_mobile/ui/pdf_viewport.dart';
 import 'package:artofficecraft_mobile/workspace/editor_launch.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -148,6 +149,52 @@ void main() {
       expect(input, findsNothing);
     },
   );
+
+  testWidgets('Cursor movement and keyboard preserve zoom on the same page', (
+    tester,
+  ) async {
+    final page = await _Pages().wordPage(Uint8List(0), page: 0);
+    final image = Future.value(page.image);
+    Future<void> show(double x, double y, double height) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Align(
+            child: SizedBox(
+              width: 360,
+              height: height,
+              child: PdfViewport(
+                image: image,
+                pageWidth: 600,
+                pageHeight: 800,
+                pageIdentity: 0,
+                followCaret: true,
+                highlight: Rect.fromLTWH(x, y, .002, .02),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await show(.25, .2, 520);
+    final state = tester.state<PdfViewportState>(find.byType(PdfViewport));
+    final matrix = Matrix4.identity()..setTranslationRaw(-40, -20, 0);
+    state.transform.value = matrix;
+    await show(.3, .3, 520);
+    expect(state.transform.value, same(matrix));
+    await show(.9, .55, 520);
+    expect(
+      state.transform.value.storage[12] + .9 * 600,
+      inInclusiveRange(0, 360),
+    );
+    await show(.9, .55, 220);
+    expect(
+      state.transform.value.storage[13] + .55 * 800,
+      inInclusiveRange(0, 220),
+    );
+    expect(state.transform.value.getMaxScaleOnAxis(), 1);
+  });
 
   testWidgets('Unavailable pagination leaves the editable text available', (
     tester,
