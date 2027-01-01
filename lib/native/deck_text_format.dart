@@ -234,10 +234,11 @@ class DeckStyledText extends StatelessWidget {
     for (final item in runs) {
       if (item case [int end, Map props]
           when end >= start && end <= text.length) {
-        if (end > start)
+        if (end > start) {
           result.add(
             TextSpan(text: text.substring(start, end), style: _style(props)),
           );
+        }
         start = end;
       } else {
         return null;
