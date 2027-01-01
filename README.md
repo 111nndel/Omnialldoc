@@ -1,19 +1,32 @@
 # Omnialldoc
 
-Open-source Android office suite for documents, spreadsheets, presentations, PDF and DjVu. Five Rust engines, a Flutter interface written in Dart, and English and Russian menus.
+Open-source Android office suite for documents, spreadsheets, presentations, PDF and DjVu. **Offline OCR** turns photos into editable text and fills in supported document fields.
 
-**Offline OCR** reads text from a photo or the camera and fills in supported document fields. Review the values, then create an editable document or spreadsheet. You can also copy the text, save it as TXT or dictate directly into a document.
+**[Download the Android APK](https://github.com/111nndel/Omnialldoc/releases)** · [Scanner and dictation](docs/capture.md) · [All editor tools](docs/editor-tools.md) · [Build and contribute](CONTRIBUTING.md)
 
-**[Download the Android APK](https://github.com/111nndel/Omnialldoc/releases)** · [Scanner and dictation](docs/capture.md) · [Build and contribute](CONTRIBUTING.md)
+## Screenshots
+
+| DOCX | XLSX | PPTX |
+| :---: | :---: | :---: |
+| [<img src="docs/images/documents.webp" width="240" alt="A heading in Field notes.docx with font, paragraph and list controls">](docs/images/documents.webp) | [<img src="docs/images/budget.gif" width="240" alt="Changing food costs from $98 to $86 updates the budget total and leaves $130 to spend">](docs/images/budget.gif) | [<img src="docs/images/presentations.webp" width="240" alt="A coastal sunset slide with theme, shape fill and background controls">](docs/images/presentations.webp) |
+| Format text | Update totals | Design slides |
+
+| PDF | DjVu | OCR |
+| :---: | :---: | :---: |
+| [<img src="docs/images/pdf.webp" width="240" alt="A two-page itinerary with tools for page numbers, watermarks and rotation">](docs/images/pdf.webp) | [<img src="docs/images/djvu.webp" width="240" alt="The first page of a three-page illustrated guide to the Moon in the DjVu reader">](docs/images/djvu.webp) | [<img src="docs/images/passport-ocr.png" width="240" alt="Five editable fields from a sample passport with options to create a document or spreadsheet">](docs/images/passport-ocr.png) |
+| Edit pages | Read scans | Fill fields |
 
 <details>
-<summary>See passport recognition in English</summary>
+<summary>Home and open files</summary>
 
-<img src="docs/images/passport-ocr.png" width="300" alt="Five editable passport fields with options to create a spreadsheet or document">
+Tap the number in the top bar to switch between open files.
 
-The scanner read the [U.S. Department of State sample passport](https://travel.state.gov/en/passports/apply/help/security-design.html). The name and number are flagged for review.
+[<img src="docs/images/home.webp" width="246" alt="Home with quick access to all five editors, file search and the scan button">](docs/images/home.webp)
+[<img src="docs/images/open-files.webp" width="257" alt="Open files showing five tabs, each with a star and a close button">](docs/images/open-files.webp)
 
 </details>
+
+The scanner example uses a [U.S. Department of State sample passport](https://travel.state.gov/en/passports/apply/help/security-design.html). Review the flagged fields, then create a document or spreadsheet. You can also copy the text or save it as TXT.
 
 ## Editors
 
@@ -27,7 +40,7 @@ The scanner read the [U.S. Department of State sample passport](https://travel.s
 
 **File menu → File information** shows the full name, size and statistics for the open file. **Share a copy** opens the Android share sheet with the current working file and leaves autosave in place.
 
-Use **File menu → Export to PDF** to preview a document, spreadsheet, presentation or DjVu file before saving. [All editor tools](docs/editor-tools.md)
+Use **File menu → Export to PDF** to preview a document, spreadsheet, presentation or DjVu file before saving.
 
 ## Saving files
 
@@ -56,6 +69,6 @@ Conversion can lose macros, embedded objects, formulas and formatting. Check com
 
 On version 0.83.0 or earlier, install the signed APK from Releases over the existing app once to restore updates.
 
-Android is the active platform. [Windows and Linux builds are archived](docs/desktop-portable.txt). Additional e-book formats are planned.
+The Android app uses five Rust engines and a Flutter interface written in Dart. Menus are available in English and Russian. [Windows and Linux builds are archived](docs/desktop-portable.txt). Additional e-book formats are planned.
 
 [MIT license](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md) · [Build checks](docs/CI_AND_SIGNING.md)
