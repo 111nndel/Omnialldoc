@@ -117,6 +117,8 @@ void main() {
     (tester) async {
       final backend = await _openPages(tester);
       await tester.tap(find.byKey(const Key('pdf-page-canvas')));
+      // Allow the viewport's double-tap gesture to release the single tap.
+      await tester.pump(const Duration(milliseconds: 350));
       await tester.pumpAndSettle();
       final input = find.byKey(const Key('word-inline-input'));
       expect(
