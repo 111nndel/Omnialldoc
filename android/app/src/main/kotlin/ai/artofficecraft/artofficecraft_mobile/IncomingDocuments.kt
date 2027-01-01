@@ -252,7 +252,7 @@ class IncomingDocuments(private val activity: Activity, messenger: BinaryMesseng
         val backup = File.createTempFile("previous-", ".tmp", activity.cacheDir)
         try {
             if (expected != null) {
-                require(stage(uri, backup, hash = true) == expected)
+                require(stage(uri, backup, MAX_DOCUMENT_BYTES, hash = true) == expected)
             }
             // SAF has no provider-independent atomic rename. Keep the prior
             // bytes until the output stream closes, including on short writes.
