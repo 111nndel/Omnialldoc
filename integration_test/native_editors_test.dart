@@ -386,15 +386,12 @@ void main() {
         expect(versions[entry.value], isNotNull);
         final engine = engines[entry.key] as Map;
         expect(engine['commit'], matches(RegExp(r'^[0-9a-f]{40}$')));
+        expect(engine['tag'], 'v${versions[entry.value]}');
         if (entry.key == 'djvu-rs') {
-          // The DjVu crate keeps its release-candidate version between tags.
-          // CI passes the independent commit from the checkout's lock file.
-          expect(engine['tag'], 'main');
+          // Also check the exact revision supplied by the CI checkout.
           expect(engine['repo'], 'https://github.com/matyushkin/djvu-rs.git');
           const pinned = String.fromEnvironment('DJVU_PIN');
           if (pinned.isNotEmpty) expect(engine['commit'], pinned);
-        } else {
-          expect(engine['tag'], 'v${versions[entry.value]}');
         }
       }
 
