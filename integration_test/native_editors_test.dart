@@ -477,6 +477,8 @@ void main() {
     }
     await tester.pumpAndSettle();
     expect(find.text('Страница 2 из 2'), findsOneWidget);
+    await binding.convertFlutterSurfaceToImage();
+    await tester.pumpAndSettle();
     await capture(tester, 'document-pages');
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();
