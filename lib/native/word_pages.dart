@@ -116,7 +116,8 @@ class WordPageWorker {
     final token = _session;
     _input = null;
     _session = null;
-    if (token != null)
+    if (token != null) {
       _call(_empty, {'op': 'close', 'session': token}, maxBytes: 4096);
+    }
   }
 }

@@ -2,6 +2,7 @@
 
 ## What's New
 
+- Edit documents in Pages view with automatic page breaks, columns and margins. Tap text to edit or the page number to jump.
 - Share a copy from any editor using the Android share sheet. Autosave stays with the current file.
 - Export the active sheet to HTML. Include comments in TXT, Markdown or HTML documents and speaker notes in TXT slide outlines when needed.
 - Read bundled DjVu books up to 256 MiB. Search, zoom and recognize text on individual pages.
@@ -14,6 +15,7 @@
 
 ## Known Limitations
 
+- Tables use the continuous editor for changes. Tracked edits refresh the printed page when applied.
 - Sharing uses the working format. PDFs that restrict copying hide the command.
 - HTML table exports support ranges up to 100,000 cells. Text exports are limited to 4 MiB.
 - DjVu files over 64 MiB open read-only, with PDF export unavailable.

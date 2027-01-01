@@ -16,6 +16,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:artofficecraft_mobile/native/document_backend.dart';
+import 'package:artofficecraft_mobile/native/word_pages.dart';
 import 'package:artofficecraft_mobile/native/native_word_screen.dart';
 import 'package:artofficecraft_mobile/native/native_grid_screen.dart';
 import 'package:artofficecraft_mobile/native/native_deck_screen.dart';
@@ -33,7 +34,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
 import 'document_dialogs.dart';
-import 'editor_actions.dart' show waitForEditor;
+import 'editor_actions.dart' show tool, waitForEditor;
 
 void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -434,6 +435,52 @@ void main() {
       }
     },
   );
+
+  testWidgets('DOCX print layout opens the page containing a manual break', (tester) async {
+    final backend = NativeDocumentBackend.tryOpen(NativeDocumentKind.word)!;
+    addTearDown(() => closeDocumentBackend(backend));
+    var doc = await backend.create('Первая страница');
+    doc = await backend.edit(doc, {'action': 'append', 'text': 'Вторая страница'});
+    doc = await backend.edit(doc, {
+      'action': 'paragraph',
+      'block': 1,
+      'pageBreakBefore': true,
+    });
+    final pages = backend as WordPageDocuments;
+    final second = await pages.wordPage(doc, page: 0, block: 1, cursor: 2);
+    expect((second.number, second.count), (1, 2));
+    expect(second.image.take(4), [137, 80, 78, 71]);
+    final caret = second.caret!;
+    final hit = await pages.wordHit(1, caret[0], (caret[1] + caret[3]) / 2);
+    expect(hit, (block: 1, cursor: 2));
+    await pages.closeWordPages();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: OfficeTheme.build(Brightness.light),
+        home: NativeWordScreen(
+          backend: backend,
+          launch: EditorLaunch(bytes: doc, name: 'Layout.docx'),
+        ),
+      ),
+    );
+    await waitForEditor(tester);
+    await tool(tester, 'Вид', 'Страница / чтение');
+    final button = find.text('Страницы').last;
+    await tester.ensureVisible(button);
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    expect(find.text('Страница 1 из 2'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('word-page-next')));
+    for (var i = 0; i < 240 && find.text('Страница 2 из 2').evaluate().isEmpty; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    await tester.pumpAndSettle();
+    expect(find.text('Страница 2 из 2'), findsOneWidget);
+    await capture(tester, 'document-pages');
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
 
   testWidgets('Android native import workers and DjVu page sessions', (tester) async {
     for (final (kind, name, text, engine) in [

@@ -71,7 +71,7 @@ class _Pages extends FeaturesBackend implements WordPageDocuments {
   }
 }
 
-Future<_Pages> openPages(WidgetTester tester, {bool reject = false}) async {
+Future<_Pages> _openPages(WidgetTester tester, {bool reject = false}) async {
   final backend = _Pages()..reject = reject;
   await setup(
     tester,
@@ -91,7 +91,7 @@ void main() {
   testWidgets(
     'Page navigation and zoom stay local and return to the same block',
     (tester) async {
-      final backend = await openPages(tester);
+      final backend = await _openPages(tester);
       expect(find.text('Страница 1 из 3'), findsOneWidget);
       await tester.tap(find.byKey(const Key('word-page-next')));
       await tester.pumpAndSettle();
@@ -114,7 +114,7 @@ void main() {
   testWidgets(
     'Tap maps to the native cursor and a stale page cannot replace newer typing',
     (tester) async {
-      final backend = await openPages(tester);
+      final backend = await _openPages(tester);
       await tester.tap(find.byKey(const Key('pdf-page-canvas')));
       await tester.pumpAndSettle();
       final input = find.byKey(const Key('word-inline-input'));
@@ -152,7 +152,7 @@ void main() {
   testWidgets('Unavailable pagination leaves the editable text available', (
     tester,
   ) async {
-    final backend = await openPages(tester, reject: true);
+    final backend = await _openPages(tester, reject: true);
     await press(tester, 'К тексту');
     expect(find.byKey(const ValueKey(('word-paragraph', 0))), findsOneWidget);
     expect(backend.closed, 1);

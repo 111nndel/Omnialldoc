@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:artofficecraft_mobile/native/document_backend.dart';
+import 'package:artofficecraft_mobile/native/word_pages.dart';
 import 'package:artofficecraft_mobile/native/native_build_info.dart';
 import 'package:artofficecraft_mobile/native/native_core_library.dart';
 import 'package:artofficecraft_mobile/native/native_pdf_page_renderer.dart';
@@ -124,6 +125,24 @@ Future<void> main() async {
           case NativeDocumentKind.word:
             check((preview['paragraphs'] as List).contains('Linux edit 😀'),
               'Word edit lost');
+            final renderer = backend as WordPageDocuments;
+            final native = backend as NativeDocumentBackend;
+            final page = await renderer.wordPage(edited.bytes, page: 0, block: 0, cursor: 3);
+            final transfers = native.inputTransfers;
+            check(page.count == 1 && page.image.length > 100, 'Missing print layout');
+            final caret = page.caret!;
+            final hit = await renderer.wordHit(0, caret[0], (caret[1] + caret[3]) / 2);
+            check(hit == (block: 0, cursor: 3), 'Printed cursor did not round-trip');
+            final draft = List.filled(350, 'Long printable paragraph. ').join();
+            final expanded = await renderer.wordPage(edited.bytes, page: 0,
+                block: 0, cursor: draft.length, draft: draft);
+            check(expanded.number > 0 && expanded.number + 1 == expanded.count,
+                'Long draft did not carry over to the next page');
+            final restored = await renderer.wordPage(edited.bytes, page: expanded.number);
+            check(restored.number == 0 && restored.count == 1, 'Draft changed the document');
+            check(native.inputTransfers == transfers, 'Re-sent document during pagination');
+            await renderer.closeWordPages();
+            stdout.writeln('PASS DOCX worker: print layout, hit testing, draft reflow and rollback');
             final paragraph = (preview['blocks'] as List).first as Map;
             check(paragraph['spaceBefore'] == 18 && paragraph['spaceAfter'] == 6,
               'Word paragraph spacing lost after reopen');

@@ -32,7 +32,7 @@ The bottom panel uses the ordered labels in lib/ui/office_tool_sections.dart. Ea
 | --- | --- | --- |
 | DOCX, XLSX, PPTX | Save in another format | Export a separate copy. Documents support ODT, OTT, FODT, RTF, TXT, MD, HTML and TeX. CSV and TSV use the current sheet’s displayed values. TXT and RTF presentation outlines omit hidden slides. DeckCraft keeps all slides. |
 | DOCX, XLSX, PPTX | Export to PDF from the file menu and preview the printed pages | Includes pending edits. Saving the PDF leaves the original document, undo stack and draft in place. |
-| DOCX | Print with or without comments | Preview uses WordCraft pagination. Editing still uses the reflow view. |
+| DOCX | Print with or without comments | Print preview, PDF export and Pages use the same layout engine. |
 | XLSX | Goal Seek and print the active or all visible sheets | Goal Seek changes one numeric input on the current sheet after convergence. The PDF print limit is 1,999 pages. |
 | PPTX | Print slides, notes or handouts | Hidden slides are skipped. Handouts use four slides per A4 page. |
 | PDF | Add page numbers to a range | Bottom centre, physical page numbers, undoable as one edit. Check the footer for overlap. |
@@ -42,7 +42,8 @@ The bottom panel uses the ordered labels in lib/ui/office_tool_sections.dart. Ea
 
 | Editor | Commands | Boundaries |
 | --- | --- | --- |
-| DOCX | Margins, paper size, orientation, columns, reading mode, zoom | Page options change all sections in one undo step. Text flows in one column on screen. Reading mode disables tap-to-edit. |
+| DOCX | Margins, paper size, orientation, columns, reading mode, zoom | Page options change all sections in one undo step. Zoom does not change page breaks. Reading mode disables tap-to-edit. |
+| DOCX | View → Page / reading → Pages | Tap a paragraph to edit. The page updates after a brief pause, or after applying tracked changes. Tap the page counter to jump. Use Pageless for table controls and continuous text. |
 | XLSX | Comments and data validation | Classic notes up to 4096 UTF-16 units. Threaded notes and oversized notes are protected. Integer limits apply to direct numeric entry, with a maximum selection of 4096 cells. Overlapping rules are preserved. |
 | PPTX | Layout and presenter mode | Insert after the current slide using a layout from this file. Show presenter notes and the next visible slide on one screen. |
 | PDF | Ink, freehand highlighting, handwritten signature, check marks | These are annotation edits. Each application groups up to 128 strokes and 8192 points. Certificate signing is separate. |

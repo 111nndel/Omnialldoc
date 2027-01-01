@@ -159,8 +159,9 @@ class _WordPageCanvasState extends State<WordPageCanvas> {
 
   void _turn(int delta) {
     final page = _page;
-    if (page == null || widget.disabled || _rendering || _pending != null)
+    if (page == null || widget.disabled || _rendering || _pending != null) {
       return;
+    }
     final next = page.number + delta;
     if (next >= 0 && next < page.count) widget.onJump(next);
   }

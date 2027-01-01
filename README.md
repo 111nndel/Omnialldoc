@@ -19,7 +19,7 @@ The scanner read the [U.S. Department of State sample passport](https://travel.s
 
 | File | Tools |
 | --- | --- |
-| Documents · DOCX | Format text, edit tables, track changes, add citations and dictate. |
+| Documents · DOCX | Edit in pages or continuous text, format paragraphs, edit tables, track changes, add citations and dictate. |
 | Spreadsheets · XLSX | Edit formulas, sort, filter, fill ranges, use Goal Seek and inspect charts. |
 | Presentations · PPTX | Edit slides and notes, arrange objects and present with transitions. |
 | PDF | Search, annotate, fill forms, number pages and run OCR on scans. |
