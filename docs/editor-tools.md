@@ -2,6 +2,18 @@
 
 The bottom panel uses the ordered labels in lib/ui/office_tool_sections.dart. Each editor supplies its own callbacks and forms. The command search reads the current panel and skips pending entries and inline controls. Adding a working command to a section makes it searchable without maintaining a second list.
 
+## Connected in 0.97.0
+
+| Editor | How to use it |
+| --- | --- |
+| Documents | Tap a simple table cell in Pages view to edit it. Use References → Table of contents to refresh an outline created here from heading levels 1–3. |
+| Spreadsheets | Insert → Chart adds bar, area, pie and doughnut charts. Data → Data validation accepts whole numbers, decimals, text length or one list item per line. Tap the arrow beside the formula bar to pick a value. |
+| Presentations | Select text in the input field before opening formatting. Apply or clear the selection style to continue typing. With no selection the whole box changes. Under Animation, choose an entrance and duration for a selected object. |
+| PDF and DjVu | Export → Recognize multiple pages scans up to 16 pages offline, skipping pages with text or no results. Confirm the page list to commit the PDF edit or save a DjVu copy. Cancel to discard the batch. |
+| DjVu | Open file → Create DjVu from photos accepts up to 32 images in order. Use the file menu to save the resulting DjVu on your device. Add photo appends pages to a copy. Page range rotates scans without recompressing them. |
+
+The large-book reader indexes standard independent scans by file offset. Shared dictionaries, global metadata, outlines and nonstandard layouts use the full catalog reader.
+
 ## Connected in 0.96.0
 
 **File menu → File information** shows the current working file’s name and size in bytes.

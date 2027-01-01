@@ -38,7 +38,7 @@ class WordPageCanvas extends StatefulWidget {
   final WordPageTarget target;
   final int zoom;
   final bool disabled;
-  final WordPageHit? editing;
+  final ({int block, int cursor})? editing;
   final String? draft;
   final ValueChanged<WordPage> onShow;
   final ValueChanged<int> onJump;

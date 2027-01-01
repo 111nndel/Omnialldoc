@@ -555,10 +555,12 @@ mod tests {
         let data = bytes(ac_pptx_create(std::ptr::null(),0));
         let with_shape = edit(&data,json!({"action":"add_shape","slide":0,"preset":"rect"}));
         let mut current = edit(&with_shape,json!({"action":"slide_theme","slide":0,"theme":"Harbor"}));
-        for effect in ["fade","zoom","appear","none"] {
+        for effect in ["fade","zoom","appear","fly","none"] {
             let model = load(&current).unwrap();
             let id = model.slides[0].shapes.last().unwrap().id.0;
-            current = edit(&current,json!({"action":"object_animation","slide":0,"shape":id,"effect":effect}));
+            let mut req=json!({"action":"object_animation","slide":0,"shape":id,"effect":effect});
+            if effect=="fly"{req["direction"]=json!("r");req["ms"]=json!(1000);}
+            current = edit(&current,req);
             let reopened = load(&current).unwrap();
             let view = preview(&reopened,&media::index(&reopened));
             assert_eq!(view["slides"][0]["theme"],"Harbor");
@@ -568,6 +570,10 @@ mod tests {
             } else {
                 assert_eq!(animations.len(),1);
                 assert_eq!(animations[0]["effect"],effect);
+                if effect=="fly" {
+                    assert_eq!(animations[0]["direction"],"r");
+                    assert_eq!(animations[0]["ms"],1000);
+                }
             }
         }
     }

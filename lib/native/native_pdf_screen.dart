@@ -8,12 +8,14 @@ import '../ui/document_colors.dart';
 import '../ui/pdf_viewport.dart';
 import '../ui/page_reading.dart';
 import 'pdf_ocr_panel.dart';
+import 'page_ocr_batch.dart';
 import 'pdf_drawing.dart';
 import 'native_pdf_page_renderer.dart';
 import 'pdf_security.dart';
 import 'pdf_form_panel.dart';
 import 'pdf_outline_panel.dart';
 import 'document_range_panel.dart';
+import 'djvu_photos.dart';
 import 'pdf_page_labels.dart';
 import 'pdf_text_panel.dart';
 import 'pdf_text_export_dialog.dart';
@@ -760,6 +762,12 @@ class _NativePdfScreenState extends State<NativePdfScreen>
     }
     if (contents == null) return;
     final snapshot = contents!;
+    if (widget.djvu) {
+      if (!canCopy) return;
+      await saveEditorCopy(files: widget.files, kind: EditorKind.djvu, bytes: snapshot,
+        name: filename, notify: tip, success: 'Копия DjVu сохранена');
+      return;
+    }
     if (widget.previewOnly) {
       await saveEditorCopy(files: widget.files, kind: EditorKind.pdf, bytes: snapshot,
         name: filename, notify: tip, success: 'PDF сохранён');
@@ -837,7 +845,7 @@ class _NativePdfScreenState extends State<NativePdfScreen>
   });
 
   Future<void> djvuCopy(String action, {
-    int? first, int? last, List<PdfOcrWord>? words,
+    int? first, int? last, List<PdfOcrWord>? words, List<Map<String,dynamic>>? changes,
   }) => execute(() async {
     final session = _session;
     final renderer = _pageRenderer;
@@ -851,10 +859,18 @@ class _NativePdfScreenState extends State<NativePdfScreen>
       'action': action,
       'page': ?first,
       'through': ?last,
+      'changes': ?changes,
       if (words != null)
         'words': [for (final w in words) {'text': w.text, 'rect': w.rect}],
     };
-    if (action == 'merge') {
+    if (action == 'appendPhotos') {
+      append = await createDjvuPhotos(context);
+      if (append == null || !mounted) return;
+      if (source.length + append.length > maxPdfDocumentBytes) {
+        throw const FormatException('DjVu merge size');
+      }
+      options['action'] = 'merge';
+    } else if (action == 'merge') {
       final path = await pickDocument(EditorKind.djvu, files: widget.files);
       if (!mounted || path == null) return;
       append = await readPdf(path, maxPdfDocumentBytes - source.length,
@@ -1481,6 +1497,24 @@ class _NativePdfScreenState extends State<NativePdfScreen>
     );
   }
 
+  Future<void> batchOcr(int session, PdfReadingPageRenderer reader) async {
+    final changes = await showDialog<List<Map<String,dynamic>>>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => PageOcrBatch(
+        page: selected, count: pages.length, djvu: djvuTools,
+        read: (i) => reader.readText(session, i),
+        recognize: (i) => _pageRenderer.recognize(session, i),
+      ),
+    );
+    if (!mounted || changes == null || busy || session != _session) return;
+    if (djvuTools) {
+      await djvuCopy('ocr_batch', changes: changes);
+    } else if (!readOnly) {
+      await edit('ocr_batch', changes: changes);
+    }
+  }
+
   Widget ocrPanel() {
     final session = _session;
     final page = selected;
@@ -1651,6 +1685,9 @@ class _NativePdfScreenState extends State<NativePdfScreen>
       exclude: {
         if (!djvuTools) 'Экспорт в PDF',
         if (!_pageRenderer.supportsOcr) 'Скан и OCR',
+        if (pages.length < 2 || !canCopy || (!djvuTools && (readOnly || !canModify)) ||
+            !_pageRenderer.supportsOcr || _pageRenderer is! PdfReadingPageRenderer)
+          'Распознать несколько страниц',
         if (!widget.djvu && !canCopy) ...{'Скан и OCR', 'Извлечь текст', 'Читать вслух'},
         if (protectedView && !canCopy) 'Поиск',
         if (_pageRenderer is! PdfReadingPageRenderer) 'Извлечь текст',
@@ -1710,10 +1747,15 @@ class _NativePdfScreenState extends State<NativePdfScreen>
             actions: [
               (label: 'Сохранить диапазон страниц', icon: Icons.save_outlined,
                 onPressed: busy ? null : (first, last) => djvuCopy('extract', first: first, last: last)),
+              for (final (label, icon, command) in rotations)
+                (label: label, icon: icon, onPressed: busy ? null :
+                  (first, last) => djvuCopy(command, first: first, last: last)),
               (label: 'Сохранить без этих страниц', icon: Icons.delete_outline,
                 onPressed: busy || pages.length <= 1 ? null : (first, last) => djvuCopy('remove', first: first, last: last)),
             ],
           )),
+        'Добавить фото': EditorTool('Добавить фото', Icons.add_photo_alternate_outlined,
+          onPressed: busy ? null : () => djvuCopy('appendPhotos')),
         'Объединить DjVu': EditorTool('Объединить DjVu', Icons.library_add_outlined,
           onPressed: busy ? null : () => djvuCopy('merge')),
         'Название и автор': EditorTool('Название и автор', Icons.info_outline,
@@ -1771,6 +1813,13 @@ class _NativePdfScreenState extends State<NativePdfScreen>
                       ),
                   ],
                 ),
+        ),
+        'Распознать несколько страниц': EditorTool(
+          'Распознать несколько страниц',
+          Icons.document_scanner_outlined,
+          onPressed: busy || _session == null
+              ? null
+              : () => batchOcr(_session!, _pageRenderer as PdfReadingPageRenderer),
         ),
         'Скан и OCR': EditorTool(
           'Скан и OCR',
@@ -2157,8 +2206,11 @@ class _NativePdfScreenState extends State<NativePdfScreen>
                         ? (current: _bookmarkPlace, jump: _jumpToBookmark)
                         : null,
                     busy: busy,
-                    copyLabel: readOnly && !widget.previewOnly ? null : 'Сохранить PDF',
-                    onSave: (!readOnly || widget.previewOnly) && contents != null && !busy ? save : null,
+                    copyLabel: widget.djvu
+                        ? (canCopy && contents != null ? 'Сохранить копию' : null)
+                        : readOnly && !widget.previewOnly ? null : 'Сохранить PDF',
+                    onSave: (!readOnly || widget.previewOnly || widget.djvu && canCopy) &&
+                        contents != null && !busy ? save : null,
                     onExportPdf: djvuTools && contents != null
                         ? printDjvu : null,
                   ),

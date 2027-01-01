@@ -4,7 +4,7 @@ import 'dart:typed_data';
 
 import 'native_core_library.dart';
 
-typedef WordPageHit = ({int block, int cursor});
+typedef WordPageHit = ({int block, int cursor, ({int row, int column})? cell});
 
 /// All coordinates are fractions of the printed page. Cursor positions use
 /// UTF-16 code units, as in TextEditingController and the edit commands.

@@ -14,15 +14,28 @@ import 'office_features_backend.dart';
 import 'office_features_test.dart' show tool, press;
 
 class _Pages extends FeaturesBackend implements WordPageDocuments {
-  _Pages()
+  _Pages({this.table = false})
     : super({
         'blocks': [
-          for (final i in [0, 1, 2])
+          if (table)
+            {
+              'block': 0,
+              'text': '',
+              'editable': false,
+              'tableEditable': true,
+              'rows': 1,
+              'columns': 2,
+              'cells': [
+                ['Left', 'Right'],
+              ],
+            },
+          for (final i in [if (!table) 0, 1, 2])
             {'block': i, 'editable': true, 'text': 'Text $i'},
         ],
         'tables': 0,
       });
 
+  final bool table;
   int closed = 0;
   bool reject = false;
   final drafts = <String>[];
@@ -56,7 +69,7 @@ class _Pages extends FeaturesBackend implements WordPageDocuments {
 
   @override
   Future<WordPageHit?> wordHit(int page, double x, double y) async =>
-      (block: page, cursor: 2);
+      (block: page, cursor: 2, cell: table ? (row: 0, column: 1) : null);
 
   @override
   Future<void> closeWordPages() async {
@@ -72,8 +85,12 @@ class _Pages extends FeaturesBackend implements WordPageDocuments {
   }
 }
 
-Future<_Pages> _openPages(WidgetTester tester, {bool reject = false}) async {
-  final backend = _Pages()..reject = reject;
+Future<_Pages> _openPages(
+  WidgetTester tester, {
+  bool reject = false,
+  bool table = false,
+}) async {
+  final backend = _Pages(table: table)..reject = reject;
   await setup(
     tester,
     const Size(393, 873),
@@ -89,6 +106,28 @@ Future<_Pages> _openPages(WidgetTester tester, {bool reject = false}) async {
 }
 
 void main() {
+  testWidgets('A printed cell edits in place without leaving Pages view', (
+    tester,
+  ) async {
+    final backend = await _openPages(tester, table: true);
+    await tester.tap(find.byKey(const Key('pdf-page-canvas')));
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.pumpAndSettle();
+    expect(find.text('Right'), findsOneWidget);
+    await tester.enterText(find.byType(TextFormField).last, 'Revised');
+    await tester.pumpAndSettle();
+    await press(tester, 'Готово');
+    expect(backend.requests.single, {
+      'action': 'table',
+      'operation': 'text',
+      'block': 0,
+      'row': 0,
+      'column': 1,
+      'text': 'Revised',
+    });
+    expect(find.byKey(const Key('pdf-page-canvas')), findsOneWidget);
+  });
+
   testWidgets(
     'Page navigation and zoom stay local and return to the same block',
     (tester) async {

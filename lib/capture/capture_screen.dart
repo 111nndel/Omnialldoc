@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import '../l10n/app_strings.dart';
+import '../native/djvu_photos.dart';
 import '../native/document_backend.dart' show NativeDocumentKind;
 import '../platform/application_storage.dart';
 import '../platform/bundled_pdf_image_ocr.dart';
@@ -313,6 +314,16 @@ class _CaptureScreenState extends State<CaptureScreen> {
               onPressed: _pick,
               icon: const Icon(Icons.photo_library_outlined),
               label: const UiText('Выбрать фото'),
+            ),
+            TextButton.icon(
+              onPressed: () async {
+                final bytes = await createDjvuPhotos(context, first: _photo);
+                if (mounted && bytes != null) {
+                  await widget.openFile(EditorKind.djvu, bytes, 'Scan.djvu');
+                }
+              },
+              icon: const Icon(Icons.collections_bookmark_outlined),
+              label: const UiText('Создать DjVu из фото'),
             ),
           ],
         ),

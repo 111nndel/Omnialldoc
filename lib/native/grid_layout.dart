@@ -158,6 +158,7 @@ class GridLayout {
     this.sparks = const {},
     this.tables = const [],
     this.integerRules = const {},
+    this.validationRules = const {},
     this.conditional = const {},
   }) : merges = List.unmodifiable(merges);
   factory GridLayout.fromJson(Map? json) {
@@ -195,6 +196,10 @@ class GridLayout {
               upper: (extra.firstOrNull as num?)?.toDouble(),
             ),
       },
+      validationRules: {
+        for (final entry in (json?['integerRules'] as Map? ?? const {}).entries)
+          if (entry.value is Map) entry.key as String: entry.value as Map,
+      },
       integerRules: {
         for (final entry in (json?['integerRules'] as Map? ?? const {}).entries)
           if (entry.value case [int lo, int hi]) entry.key as String: (lo, hi),
@@ -225,6 +230,27 @@ class GridLayout {
   final Map<String,Map> sparks;
   final List<GridBounds> tables;
   final Map<String, (int, int)> integerRules;
+  final Map<String, Map> validationRules;
+  late final _dropdowns = [
+    for (final e in validationRules.entries)
+      if (e.value['dropdown'] == true && e.value['items'] is List)
+        (e.key.split(':').map(gridAddress).nonNulls.toList(),
+         (e.value['items'] as List).whereType<String>().toList()),
+  ];
+
+  List<String>? optionsAt(String address) {
+    if (_dropdowns.isEmpty) return null;
+    final at = gridAddress(address);
+    if (at == null) return null;
+    for (final (points, items) in _dropdowns) {
+      if (points.length == 2 && at.row >= points.first.row &&
+          at.row <= points.last.row && at.column >= points.first.column &&
+          at.column <= points.last.column && items.isNotEmpty) {
+        return items;
+      }
+    }
+    return null;
+  }
   final Map<String, GridCondition> conditional;
   final int frozenRows, frozenColumns;
   final bool showGridlines;

@@ -32,11 +32,11 @@ The scanner example uses a [U.S. Department of State sample passport](https://tr
 
 | File | Tools |
 | --- | --- |
-| Documents · DOCX | Edit in pages or continuous text, format paragraphs, edit tables, track changes, add citations and dictate. |
-| Spreadsheets · XLSX | Edit formulas, highlight values and errors, sort, filter, use Goal Seek and inspect charts. |
-| Presentations · PPTX | Format slide text, edit notes, arrange objects and present with transitions. |
-| PDF | Search, annotate, fill forms, add page numbers and watermarks, and run OCR on scans. |
-| DjVu | Search, read aloud, combine files, extract pages, edit metadata and add a text layer. |
+| Documents · DOCX | Edit in pages or continuous text, edit tables, refresh the table of contents, track changes and dictate. |
+| Spreadsheets · XLSX | Edit formulas, highlight values and errors, add charts and drop-down lists, validate entries and use Goal Seek. |
+| Presentations · PPTX | Format selected text, edit notes, animate objects and present with transitions. |
+| PDF | Search, annotate, fill forms, add page numbers and watermarks, and recognize multiple scanned pages at once. |
+| DjVu | Create books from photos, read aloud, merge, rotate or extract pages and add searchable text. |
 
 **File menu → File information** shows the full name, size and statistics for the open file. **Share a copy** opens the Android share sheet with the current working file and leaves autosave in place.
 

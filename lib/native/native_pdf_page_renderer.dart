@@ -24,7 +24,7 @@ void _pageRasterWorker((SendPort, Map<String, Object?>) args) {
         request,
         maxBytes: switch (request['op']) {
           'open' => 128 * 1024 * 1024,
-          'copy' || 'exportPdf' => maxPdfDocumentBytes,
+          'copy' || 'exportPdf' || 'bundle' || 'photo' => maxPdfDocumentBytes,
           _ => 24 * 1024 * 1024,
         },
       ),
@@ -144,6 +144,29 @@ final class NativePdfPageRenderer
         );
       }
       throw const FormatException('Invalid native PDF session response');
+    } finally {
+      _opening--;
+      await _idle();
+    }
+  }
+
+  Future<Uint8List> encodeDjvu(List<Uint8List> images, {bool bundle=false}) async {
+    if (!djvu || images.isEmpty || images.length > 32 ||
+        (!bundle && images.length != 1) ||
+        images.fold<int>(0,(n,bytes)=>n+bytes.length)>maxPdfDocumentBytes) {
+      throw const FormatException('Invalid DjVu images');
+    }
+    final worker = _worker ??= DocumentWorker(workerEntry, configuration: {
+      'djvu': true, if (libraryPath != null) 'library': libraryPath,
+    });
+    _opening++;
+    try {
+      final transfer = await worker.request('raster', {
+        'op': bundle ? 'bundle' : 'photo',
+        if (bundle) 'sizes': [for (final page in images) page.length],
+        'bytes': TransferableTypedData.fromList(images),
+      }) as TransferableTypedData;
+      return transfer.materialize().asUint8List();
     } finally {
       _opening--;
       await _idle();

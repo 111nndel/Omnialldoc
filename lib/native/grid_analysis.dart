@@ -80,7 +80,12 @@ class _GridAnalysisState extends State<GridAnalysis> {
         layout.mergesIn(r).isEmpty;
     final kind = choices(
       'plot',
-      {'line': 'Линия', 'column': 'Столбцы'},
+      {'line': 'Линия', 'column': 'Столбцы',
+       if (mode == 'chart') ...{
+         'bar': 'Полосы', 'area': 'Области',
+         'pie': 'Круговая', 'doughnut': 'Кольцевая',
+       },
+      },
       type,
       (v) => type = v,
     );

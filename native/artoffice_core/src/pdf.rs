@@ -507,6 +507,16 @@ pub extern "C" fn ac_pdf_edit(data:*const u8,n:usize,req:*const u8,req_len:usize
             "number_pages" | "watermark" => page_labels::apply(&mut doc, &all, index, action, &j)?,
             "fill_form" => forms::fill(&mut doc, &j)?,
             "draw" => marks::draw(&mut doc, &all[index], index, &j["drawing"])?,
+            "ocr_batch" => {
+                let changes = j["changes"].as_array().filter(|v| (1..=16).contains(&v.len()))
+                    .ok_or("Invalid OCR batch")?;
+                let mut seen = std::collections::BTreeSet::new();
+                for change in changes {
+                    let i = change["page"].as_u64().and_then(|v|usize::try_from(v).ok())
+                        .filter(|&i| i < all.len() && seen.insert(i)).ok_or("Invalid OCR page")?;
+                    add_ocr_layer(&mut doc, &all[i], i, change)?;
+                }
+            }
             "add_ocr_layer" => add_ocr_layer(&mut doc, &all[index], index, &j)?,
             "insert_text" => insert_text(&mut doc, &all[index], index, &j)?,
             "replace_text_block" => {
@@ -901,6 +911,22 @@ mod tests{
         assert!(subset("odd", 1, 1).is_err());
         assert!(subset("unknown", 0, 2).is_err());
         assert_eq!(pages(&parse(&source).unwrap()).len(), 3);
+    }
+
+    #[test]
+    fn ocr_batch_skips_gaps_and_rejects_repeated_pages() {
+        let one = result(ac_pdf_create(std::ptr::null(),0)).unwrap();
+        let data = edit(&edit(&one,"insert_blank",0),"insert_blank",1);
+        let change = |i|json!({"page":i,"words":[{"text":"Scan","rect":[0.1,0.1,0.4,0.2]}]});
+        let batch = |i|json!({"action":"ocr_batch","page":0,"changes":[change(0),change(i)]});
+        let updated=apply(&data,batch(2)).unwrap();
+        let doc=parse(&updated).unwrap();
+        for i in 0..3 {
+            assert_eq!(reading_blocks_checked(&doc,i).unwrap().blocks.is_empty(), i==1);
+        }
+        assert!(apply(&data,batch(0)).is_err());
+        assert!(apply(&data,batch(3)).is_err());
+        assert!(apply(&updated,batch(2)).is_err());
     }
 
     #[test]

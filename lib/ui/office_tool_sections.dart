@@ -103,7 +103,7 @@ const officeToolLabels = <String, Map<String, List<String>>>{
   },
   'djvu': {
     'Чтение': ['Поиск', 'Оглавление', 'Масштаб', 'Режим чтения', 'Читать вслух'],
-    'Документ': ['Диапазон страниц', 'Объединить DjVu', 'Название и автор'],
+    'Документ': ['Диапазон страниц', 'Добавить фото', 'Объединить DjVu', 'Название и автор'],
     'Экспорт': [..._pageExport, 'Экспорт в PDF'],
   },
   'pdf': {
@@ -140,7 +140,7 @@ const officeToolLabels = <String, Map<String, List<String>>>{
   },
 };
 
-const _pageExport = ['Извлечь текст', 'Скан и OCR', 'Конвертация'];
+const _pageExport = ['Извлечь текст', 'Скан и OCR', 'Распознать несколько страниц', 'Конвертация'];
 
 /// Shared literal replacement form for a selected range or a presentation.
 class WholeWordsOption extends StatelessWidget {

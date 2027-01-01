@@ -1,4 +1,4 @@
-//! Block-wide formatting. Only explicit changes are written to the model.
+//! Text range or block-wide formatting. Only explicit changes are written to the model.
 //! Inherited theme colours, links and mixed runs survive unrelated edits.
 use super::{J, Shape, TextBody, json, read_fill};
 use deckcraft_model::{
@@ -16,6 +16,21 @@ pub(super) fn editable(shape: &Shape) -> bool {
                     .all(|r| matches!(r.kind, RunKind::Text | RunKind::Break))
             })
         })
+}
+
+// Flutter offsets count UTF-16 units. DeckCraft counts characters inside
+// each paragraph, with a single newline between adjacent paragraphs.
+fn position(body: &TextBody, mut units: u64) -> Result<(usize, usize), String> {
+    for (index, p) in body.paragraphs.iter().enumerate() {
+        let text = p.text();
+        let count = text.encode_utf16().count() as u64;
+        if units <= count {
+            let at = crate::word_edit::offset(&text, units)?;
+            return Ok((index, text[..at].chars().count()));
+        }
+        units -= count + 1;
+    }
+    Err("Selection outside text".into())
 }
 
 pub(super) fn apply(body: &mut TextBody, request: &J) -> Result<(), String> {
@@ -62,6 +77,16 @@ pub(super) fn apply(body: &mut TextBody, request: &J) -> Result<(), String> {
         })
         .transpose()?;
 
+    let selected = if let Some(range) = request.get("selection") {
+        let [a, b]: [u64; 2] =
+            serde_json::from_value(range.clone()).map_err(|_| "Invalid text selection")?;
+        if a >= b {
+            return Err("Invalid text selection".into());
+        }
+        Some((position(body, a)?, position(body, b)?))
+    } else {
+        None
+    };
     let set = |r: &mut RunProps| {
         if let Some(b) = bold {
             r.bold = Some(b);
@@ -81,11 +106,17 @@ pub(super) fn apply(body: &mut TextBody, request: &J) -> Result<(), String> {
     };
     if bold.is_some() || italic.is_some() || underline.is_some() || size.is_some() || fill.is_some()
     {
-        edit::format_all(body, &set);
+        if let Some((a, b)) = selected {
+            edit::format(body, a, b, &set);
+        } else {
+            edit::format_all(body, &set);
+        }
     }
     if alignment.is_some() {
-        for p in &mut body.paragraphs {
-            p.props.align = alignment;
+        for (i, p) in body.paragraphs.iter_mut().enumerate() {
+            if selected.is_none_or(|(a, b)| i >= a.0 && (i < b.0 || i == b.0 && b.1 > 0)) {
+                p.props.align = alignment;
+            }
         }
     }
     Ok(())
@@ -196,6 +227,39 @@ mod tests {
             .last()
             .unwrap()
             .clone()
+    }
+
+    #[test]
+    fn selected_runs_span_paragraphs_and_keep_neighbours() {
+        let original = bytes(ac_pptx_create(std::ptr::null(), 0));
+        let text = "a😀b\ncd";
+        let result = update(
+            &original,
+            json!({"action":"add_text","slide":0,"text":text,"selection":[1,6],"format":{"bold":true,"color":"#007723"}}),
+        );
+        let loaded = load(&result).unwrap();
+        let body = loaded.slides[0]
+            .shapes
+            .last()
+            .unwrap()
+            .text
+            .as_ref()
+            .unwrap();
+        assert_eq!(body.text(), text);
+        for (i, p) in body.paragraphs.iter().enumerate() {
+            assert_eq!(p.runs.len(), 2);
+            assert_eq!(p.runs[1 - i].props.bold, Some(true));
+            assert_ne!(p.runs[i].props.bold, Some(true));
+        }
+        for range in [[1, 2], [4, 3], [0, 9]] {
+            assert!(
+                apply(
+                    &mut body.clone(),
+                    &json!({"selection":range,"format":{"italic":true}})
+                )
+                .is_err()
+            );
+        }
     }
 
     #[test]

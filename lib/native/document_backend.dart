@@ -391,7 +391,9 @@ final class NativeDocumentBackend
   Future<WordPageHit?> wordHit(int page, double x, double y) async {
     final hit = await _call('wordHit', null, {'page': page, 'x': x, 'y': y});
     if (hit case {'block': int block, 'cursor': int cursor}) {
-      return (block: block, cursor: cursor);
+      final row = hit['row'], column = hit['column'];
+      return (block: block, cursor: cursor, cell: row is int && column is int
+          ? (row: row, column: column) : null);
     }
     return null;
   }

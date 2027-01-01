@@ -449,7 +449,7 @@ void main() {
     expect(second.image.take(4), [137, 80, 78, 71]);
     final caret = second.caret!;
     final hit = await pages.wordHit(1, caret[0], (caret[1] + caret[3]) / 2);
-    expect(hit, (block: 1, cursor: 2));
+    expect(hit, (block: 1, cursor: 2, cell: null));
     await pages.closeWordPages();
 
     await tester.pumpWidget(
@@ -521,6 +521,21 @@ void main() {
       expect(first.take(4), [137, 80, 78, 71]);
       expect(second.take(4), [137, 80, 78, 71]);
       expect(second, isNot(orderedEquals(first)));
+      final scans = await reader.encodeDjvu([
+        await reader.encodeDjvu([first]),
+        await reader.encodeDjvu([second]),
+      ], bundle: true);
+      final created = await reader.openInspected(scans);
+      try {
+        expect(created.summary!['pages'], hasLength(2));
+        expect(created.summary!['pages'][0]['width'], 128);
+        final rotated = await reader.djvuCopy(created.session, {
+          'action': 'rotate_cw', 'page': 0, 'through': 1,
+        }, source: scans);
+        expect(rotated, isNot(orderedEquals(scans)));
+      } finally {
+        await reader.close(created.session);
+      }
       final scanned = await reader.findText(opened.session, 'книга', 0, 20);
       expect(scanned.hits, isEmpty);
       expect(scanned.incomplete, isTrue);

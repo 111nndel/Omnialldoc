@@ -11,7 +11,38 @@ const MAX_FILE: u64 = 256 << 20;
 const MAX_COMPONENT: u64 = 16 << 20;
 const MAX_COMPONENTS: usize = 20_000;
 
+pub(super) struct Scan {
+    offset: u64,
+    size: usize,
+    info: djvu_rs::PageInfo,
+}
+
+impl Scan {
+    pub(super) fn read(&self, file: &mut File) -> Result<Document, String> {
+        let mut page = vec![0; 4 + self.size];
+        page[..4].copy_from_slice(b"AT&T");
+        file.seek(SeekFrom::Start(self.offset))
+            .and_then(|_| file.read_exact(&mut page[4..]))
+            .map_err(|e| e.to_string())?;
+        let doc = super::parse_owned(page)?;
+        let p = doc.inner().page(0).map_err(|e| e.to_string())?;
+        if doc.page_count() != 1
+            || p.width() != self.info.width
+            || p.height() != self.info.height
+            || p.rotation() != self.info.rotation
+        {
+            return Err("Inconsistent DjVu page".into());
+        }
+        Ok(doc)
+    }
+}
+
 pub(super) enum Book {
+    Indexed {
+        file: File,
+        scans: Vec<Scan>,
+        current: Option<Box<(usize, Document)>>,
+    },
     Editable(Document),
     Paged {
         catalog: DjVuDocument,
@@ -20,15 +51,52 @@ pub(super) enum Book {
 }
 
 impl Book {
-    pub fn inner(&self) -> &DjVuDocument {
+    pub fn catalog(&self) -> Option<&DjVuDocument> {
         match self {
-            Self::Editable(doc) => doc.inner(),
-            Self::Paged { catalog, .. } => catalog,
+            Self::Editable(doc) => Some(doc.inner()),
+            Self::Paged { catalog, .. } => Some(catalog),
+            Self::Indexed { .. } => None,
         }
+    }
+
+    pub fn count(&self) -> usize {
+        match self {
+            Self::Indexed { scans, .. } => scans.len(),
+            Self::Editable(doc) => doc.page_count(),
+            Self::Paged { catalog, .. } => catalog.page_count(),
+        }
+    }
+
+    pub fn geometry(&self, index: usize) -> Result<(u32, u32, u16), String> {
+        if let Some(doc) = self.catalog() {
+            let page = doc.page(index).map_err(|e| e.to_string())?;
+            let (w, h) = super::dimensions(page);
+            return Ok((w, h, page.dpi()));
+        }
+        let Self::Indexed { scans, .. } = self else {
+            unreachable!()
+        };
+        let info = &scans.get(index).ok_or("Invalid page")?.info;
+        let (w, h) = (u32::from(info.width), u32::from(info.height));
+        Ok(
+            if matches!(
+                info.rotation,
+                djvu_rs::Rotation::Cw90 | djvu_rs::Rotation::Ccw90
+            ) {
+                (h, w, info.dpi)
+            } else {
+                (w, h, info.dpi)
+            },
+        )
     }
 
     pub fn trim(&mut self, budget: usize) {
         match self {
+            Self::Indexed { current, .. } => {
+                if let Some(page) = current {
+                    page.1.inner().enforce_cache_budget(budget, &[]);
+                }
+            }
             Self::Editable(doc) => {
                 doc.inner().enforce_cache_budget(budget, &[]);
             }
@@ -45,6 +113,24 @@ impl Book {
 
     pub fn page(&mut self, index: usize) -> Result<&DjVuPage, String> {
         match self {
+            Self::Indexed {
+                file,
+                scans,
+                current,
+            } => {
+                if current.as_ref().is_none_or(|p| p.0 != index) {
+                    let scan = scans.get(index).ok_or("Invalid page")?;
+                    *current = None;
+                    *current = Some(Box::new((index, scan.read(file)?)));
+                }
+                current
+                    .as_ref()
+                    .unwrap()
+                    .1
+                    .inner()
+                    .page(0)
+                    .map_err(|e| e.to_string())
+            }
             Self::Editable(doc) => doc.inner().page(index).map_err(|e| e.to_string()),
             Self::Paged { catalog, current } => {
                 // A fresh lazy handle shares the mapping, but owns its caches.
@@ -72,7 +158,12 @@ fn be32(bytes: &[u8]) -> u64 {
 
 // MmapDocument::open doesn't take ParseOptions. Bound the directory and
 // eagerly copied global chunks first. Skip page bodies using the IFF lengths.
-fn check_bundle(file: &mut File, len: u64) -> io::Result<()> {
+fn check_bundle(file: &mut File, len: u64) -> io::Result<Option<Vec<Scan>>> {
+    // A flat bundle of independent scans needs no global decoder state.
+    // Reuse the mandatory directory walk to index INFO headers only.
+    let mut scans = Some(Vec::new());
+    let mut previous = 0;
+    let mut directory = None;
     let mut header = [0; 16];
     file.read_exact(&mut header)?;
     if &header[..8] != b"AT&TFORM" || &header[12..] != b"DJVM" || be32(&header[8..12]) + 12 != len {
@@ -106,7 +197,19 @@ fn check_bundle(file: &mut File, len: u64) -> io::Result<()> {
             }
             let mut list = vec![0; 4 * count];
             file.read_exact(&mut list)?;
+            directory = Some((
+                pos + 11 + 4 * count as u64,
+                n as usize - 3 - 4 * count,
+                count,
+            ));
+            if header[0] != 0x81 {
+                scans = None;
+            }
             for item in list.chunks_exact(4) {
+                if be32(item) <= previous {
+                    scans = None;
+                }
+                previous = be32(item);
                 if !offsets.insert(be32(item)) {
                     return Err(invalid());
                 }
@@ -122,7 +225,26 @@ fn check_bundle(file: &mut File, len: u64) -> io::Result<()> {
         }
         if page {
             pages += 1;
+            if let Some(entries) = &mut scans {
+                let mut chunk = [0; 18];
+                if n >= 22 {
+                    file.read_exact(&mut chunk)?;
+                }
+                if &chunk[..4] == b"INFO" && be32(&chunk[4..8]) == 10 {
+                    let info = djvu_rs::PageInfo::parse(&chunk[8..]).map_err(|_| invalid())?;
+                    entries.push(Scan {
+                        offset: pos,
+                        size: n as usize + 8,
+                        info,
+                    });
+                } else {
+                    scans = None;
+                }
+            }
         } else {
+            if pos != 16 && &header[..4] != b"JUNK" {
+                scans = None;
+            }
             global += n;
         }
         if global > MAX_COMPONENT || pages > MAX_PAGES {
@@ -133,7 +255,65 @@ fn check_bundle(file: &mut File, len: u64) -> io::Result<()> {
     if pages == 0 || !offsets.is_empty() {
         return Err(invalid());
     }
-    Ok(())
+    if scans.is_some() {
+        let (start, size, count) = directory.ok_or_else(invalid)?;
+        let mut compressed = vec![0; size];
+        file.seek(SeekFrom::Start(start))?;
+        file.read_exact(&mut compressed)?;
+        let valid = djvu_rs::bzz::bzz_decode(&compressed).is_ok_and(|bytes| {
+            bytes
+                .get(3 * count..4 * count)
+                .is_some_and(|flags| flags.iter().all(|v| v & 0x3f == 1))
+        });
+        if !valid {
+            scans = None;
+        }
+    }
+    Ok(scans)
+}
+
+#[test]
+fn independent_scans_match_the_full_decoder_after_seeking() {
+    use serde_json::json;
+    use std::fs;
+    let path = std::env::temp_dir().join(format!("djvu-index-{}.tmp", std::process::id()));
+    let book = super::tests::fixture("colorbook");
+    let bytes = djvu_rs::djvm::merge(&[&book, &book]).unwrap();
+    fs::write(&path, &bytes).unwrap();
+    let mut file = File::open(&path).unwrap();
+    let scans = check_bundle(&mut file, bytes.len() as u64)
+        .unwrap()
+        .unwrap();
+    let mut indexed = Book::Indexed {
+        file,
+        scans,
+        current: None,
+    };
+    let mut reference = Book::Editable(super::parse(&bytes).unwrap());
+    assert_eq!(indexed.count(), reference.count());
+    assert!(indexed.page(indexed.count()).is_err());
+    let last = indexed.count() - 1;
+    let req = json!({"width":120});
+    for i in [last, 0, last / 2] {
+        assert_eq!(indexed.geometry(i).unwrap(), reference.geometry(i).unwrap());
+        let image =
+            |book: &mut Book| super::raster(book.page(i).unwrap(), &req, false, None).unwrap();
+        assert_eq!(image(&mut indexed), image(&mut reference));
+    }
+    let req = json!({"start":last,"query":"color","limit":1});
+    assert_eq!(
+        super::find(&mut indexed, &req).unwrap(),
+        super::find(&mut reference, &req).unwrap()
+    );
+    drop(indexed);
+    let complex = super::tests::fixture("DjVu3Spec_bundled");
+    fs::write(&path, &complex).unwrap();
+    assert!(
+        check_bundle(&mut File::open(&path).unwrap(), complex.len() as u64)
+            .unwrap()
+            .is_none()
+    );
+    fs::remove_file(path).unwrap();
 }
 
 #[test]
@@ -182,7 +362,13 @@ pub(super) fn open(req: &Value) -> Result<Book, String> {
     if !meta.is_file() || meta.len() != len {
         return Err("DjVu snapshot size changed".into());
     }
-    check_bundle(&mut file, len).map_err(|e| e.to_string())?;
+    if let Some(scans) = check_bundle(&mut file, len).map_err(|e| e.to_string())? {
+        return Ok(Book::Indexed {
+            file,
+            scans,
+            current: None,
+        });
+    }
     // SAFETY: the Android bridge supplies closed app-private snapshots only.
     // The workspace replaces files by atomic rename and staging is unlinked,
     // never modified in place. External content is copied before opening.

@@ -239,7 +239,7 @@ pub extern "C" fn ac_docx_edit(data:*const u8,len:usize,req:*const u8,req_len:us
             revisions::apply(&mut doc,&j,action)?;
             return wordcraft_docx::write(&doc).map_err(|e|e.to_string());
         }
-        if matches!(action, "add_comment" | "reply_comment" | "resolve_comment" | "footnote" | "insert_toc" | "cite") {
+        if matches!(action, "add_comment" | "reply_comment" | "resolve_comment" | "footnote" | "insert_toc" | "update_toc" | "cite") {
             references::edit(&mut doc, &j, action)?;
             return wordcraft_docx::write(&doc).map_err(|e| e.to_string());
         }
@@ -529,6 +529,15 @@ mod tests{
      assert_eq!(view[1]["text"],"Глава");
      assert_eq!(view[review["comments"][0]["block"].as_u64().unwrap() as usize]["text"],"Text 😀!");
      assert!(edit(&saved,toc).is_err());
+     assert_eq!(review["canUpdateToc"],true,"{:?}",reopened.body[0]);
+     let mut modified=reopened;
+     modified.body.push(Arc::new(Block::Para(Paragraph::with_text("Next",CharProps::default()).styled("Heading2"))));
+     let updated=edit(&wordcraft_docx::write(&modified).unwrap(), json!({"action":"update_toc"})).unwrap();
+     let again=wordcraft_docx::read(&updated).unwrap();
+     assert_eq!(preview(&again)[2]["text"],"Next");
+     assert_eq!(references::summary(&again)["comments"][0]["text"],"Edit?");
+     assert_eq!(references::summary(&again)["canUpdateToc"],true);
+
  }
  #[test]
  fn image_paragraph_survives_reopen_and_keeps_adjacent_text() {
