@@ -363,12 +363,29 @@ final class NativeDocumentBackend
     return Map<String, dynamic>.from(result as Map);
   }
 
+  // A caret move changes the overlay, not the pixels of the same sheet.
+  // Never reuse an image for a mutable buffer, another draft or another page.
+  ({int token, int? block, String? draft, WeakReference<WordPage> page})? _printed;
+
   @override
   Future<WordPage> wordPage(Uint8List bytes, {
     required int page, int? block, int? cursor, String? draft,
-  }) async => WordPage.receive(await _call('wordPage', bytes, {
-    'page': page, 'block': ?block, 'cursor': ?cursor, 'draft': ?draft,
-  }) as Map);
+  }) async {
+    final prior = _printed;
+    final draftBlock = draft == null ? null : block;
+    final cached = prior != null && prior.token == _documentToken &&
+        identical(bytes, _sentBytes) && _ownedBytes[bytes] == true &&
+        prior.block == draftBlock && prior.draft == draft
+        ? prior.page.target : null;
+    final pending = _call('wordPage', bytes, {
+      'page': page, 'block': ?block, 'cursor': ?cursor, 'draft': ?draft,
+      'reuseImage': ?cached?.number,
+    });
+    final token = _documentToken;
+    final result = WordPage.receive(await pending as Map, cached: cached);
+    _printed = (token: token, block: draftBlock, draft: draft, page: WeakReference(result));
+    return result;
+  }
 
   @override
   Future<WordPageHit?> wordHit(int page, double x, double y) async {
@@ -381,6 +398,7 @@ final class NativeDocumentBackend
 
   @override
   Future<void> closeWordPages() async {
+    _printed = null;
     if (_started && !_closed) await _call('wordClose', null, const {});
   }
 

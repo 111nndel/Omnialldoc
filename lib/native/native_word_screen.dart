@@ -146,7 +146,7 @@ class _NativeWordScreenState extends State<NativeWordScreen>
   // Inspect only mounted paragraphs when the menu is opened. A remote search
   // result may be the center of two slivers with negative scroll offsets.
   DocumentPlace _bookmarkPlace() {
-    if (paged) return documentPlace(_anchorBlock, wordCursor: _firstCursor);
+    if (paged) return documentPlace(_anchorBlock, wordCursor: _firstCursor, printedPage: _printedPage);
     DocumentPlace? place;
     double best = double.infinity;
     for (final key in [_before, _after]) {

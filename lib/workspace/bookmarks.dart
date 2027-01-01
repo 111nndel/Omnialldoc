@@ -3,14 +3,16 @@ import 'dart:io';
 
 import 'editor_kind.dart';
 
-/// Positional bookmarks stay local, including for read-only files. Word uses
-/// the same sliver anchor and pixel offset as resume. Pages use a fraction.
+/// Positional bookmarks stay local, including for read-only files.
+/// Printed documents use a block and UTF-16 cursor to survive repagination.
+/// The saved page number labels the bookmark. It is not the jump target.
 typedef DocumentPlace = ({
   int index,
   double offset,
   String? sheet,
   String? cell,
   int? wordCursor,
+  int? printedPage,
 });
 typedef DocumentBookmark = ({String name, DocumentPlace place});
 
@@ -20,7 +22,8 @@ DocumentPlace documentPlace(
   String? sheet,
   String? cell,
   int? wordCursor,
-}) => (index: index, offset: offset, sheet: sheet, cell: cell, wordCursor: wordCursor);
+  int? printedPage,
+}) => (index: index, offset: offset, sheet: sheet, cell: cell, wordCursor: wordCursor, printedPage: printedPage);
 
 /// Loaded on demand. Keeping marks outside index.json avoids re-encoding
 /// every book's marks whenever scrolling updates one reading position.
@@ -48,6 +51,7 @@ class BookmarkStore {
             sheet: item['sheet'] as String?,
             cell: item['cell'] as String?,
             wordCursor: item['wordCursor'] as int?,
+            printedPage: item['printedPage'] as int?,
           ),
         ),
     ];
@@ -65,6 +69,7 @@ class BookmarkStore {
             'sheet': ?mark.place.sheet,
             'cell': ?mark.place.cell,
             'wordCursor': ?mark.place.wordCursor,
+            'printedPage': ?mark.place.printedPage,
           },
       ],
     });

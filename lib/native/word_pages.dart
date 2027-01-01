@@ -25,7 +25,7 @@ class WordPage {
   final Uint8List image;
   final List<double>? caret;
 
-  factory WordPage.receive(Map info) {
+  factory WordPage.receive(Map info, {WordPage? cached}) {
     final n = info['page'] as int, count = info['count'] as int;
     final w = (info['width'] as num).toDouble(),
         h = (info['height'] as num).toDouble();
@@ -45,9 +45,11 @@ class WordPage {
       height: h,
       first: info['first'] as int,
       start: info['start'] as int,
-      image: (info['image'] as TransferableTypedData)
-          .materialize()
-          .asUint8List(),
+      image: cached != null && cached.number == n && info['image'] == null
+          ? cached.image
+          : (info['image'] as TransferableTypedData)
+                .materialize()
+                .asUint8List(),
       caret: (info['caret'] as List?)
           ?.cast<num>()
           .map((n) => n.toDouble())
@@ -97,6 +99,7 @@ class WordPageWorker {
     }, _session == null ? bytes : null);
     _session = info['session'] as int;
     _input = WeakReference(bytes);
+    if (request['reuseImage'] == info['page']) return info;
     final png = _call(_empty, {
       'session': _session,
       'op': 'page',

@@ -81,6 +81,7 @@ class _WordPageCanvasState extends State<WordPageCanvas> {
         ),
         delayed:
             widget.editing != null &&
+            widget.draft != oldWidget.draft &&
             identical(widget.document, oldWidget.document),
       );
     }
@@ -123,7 +124,9 @@ class _WordPageCanvasState extends State<WordPageCanvas> {
       final previous = _page;
       setState(() {
         _page = next;
-        _image = SynchronousFuture(next.image);
+        if (!identical(previous?.image, next.image)) {
+          _image = SynchronousFuture(next.image);
+        }
       });
       if (previous != null && previous.image != next.image) {
         unawaited(MemoryImage(previous.image).evict());

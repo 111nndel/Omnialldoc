@@ -133,6 +133,12 @@ Future<void> main() async {
             final caret = page.caret!;
             final hit = await renderer.wordHit(0, caret[0], (caret[1] + caret[3]) / 2);
             check(hit == (block: 0, cursor: 3), 'Printed cursor did not round-trip');
+            final moved = await renderer.wordPage(edited.bytes, page: 0, block: 0, cursor: 1);
+            check(identical(moved.image, page.image) && moved.caret![0] != caret[0],
+                'Moving within a page must update only the caret');
+            final changed = await renderer.wordPage(edited.bytes, page: 0,
+                block: 0, cursor: 1, draft: 'Updated');
+            check(!identical(changed.image, moved.image), 'A changed draft reused a stale image');
             final draft = List.filled(350, 'Long printable paragraph. ').join();
             final expanded = await renderer.wordPage(edited.bytes, page: 0,
                 block: 0, cursor: draft.length, draft: draft);
