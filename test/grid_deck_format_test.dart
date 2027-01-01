@@ -156,6 +156,28 @@ void main() {
   );
 
   testWidgets(
+    'Keep the selected UTF-16 range while formatting slide text',
+    (tester) async {
+      final backend = await _deck(tester);
+      final input = find.byKey(const Key('deck-text-input'));
+      final controller = tester.widget<TextField>(input).controller!;
+      controller.selection = const TextSelection(baseOffset: 7, extentOffset: 5);
+      await tester.pumpAndSettle();
+      expect(find.text('Оформление выделения'), findsOneWidget);
+      await _tap(tester, 'deck-format-italic');
+      expect(tester.widget<TextField>(input).readOnly, isTrue);
+      controller.selection = const TextSelection.collapsed(offset: 0);
+      await tester.pumpAndSettle();
+      await _tap(tester, 'deck-format-bold');
+      await press(tester, 'Применить');
+      final change = backend.requests.single;
+      expect(change['selection'], [5, 7]);
+      expect(change['format'], {'italic': true, 'bold': true});
+      expect(change['text'], 'План 😀');
+    },
+  );
+
+  testWidgets(
     'Reset affects only pending formatting and cancel leaves the slide alone',
     (tester) async {
       final backend = await _deck(tester);

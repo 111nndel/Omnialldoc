@@ -140,7 +140,7 @@ const officeToolLabels = <String, Map<String, List<String>>>{
   },
 };
 
-const _pageExport = ['Извлечь текст', 'Скан и OCR', 'Конвертация'];
+const _pageExport = ['Извлечь текст', 'Скан и OCR', 'Распознать несколько страниц', 'Конвертация'];
 
 /// Shared literal replacement form for a selected range or a presentation.
 class WholeWordsOption extends StatelessWidget {

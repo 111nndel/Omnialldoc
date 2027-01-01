@@ -76,7 +76,7 @@ impl Book {
         let Self::Indexed { scans, .. } = self else {
             unreachable!()
         };
-        let info = &scans[index].info;
+        let info = &scans.get(index).ok_or("Invalid page")?.info;
         let (w, h) = (u32::from(info.width), u32::from(info.height));
         Ok(
             if matches!(
@@ -270,6 +270,50 @@ fn check_bundle(file: &mut File, len: u64) -> io::Result<Option<Vec<Scan>>> {
         }
     }
     Ok(scans)
+}
+
+#[test]
+fn independent_scans_match_the_full_decoder_after_seeking() {
+    use serde_json::json;
+    use std::fs;
+    let path = std::env::temp_dir().join(format!("djvu-index-{}.tmp", std::process::id()));
+    let book = super::tests::fixture("colorbook");
+    let bytes = djvu_rs::djvm::merge(&[&book, &book]).unwrap();
+    fs::write(&path, &bytes).unwrap();
+    let mut file = File::open(&path).unwrap();
+    let scans = check_bundle(&mut file, bytes.len() as u64)
+        .unwrap()
+        .unwrap();
+    let mut indexed = Book::Indexed {
+        file,
+        scans,
+        current: None,
+    };
+    let mut reference = Book::Editable(super::parse(&bytes).unwrap());
+    assert_eq!(indexed.count(), reference.count());
+    assert!(indexed.page(indexed.count()).is_err());
+    let last = indexed.count() - 1;
+    let req = json!({"width":120});
+    for i in [last, 0, last / 2] {
+        assert_eq!(indexed.geometry(i).unwrap(), reference.geometry(i).unwrap());
+        let image =
+            |book: &mut Book| super::raster(book.page(i).unwrap(), &req, false, None).unwrap();
+        assert_eq!(image(&mut indexed), image(&mut reference));
+    }
+    let req = json!({"start":last,"query":"color","limit":1});
+    assert_eq!(
+        super::find(&mut indexed, &req).unwrap(),
+        super::find(&mut reference, &req).unwrap()
+    );
+    drop(indexed);
+    let complex = super::tests::fixture("DjVu3Spec_bundled");
+    fs::write(&path, &complex).unwrap();
+    assert!(
+        check_bundle(&mut File::open(&path).unwrap(), complex.len() as u64)
+            .unwrap()
+            .is_none()
+    );
+    fs::remove_file(path).unwrap();
 }
 
 #[test]

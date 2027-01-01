@@ -13,6 +13,7 @@ import 'package:artofficecraft_mobile/workspace/editor_launch.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'document_picker_test.dart' show RecordingDocumentFiles;
 import 'pdf_session_lifetime_test.dart' show MemoryPdfRenderer;
 
 class _Book extends MemoryPdfRenderer
@@ -124,12 +125,14 @@ void main() {
     'DjVu uses the shared viewer without PDF editing or draft controls',
     (tester) async {
       final renderer = _Book();
+      final files = RecordingDocumentFiles();
       final source = Uint8List.fromList([1, 2, 3]);
       String? remembered;
       await tester.pumpWidget(
         MaterialApp(
           home: NativePdfScreen(
             djvu: true,
+            files: files,
             renderer: renderer,
             launch: EditorLaunch(bytes: source, name: 'Книга.djvu'),
             onRemember: (data, name) async {
@@ -144,8 +147,14 @@ void main() {
       expect(renderer.opened, 1);
       expect(find.text('Страница 1 из 3'), findsOneWidget);
       final menu = tester.widget<EditorFileMenu>(find.byType(EditorFileMenu));
-      expect(menu.copyLabel, isNull);
-      expect(menu.onSave, isNull);
+      expect(menu.copyLabel, 'Сохранить копию');
+      await tester.tap(find.byTooltip('Меню файла'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Сохранить копию'));
+      await tester.pumpAndSettle();
+      expect(files.kind, EditorKind.djvu);
+      expect(files.name, 'Книга.djvu');
+      expect(files.bytes, source);
       await tester.tap(find.byTooltip('Меню файла'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Сведения о файле'));

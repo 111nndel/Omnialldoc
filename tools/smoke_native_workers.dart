@@ -133,7 +133,7 @@ Future<void> main() async {
             check(page.count == 1 && page.image.length > 100, 'Missing print layout');
             final caret = page.caret!;
             final hit = await renderer.wordHit(0, caret[0], (caret[1] + caret[3]) / 2);
-            check(hit == (block: 0, cursor: 3), 'Printed cursor did not round-trip');
+            check(hit == (block: 0, cursor: 3, cell: null), 'Printed cursor did not round-trip');
             final moved = await renderer.wordPage(edited.bytes, page: 0, block: 0, cursor: 1);
             check(identical(moved.image, page.image) && moved.caret![0] != caret[0],
                 'Moving within a page must update only the caret');

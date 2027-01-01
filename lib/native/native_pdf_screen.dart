@@ -762,6 +762,12 @@ class _NativePdfScreenState extends State<NativePdfScreen>
     }
     if (contents == null) return;
     final snapshot = contents!;
+    if (widget.djvu) {
+      if (!canCopy) return;
+      await saveEditorCopy(files: widget.files, kind: EditorKind.djvu, bytes: snapshot,
+        name: filename, notify: tip, success: 'Копия DjVu сохранена');
+      return;
+    }
     if (widget.previewOnly) {
       await saveEditorCopy(files: widget.files, kind: EditorKind.pdf, bytes: snapshot,
         name: filename, notify: tip, success: 'PDF сохранён');
@@ -1679,17 +1685,15 @@ class _NativePdfScreenState extends State<NativePdfScreen>
       exclude: {
         if (!djvuTools) 'Экспорт в PDF',
         if (!_pageRenderer.supportsOcr) 'Скан и OCR',
+        if (pages.length < 2 || !canCopy || (!djvuTools && (readOnly || !canModify)) ||
+            !_pageRenderer.supportsOcr || _pageRenderer is! PdfReadingPageRenderer)
+          'Распознать несколько страниц',
         if (!widget.djvu && !canCopy) ...{'Скан и OCR', 'Извлечь текст', 'Читать вслух'},
         if (protectedView && !canCopy) 'Поиск',
         if (_pageRenderer is! PdfReadingPageRenderer) 'Извлечь текст',
       },
       leading: {
         'Чтение': [
-          if (pages.length > 1 && (djvuTools || !readOnly && canCopy) &&
-              _pageRenderer.supportsOcr && _pageRenderer is PdfReadingPageRenderer)
-            EditorTool('Распознать несколько страниц', Icons.document_scanner_outlined,
-              onPressed: busy || _session == null ? null :
-                  () => batchOcr(_session!, _pageRenderer as PdfReadingPageRenderer)),
           pageJumpTool(
             label: 'Перейти к странице',
             fieldLabel: 'Номер страницы',
@@ -1809,6 +1813,13 @@ class _NativePdfScreenState extends State<NativePdfScreen>
                       ),
                   ],
                 ),
+        ),
+        'Распознать несколько страниц': EditorTool(
+          'Распознать несколько страниц',
+          Icons.document_scanner_outlined,
+          onPressed: busy || _session == null
+              ? null
+              : () => batchOcr(_session!, _pageRenderer as PdfReadingPageRenderer),
         ),
         'Скан и OCR': EditorTool(
           'Скан и OCR',
@@ -2195,8 +2206,11 @@ class _NativePdfScreenState extends State<NativePdfScreen>
                         ? (current: _bookmarkPlace, jump: _jumpToBookmark)
                         : null,
                     busy: busy,
-                    copyLabel: readOnly && !widget.previewOnly ? null : 'Сохранить PDF',
-                    onSave: (!readOnly || widget.previewOnly) && contents != null && !busy ? save : null,
+                    copyLabel: widget.djvu
+                        ? (canCopy && contents != null ? 'Сохранить копию' : null)
+                        : readOnly && !widget.previewOnly ? null : 'Сохранить PDF',
+                    onSave: (!readOnly || widget.previewOnly || widget.djvu && canCopy) &&
+                        contents != null && !busy ? save : null,
                     onExportPdf: djvuTools && contents != null
                         ? printDjvu : null,
                   ),

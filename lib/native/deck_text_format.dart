@@ -271,13 +271,14 @@ class DeckStyledText extends StatelessWidget {
           final a = range?.start.clamp(start, end) ?? start;
           final b = range?.end.clamp(start, end) ?? end;
           void piece(int from, int to, bool apply) {
-            if (to > from)
+            if (to > from) {
               result.add(
                 TextSpan(
                   text: text.substring(from, to),
                   style: _style(props, apply: apply),
                 ),
               );
+            }
           }
 
           piece(start, a, false);
