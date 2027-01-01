@@ -41,6 +41,10 @@ pub(super) fn metadata(sh: &Sheet) -> Json {
         .map(|c| {
             let kind = match c.kind {
                 ChartKind::ColumnClustered => "column",
+                ChartKind::BarClustered => "bar",
+                ChartKind::Pie => "pie",
+                ChartKind::Doughnut => "doughnut",
+                ChartKind::Area => "area",
                 ChartKind::Line | ChartKind::LineMarkers => "line",
                 _ => "",
             };
@@ -122,7 +126,7 @@ pub(super) fn edit(
     let chart_kind = || {
         req["type"]
             .as_str()
-            .filter(|v| matches!(*v, "line" | "column"))
+            .filter(|v| matches!(*v, "line" | "column" | "bar" | "pie" | "area" | "doughnut"))
             .ok_or("Unknown chart type")
     };
     let numeric = |loc| sh.value_ref(loc).and_then(Value::as_f64).is_some();
@@ -338,6 +342,16 @@ mod tests {
         );
         super::super::put(&mut wb, 0, "B5", "=1").unwrap();
         assert!(goal_seek(wb, 0, "B5", &req).is_err());
+    }
+
+    #[test]
+    fn additional_chart_types_round_trip() {
+        for kind in ["bar", "area", "pie", "doughnut"] {
+            let wb = save(sample(), "chart", json!({"range":"A1:B4","type":kind}));
+            let data = metadata(&wb.sheets[0]);
+            assert_eq!(data["charts"][0]["type"], kind);
+            assert!(data["charts"][0]["series"].is_array());
+        }
     }
 
     #[test]

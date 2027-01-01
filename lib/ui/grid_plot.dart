@@ -44,7 +44,12 @@ class GridPlot extends CustomPainter {
     final brush = Paint()
       ..strokeWidth = 1.6
       ..strokeCap = StrokeCap.round;
-    if (lo < 0 && hi > 0) {
+    if (lo < 0 &&
+        hi > 0 &&
+        (kind == 'line' ||
+            kind == 'column' ||
+            kind == 'area' ||
+            kind == 'winLoss')) {
       brush.color = color.withValues(alpha: .28);
       canvas.drawLine(Offset(area.left, y(0)), Offset(area.right, y(0)), brush);
     }
@@ -57,6 +62,34 @@ class GridPlot extends CustomPainter {
       Colors.amber,
       Colors.brown,
     ];
+    if (kind == 'pie' || kind == 'doughnut') {
+      final radius = area.shortestSide / 2;
+      final rings = kind == 'pie' ? 1 : lines.length;
+      for (var k = 0; k < rings; k++) {
+        final points = lines[k];
+        final sum = points.whereType<num>().fold(0.0, (v, n) => v + n.abs());
+        if (!sum.isFinite || sum == 0) continue;
+        final pie = kind == 'pie';
+        final thickness = radius * .62 / rings;
+        final rect = Rect.fromCircle(
+          center: area.center,
+          radius: pie ? radius : radius - (k + .5) * thickness,
+        );
+        brush
+          ..strokeCap = StrokeCap.butt
+          ..style = pie ? PaintingStyle.fill : PaintingStyle.stroke
+          ..strokeWidth = thickness;
+        var start = -math.pi / 2;
+        for (final (i, n) in points.indexed) {
+          if (n is! num || n == 0) continue;
+          brush.color = i == 0 ? color : palette[(i - 1) % palette.length];
+          final arc = n.abs() / sum * math.pi * 2;
+          canvas.drawArc(rect, start, arc, pie, brush);
+          start += arc;
+        }
+      }
+      return;
+    }
     for (final (i, points) in lines.indexed) {
       brush.color = i == 0 ? color : palette[(i - 1) % palette.length];
       Offset? last;
@@ -66,12 +99,36 @@ class GridPlot extends CustomPainter {
           continue;
         }
         final n = point.toDouble();
-        if (kind == 'line') {
+        if (kind == 'bar') {
+          final slot = area.height / count;
+          final thickness = slot * .85 / lines.length;
+          final top = area.top + (j + .075) * slot + i * thickness;
+          double x(double v) => hi == lo
+              ? area.left
+              : area.left + (v - lo) / (hi - lo) * area.width;
+          canvas.drawRect(
+            Rect.fromPoints(Offset(x(0), top), Offset(x(n), top + thickness)),
+            brush,
+          );
+        } else if (kind == 'line' || kind == 'area') {
           final x = count == 1
               ? area.center.dx
               : area.left + area.width * j / (count - 1);
           final next = Offset(x, y(n));
-          if (last != null) canvas.drawLine(last, next, brush);
+          if (last != null) {
+            if (kind == 'area') {
+              canvas.drawPath(
+                Path()
+                  ..moveTo(last.dx, y(0))
+                  ..lineTo(last.dx, last.dy)
+                  ..lineTo(next.dx, next.dy)
+                  ..lineTo(next.dx, y(0))
+                  ..close(),
+                Paint()..color = brush.color.withValues(alpha: .28),
+              );
+            }
+            canvas.drawLine(last, next, brush);
+          }
           if (count < 42 || last == null) canvas.drawCircle(next, 1.5, brush);
           last = next;
         } else {

@@ -274,6 +274,18 @@ class _NativeDeckScreenState extends State<NativeDeckScreen>
   Map<String, dynamic>? textEdit;
   String textHeading = 'Текст', textInitial = '';
   Map get formatPatch => textEdit?['format'] as Map? ?? const {};
+  TextRange? get formatRange {
+    if (textEdit?['selection'] case [int start, int end]) {
+      if (start >= 0 && start < end && end <= deckText.text.length) {
+        return TextRange(start:start,end:end);
+      }
+    }
+    if (formatPatch.isNotEmpty) return null;
+    final selected=deckText.selection;
+    return selected.isValid && !selected.isCollapsed
+        ? TextRange(start:selected.start,end:selected.end) : null;
+  }
+
   Map get baseFormat {
     final edit = textEdit;
     if (edit == null || edit['action'] != 'edit_text') return const {};
@@ -281,7 +293,10 @@ class _NativeDeckScreenState extends State<NativeDeckScreen>
     if (i < 0 || i >= slides.length) return const {};
     final shapes = (slides[i]['shapes'] as List? ?? const []).whereType<Map>();
     final active = shapes.where((s) => s['id'] == edit['shape']).firstOrNull;
-    return active?['textStyle'] as Map? ?? const {};
+    final base = active?['textStyle'] as Map? ?? const {};
+    final range = formatRange;
+    if (range == null || deckText.text != textInitial) return base;
+    return selectedDeckStyle(base,range);
   }
 
   bool get textDraftDirty => textEdit != null &&
@@ -291,8 +306,12 @@ class _NativeDeckScreenState extends State<NativeDeckScreen>
   void changeFormat(Map<String, dynamic> patch) {
     if (textEdit == null || busy) return;
     setState(() {
-      textEdit = Map.of(textEdit!)..remove('format');
-      if (patch.isNotEmpty) textEdit!['format'] = patch;
+      final range = formatRange;
+      textEdit = Map.of(textEdit!)..remove('format')..remove('selection');
+      if (patch.isNotEmpty) {
+        textEdit!['format'] = patch;
+        if(range != null) textEdit!['selection'] = [range.start, range.end];
+      }
     });
     queueDraft();
   }
@@ -527,24 +546,39 @@ class _NativeDeckScreenState extends State<NativeDeckScreen>
             ),
           )
         else ...[
-          for (final (label, effect) in [
-            ('Появление', 'appear'),
-            ('Плавное появление', 'fade'),
-            ('Приближение', 'zoom'),
-            ('Без анимации', 'none'),
+          for (final (label, effect, direction) in [
+            ('Появление', 'appear', null),
+            ('Плавное появление', 'fade', null),
+            ('Приближение', 'zoom', null),
+            ('Вылет слева', 'fly', 'l'),
+            ('Вылет справа', 'fly', 'r'),
+            ('Вылет сверху', 'fly', 't'),
+            ('Вылет снизу', 'fly', 'b'),
+            ('Без анимации', 'none', null),
           ])
             EditorTool(
               label,
-              (step?['effect'] ?? 'none') == effect
+              (step?['effect'] ?? 'none') == effect && (direction == null || direction == step?['direction'])
                   ? Icons.check
                   : Icons.play_arrow,
-              onPressed: busy || (step?['effect'] ?? 'none') == effect
+              onPressed: busy || ((step?['effect'] ?? 'none') == effect &&
+                      (direction == null || direction == step?['direction']))
                   ? null
                   : () => editObject({
                       'action': 'object_animation',
                       'effect': effect,
+                      'direction': ?direction,
                     }),
             ),
+          if (step != null && step['effect'] != 'appear')
+            EditorTool('Длительность', Icons.timer_outlined, children: [
+              for (final (label, ms) in [('0,25 с',250),('0,5 с',500),('1 с',1000),('2 с',2000)])
+                EditorTool(label, step['ms'] == ms ? Icons.check : Icons.timelapse,
+                  onPressed: busy || step['ms'] == ms ? null : () => editObject({
+                    'action':'object_animation', 'effect': step['effect'],
+                    'direction': ?step['direction'], 'ms':ms,
+                  })),
+            ]),
         ],
       ],
     );
@@ -1297,6 +1331,7 @@ class _NativeDeckScreenState extends State<NativeDeckScreen>
                 text: text,
                 base: draft && text != textInitial ? (Map.of(style)..remove('runs')) : style,
                 patch: draft || shape['draft'] == true ? formatPatch : const {},
+                range: (draft || shape['draft'] == true) && formatPatch.isNotEmpty ? formatRange : null,
                 scale: width / pageW,
                 colors: colors,
                 ink: ink,
@@ -1320,9 +1355,17 @@ class _NativeDeckScreenState extends State<NativeDeckScreen>
             milliseconds: (effect['ms'] as int? ?? 500).clamp(0, 2500),
           ),
           child: content,
-          builder: (_, t, body) => effect['effect'] == 'zoom'
-              ? Transform.scale(scale: t, child: body)
-              : Opacity(opacity: t, child: body),
+          builder: (_, t, body) {
+            if (effect['effect'] == 'zoom') return Transform.scale(scale: t, child: body);
+            if (effect['effect'] == 'fly') {
+              final offset = switch (effect['direction']) {
+                'l' => Offset(-x-w,0), 'r' => Offset(width-x,0),
+                't' => Offset(0,-y-h), _ => Offset(0,height-y),
+              };
+              return Visibility(visible: t>0, child: Transform.translate(offset:offset*(1-t),child:body));
+            }
+            return Opacity(opacity: t, child: body);
+          },
         );
       }
     }
@@ -1448,7 +1491,7 @@ class _NativeDeckScreenState extends State<NativeDeckScreen>
                 TextField(
                   key: const Key('deck-text-input'),
                   controller: deckText,
-                  readOnly: busy,
+                  readOnly: busy || textEdit?['selection'] != null,
                   minLines: 2,
                   maxLines: 4,
                   decoration: InputDecoration(
@@ -1478,6 +1521,7 @@ class _NativeDeckScreenState extends State<NativeDeckScreen>
                 ),
                 if (textEdit != null && textEdit!['action'] != 'edit_notes')
                   DeckTextFormat(
+                    selected: formatRange != null,
                     base: baseFormat,
                     patch: formatPatch,
                     onChange: busy ? null : changeFormat,

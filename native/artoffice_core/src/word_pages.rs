@@ -158,6 +158,14 @@ impl Pages {
                 .ok_or("Outside page")
         };
         let (x, y) = (fraction("x")? * page.w, fraction("y")? * page.h);
+        if let Some((StoryRef::Body, path, row, column)) = self.layout.cell_at(current, x, y)
+            && let [block] = path.0.as_slice()
+        {
+            return serde_json::to_vec(
+                &json!({"block": block,"cursor":0,"row":row,"column":column}),
+            )
+            .map_err(|e| e.to_string());
+        }
         let pos = self.layout.hit(current, x, y, StoryRef::Body);
         let answer = pos
             .as_ref()
@@ -280,6 +288,33 @@ mod tests {
     }
     fn value(s: &mut Sessions, data: &[u8], req: Value) -> Value {
         serde_json::from_slice(&command(data, &req, s).unwrap()).unwrap()
+    }
+    #[test]
+    fn tables_match_printed_cell_even_when_empty() {
+        let mut doc = Document::new();
+        doc.body = vec![Arc::new(Block::Table(wordcraft_doc::Table::new(
+            2, 3, 420.,
+        )))];
+        let mut pages = Pages::open(&wordcraft_docx::write(&doc).unwrap()).unwrap();
+        pages.paginate(&json!({})).unwrap();
+        let p = &pages.layout.pages[0];
+        let mut count = 0;
+        for item in &p.items {
+            if let wordcraft_layout::Placed::Cell {
+                rect, row, cell, ..
+            } = item
+            {
+                let hit = pages
+                    .hit(&json!({"page":0,"x":(rect.x+rect.w/2.)/p.w,"y":(rect.y+rect.h/2.)/p.h}))
+                    .unwrap();
+                assert_eq!(
+                    serde_json::from_slice::<Value>(&hit).unwrap(),
+                    json!({"block":0,"row":row,"column":cell,"cursor":0})
+                );
+                count += 1;
+            }
+        }
+        assert_eq!(count, 6);
     }
     #[test]
     fn page_break_caret_and_touch_use_the_same_utf16_positions() {

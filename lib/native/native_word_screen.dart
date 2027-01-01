@@ -1156,7 +1156,13 @@ class _NativeWordScreenState extends State<NativeWordScreen>
           'Оглавление': EditorTool('Оглавление', Icons.format_list_bulleted,
             builder: (_) {
               final hasHeadings = textIndex.headings.any((h)=>h.level<3);
-              if(review['hasToc']==true) return const UiText('Оглавление уже есть в документе');
+              if (review['hasToc'] == true) {
+                if (review['canUpdateToc'] != true) return const UiText('Это оглавление доступно только для чтения.');
+                if (!hasHeadings) return const UiText('Нет заголовков уровней 1–3');
+                return FilledButton(onPressed: busy || !pageEditable || tracking ? null
+                    : () => editReference(null, {'action':'update_toc'}),
+                  child: const UiText('Обновить оглавление'));
+              }
               if(!hasHeadings) return const UiText('Нет заголовков уровней 1–3');
               return FilledButton(onPressed: busy || !pageEditable ? null
                   : ()=>editReference(null,{'action':'insert_toc','text':tr(context,'Оглавление')}),
@@ -1482,6 +1488,25 @@ class _NativeWordScreenState extends State<NativeWordScreen>
 
   Future<void> _editOnPage(WordPageHit hit) async {
     if (!paged || busy || operationPending) return;
+    if (hit.cell case final cell?) {
+      Map<String,dynamic>? command;
+      await guarded(() async {
+        final index = textIndex.positionOf(hit.block);
+        if (index == null) return;
+        final block = blocks[index];
+        final rows = block['cells'];
+        if (block['tableEditable'] != true || rows is! List ||
+            cell.row < 0 || cell.row >= rows.length ||
+            cell.column < 0 || cell.column >= (rows[cell.row] as List).length) {
+          inform('Эта таблица доступна только для чтения.');
+          return;
+        }
+        await WordTable(block: block, edit: (cmd) => command = cmd)
+            .openCell(context, cell.row, cell.column, rows[cell.row][cell.column] as String);
+      });
+      if (mounted && command != null) await editTable(hit.block, command!);
+      return;
+    }
     if (hit.block == activeBlock) {
       inline.selection = TextSelection.collapsed(offset: hit.cursor.clamp(0, inline.text.length));
       inlineFocus.requestFocus();
@@ -1492,7 +1517,8 @@ class _NativeWordScreenState extends State<NativeWordScreen>
       if (index == null) return;
       final block = blocks[index];
       if (!canType(block)) {
-        // Tables and embedded objects have dedicated controls in the text view.
+        if (block.containsKey('cells')) return;
+        // Embedded objects have dedicated controls in the text view.
         setState(() {
           paged = false;
           selectedBlock = navigationTarget = hit.block;

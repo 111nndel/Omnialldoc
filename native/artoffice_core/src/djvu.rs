@@ -1,5 +1,6 @@
 //! Self-contained DjVu books. Reuse the page worker protocol without converting
 //! a book into a PDF or decoding pages that the reader hasn't visited.
+mod create;
 mod disk;
 mod edit;
 use super::{AcResult, MAX_INPUT_BYTES, decode, protect};
@@ -129,30 +130,33 @@ fn open(data: &[u8], req: &Value, sessions: &mut Sessions) -> Result<Vec<u8>, St
     } else {
         Book::Editable(reader_document(data)?)
     };
-    let doc = book.inner();
-    let count = doc.page_count();
+    let count = book.count();
     let mut pages = Vec::with_capacity(count);
     for index in 0..count {
-        let p = doc.page(index).map_err(|e| e.to_string())?;
-        let (width, height) = dimensions(p);
+        let (width, height, dpi) = book.geometry(index)?;
         if width == 0 || height == 0 || u64::from(width) * u64::from(height) > MAX_SOURCE_PIXELS {
             return Err("Invalid DjVu dimensions".into());
         }
-        pages.push(json!({"width":width,"height":height,"dpi":p.dpi()}));
+        pages.push(json!({"width":width,"height":height,"dpi":dpi}));
     }
     let mut bookmarks = vec![];
-    let limited = outline(
-        doc.bookmarks(),
-        0,
-        &PageLinks::from_inner(doc),
-        &mut bookmarks,
-    );
+    let limited = book.catalog().is_some_and(|doc| {
+        outline(
+            doc.bookmarks(),
+            0,
+            &PageLinks::from_inner(doc),
+            &mut bookmarks,
+        )
+    });
     let id = sessions
         .next
         .checked_add(1)
         .filter(|n| *n <= i64::MAX as u64)
         .ok_or("Session IDs exhausted")?;
-    let meta = doc.metadata().ok().flatten().unwrap_or_default();
+    let meta = book
+        .catalog()
+        .and_then(|doc| doc.metadata().ok().flatten())
+        .unwrap_or_default();
     let result=serde_json::to_vec(&json!({"session":id,"pageCount":count,"summary":{
         "type":"djvu","engine":"djvu-rs","title":meta.title,"author":meta.author,"canCopy":true,"pages":pages,"bookmarks":bookmarks,"outlineLimited":limited
     }})).map_err(|e|e.to_string())?;
@@ -301,14 +305,14 @@ fn matching_zones(
     }
 }
 
-fn find(doc: &DjVuDocument, paged: bool, req: &Value) -> Result<Vec<u8>, String> {
+fn find(book: &mut Book, req: &Value) -> Result<Vec<u8>, String> {
     let query = fold(req["query"].as_str().ok_or("Missing query")?);
     if query.is_empty() || query.len() > 2048 {
         return Err("Invalid query".into());
     }
     let mut next = req["start"]
         .as_u64()
-        .filter(|&n| n < doc.page_count() as u64)
+        .filter(|&n| n < book.count() as u64)
         .ok_or("Invalid start")? as usize;
     let limit = req["limit"]
         .as_u64()
@@ -317,22 +321,26 @@ fn find(doc: &DjVuDocument, paged: bool, req: &Value) -> Result<Vec<u8>, String>
     let mut hits = vec![];
     let mut incomplete = false;
     // Yield to the same worker's pending raster and navigation requests regularly.
-    let until = (next + 8).min(doc.page_count());
+    let until = (next + 8).min(book.count());
     let start = std::time::Instant::now();
     while next < until && hits.len() < limit {
         let index = next;
         next += 1;
-        let page = doc.page(index).map_err(|e| e.to_string())?;
-        // The text decoder materializes all compressed chunks for this page.
-        // On mapped books let those chunks go after each result.
+        // Avoid retaining mapped chunks or displacing the current page's raster.
         let temp;
-        let page = if paged {
-            temp = page.clone();
-            &temp
-        } else {
-            page
+        let single;
+        let page = match book {
+            Book::Paged { catalog, .. } => {
+                temp = catalog.page(index).map_err(|e| e.to_string())?.clone();
+                &temp
+            }
+            Book::Indexed { scans, file, .. } => {
+                single = scans[index].read(file)?;
+                single.inner().page(0).map_err(|e| e.to_string())?
+            }
+            Book::Editable(doc) => doc.inner().page(index).map_err(|e| e.to_string())?,
         };
-        match page.text_layer() {
+        match page.text_layer_shared() {
             Ok(Some(layer)) if !layer.text.trim().is_empty() => {
                 if fold(&layer.text).contains(&query) {
                     let before = hits.len();
@@ -356,6 +364,12 @@ fn find(doc: &DjVuDocument, paged: bool, req: &Value) -> Result<Vec<u8>, String>
 
 fn command(bytes: &[u8], req: &Value, sessions: &mut Sessions) -> Result<Vec<u8>, String> {
     let op = req["op"].as_str().ok_or("Missing operation")?;
+    if op == "photo" {
+        return create::photo(bytes);
+    }
+    if op == "bundle" {
+        return create::bundle(bytes, req);
+    }
     if op == "open" {
         return open(bytes, req, sessions);
     }
@@ -376,7 +390,7 @@ fn command(bytes: &[u8], req: &Value, sessions: &mut Sessions) -> Result<Vec<u8>
         return result;
     }
     if op == "find" {
-        return find(book.inner(), matches!(book, Book::Paged { .. }), req);
+        return find(book, req);
     }
     let i = req["page"]
         .as_u64()
@@ -509,7 +523,7 @@ mod tests {
         assert_eq!(w, 1000);
         assert!(u64::from(w) * u64::from(h) <= MAX_PIXELS);
         command(&fixture("slow"), &open, &mut s).unwrap();
-        assert!(s.books[&token].inner().render_cache_bytes() <= TOTAL_CACHE_BYTES / 2);
+        assert!(s.books[&token].catalog().unwrap().render_cache_bytes() <= TOTAL_CACHE_BYTES / 2);
         assert!(command(&book, &open, &mut s).is_err());
     }
 
@@ -662,8 +676,7 @@ mod tests {
             let saved = parse(&output).unwrap();
             let hits: Value = serde_json::from_slice(
                 &find(
-                    saved.inner(),
-                    false,
+                    &mut Book::Editable(parse(&output).unwrap()),
                     &json!({"query":"Привет","start":0,"limit":5}),
                 )
                 .unwrap(),

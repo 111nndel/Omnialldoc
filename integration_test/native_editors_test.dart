@@ -449,7 +449,7 @@ void main() {
     expect(second.image.take(4), [137, 80, 78, 71]);
     final caret = second.caret!;
     final hit = await pages.wordHit(1, caret[0], (caret[1] + caret[3]) / 2);
-    expect(hit, (block: 1, cursor: 2));
+    expect(hit, (block: 1, cursor: 2, cell: null));
     await pages.closeWordPages();
 
     await tester.pumpWidget(

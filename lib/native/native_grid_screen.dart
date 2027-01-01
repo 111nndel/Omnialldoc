@@ -482,7 +482,10 @@ class _NativeGridScreenState extends State<NativeGridScreen>
         FormatException(message: 'Too many rules') => 'На листе уже 256 правил подсветки.',
         FormatException(message: 'Invalid conditional text') => 'Введите текст без управляющих символов.',
         FormatException(message: 'Overlapping validation') => 'У диапазона уже есть другое правило проверки.',
-        FormatException(message: 'Missing validation') => 'Для этого диапазона нет правила целых чисел.',
+        FormatException(message: 'Missing validation') => 'У диапазона нет правила проверки.',
+        FormatException(message: 'Value outside list') => 'Выберите значение из списка.',
+        FormatException(message: 'Number outside allowed range') => 'Введите число в разрешённых границах.',
+        FormatException(message: 'Invalid text length') => 'Длина текста вне разрешённых границ.',
         FormatException(message: 'Integer outside allowed range') => 'Введите целое число в разрешённых границах.',
         FormatException(message: 'No editable matches') => 'Совпадений не найдено',
         FormatException(message: 'Too many matches; narrow the search') => 'Слишком много совпадений — уточните запрос',
@@ -2598,8 +2601,10 @@ class _NativeGridScreenState extends State<NativeGridScreen>
             builder: (_) {
               final range = selectedRange;
               final bounds = layout.integerRules[range.address];
+              final rule = layout.validationRules[range.address];
               return GridReview(
-                key: ValueKey((sheetIndex, range.address, bounds)),
+                key: ValueKey((sheetIndex, range.address, bounds, rule)),
+                rule: rule,
                 address: range.address,
                 bounds: bounds,
                 blocked: rangeBlockReason(range),
@@ -3155,7 +3160,27 @@ class _NativeGridScreenState extends State<NativeGridScreen>
                                 ),
                               ),
                             ),
-                            if (!inputFocus.hasFocus)
+                            if ((!inputFocus.hasFocus && !inputDirty &&
+                                sheets.isNotEmpty && sheets[sheetIndex]['protected'] != true
+                                ? layout.optionsAt(selected) : null) case final List<String> options)
+                              PopupMenuButton<String>(
+                                key: const Key('cell-dropdown'),
+                                enabled: !busy,
+                                tooltip: tr(context, 'Выберите значение из списка.'),
+                                icon: const Icon(Icons.arrow_drop_down_circle_outlined),
+                                itemBuilder: (_) => [
+                                  for (final option in options)
+                                    PopupMenuItem(value: option, child: Text(option)),
+                                ],
+                                onSelected: (value) {
+                                  if (busy || inputDirty || layout.optionsAt(selected)?.contains(value) != true) return;
+                                  input.text = value.startsWith("'") || value.startsWith('=') ||
+                                      num.tryParse(value) != null && value.startsWith('0') && value.length > 1
+                                      ? "'$value" : value;
+                                  commit();
+                                },
+                              )
+                            else if (!inputFocus.hasFocus)
                               const Padding(
                                 padding: EdgeInsets.symmetric(horizontal: 12),
                                 child: UiText(

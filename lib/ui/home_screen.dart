@@ -1,6 +1,7 @@
 import '../capture/capture_platform.dart';
 import '../capture/capture_screen.dart';
 import '../native/grid_clipboard.dart';
+import '../native/djvu_photos.dart';
 import '../platform/application_storage.dart';
 import '../platform/stored_choice.dart';
 import '../platform/document_files.dart';
@@ -429,7 +430,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> chooseKind() async {
-    final kind = await showModalBottomSheet<EditorKind>(
+    final kind = await showModalBottomSheet<Object>(
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
@@ -460,6 +461,11 @@ class _HomeScreenState extends State<HomeScreen> {
                       onTap: () => Navigator.pop(context, k),
                     ),
                   ),
+                ListTile(
+                  leading: const Icon(Icons.add_photo_alternate_outlined),
+                  title: const UiText('Создать DjVu из фото'),
+                  onTap: () => Navigator.pop(context, 'photos'),
+                ),
               ],
             ),
           ),
@@ -467,7 +473,14 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
     );
     if (kind == null || !mounted) return;
-    await pickFile(kind);
+    if (kind is EditorKind) {
+      await pickFile(kind);
+    } else if (kind == 'photos') {
+      final bytes = await createDjvuPhotos(context);
+      if (mounted && bytes != null) {
+        await open(EditorKind.djvu, launch: EditorLaunch(bytes: bytes, name: 'Scan.djvu'));
+      }
+    }
   }
 
   Future<void> pickFile(EditorKind kind) async {

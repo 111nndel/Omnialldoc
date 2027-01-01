@@ -290,6 +290,61 @@ fn layer(page: &djvu_rs::Page<'_>, req: &Value) -> Result<TextLayer, String> {
     })
 }
 
+// Only change the three orientation bits of a validated INFO chunk. No
+// raster recompression or rewriting of shared dictionaries, outlines or text.
+fn turn(doc: &Document, data: &[u8], req: &Value, op: &str) -> Result<Vec<u8>, String> {
+    let mut copy = data.to_vec();
+    let pages = range(doc, req)?;
+    let angle = match op {
+        "rotate_cw" => 1,
+        "rotate_ccw" => 3,
+        _ => 2,
+    };
+    let flags = [1, 5, 2, 6];
+    let mut expected = Vec::new();
+    for i in pages.clone() {
+        let r = doc.inner().page_byte_range(i).ok_or("Missing page range")?;
+        let raw = data
+            .get(r.start as usize..r.end as usize)
+            .ok_or("Invalid page range")?;
+        let form = raw.strip_prefix(b"AT&T").unwrap_or(raw);
+        let page = doc.inner().page(i).map_err(message)?;
+        let info = page
+            .raw_chunk(b"INFO")
+            .filter(|v| v.len() >= 10)
+            .ok_or("Missing DjVu orientation")?;
+        if !form.starts_with(b"FORM")
+            || form.get(8..16) != Some(b"DJVUINFO")
+            || form.get(20..30) != info.get(..10)
+        {
+            return Err("Unsupported DjVu page layout".into());
+        }
+        let old = match page.rotation() {
+            Rotation::None => 0,
+            Rotation::Cw90 => 1,
+            Rotation::Rot180 => 2,
+            Rotation::Ccw90 => 3,
+        };
+        let next = (old + angle) % 4;
+        copy[r.end as usize - form.len() + 29] = (info[9] & !7) | flags[next];
+        expected.push(
+            [
+                Rotation::None,
+                Rotation::Cw90,
+                Rotation::Rot180,
+                Rotation::Ccw90,
+            ][next],
+        );
+    }
+    let saved = parse(&copy)?;
+    for (i, orientation) in pages.zip(expected) {
+        if saved.inner().page(i).map_err(message)?.rotation() != orientation {
+            return Err("Invalid DjVu rotation".into());
+        }
+    }
+    Ok(copy)
+}
+
 pub(super) fn create(doc: &Document, input: &[u8], req: &Value) -> Result<Vec<u8>, String> {
     if req["op"] == "exportPdf" {
         return pdf(doc, req);
@@ -304,20 +359,38 @@ pub(super) fn create(doc: &Document, input: &[u8], req: &Value) -> Result<Vec<u8
     if op != "merge" && !extra.is_empty() {
         return Err("Unexpected second document".into());
     }
+    if matches!(op, "rotate_cw" | "rotate_ccw" | "rotate_180") {
+        return turn(doc, data, req, op);
+    }
     if matches!(op, "merge" | "remove" | "extract") {
         return organize(doc, data, extra, op, req);
     }
     let mut edit = DjVuDocumentMut::from_bytes(data).map_err(message)?;
-    let mut check = None;
+    let mut checks = vec![];
     match op {
-        "ocr" => {
-            let index = *range(doc, req)?.start();
-            let text = layer(&doc.page(index).map_err(message)?, req)?;
-            edit.page_mut(index)
-                .map_err(message)?
-                .set_text_layer(&text)
-                .map_err(message)?;
-            check = Some((index, text.text));
+        "ocr" | "ocr_batch" => {
+            let changes = if op == "ocr" {
+                std::slice::from_ref(req)
+            } else {
+                req["changes"]
+                    .as_array()
+                    .filter(|v| (1..=16).contains(&v.len()))
+                    .ok_or("Invalid OCR batch")?
+                    .as_slice()
+            };
+            let mut seen = std::collections::BTreeSet::new();
+            for change in changes {
+                let index = *range(doc, change)?.start();
+                if !seen.insert(index) {
+                    return Err("Repeated OCR page".into());
+                }
+                let text = layer(&doc.page(index).map_err(message)?, change)?;
+                edit.page_mut(index)
+                    .map_err(message)?
+                    .set_text_layer(&text)
+                    .map_err(message)?;
+                checks.push((index, text.text));
+            }
         }
         "metadata" => {
             let mut meta = doc.inner().metadata().map_err(message)?.unwrap_or_default();
@@ -340,7 +413,7 @@ pub(super) fn create(doc: &Document, input: &[u8], req: &Value) -> Result<Vec<u8
     if saved.page_count() != doc.page_count() {
         return Err("Missing pages".into());
     }
-    if let Some((index, text)) = check {
+    for (index, text) in checks {
         if saved
             .page(index)
             .map_err(message)?

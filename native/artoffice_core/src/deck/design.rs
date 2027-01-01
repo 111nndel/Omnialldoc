@@ -51,7 +51,7 @@ pub(super) fn resolved_fill(
 }
 
 fn supported(effect: &str) -> bool {
-    matches!(effect, "appear" | "fade" | "zoom")
+    matches!(effect, "appear" | "fade" | "zoom" | "fly")
 }
 
 // Only replace a single whole-object entrance. Never discard an imported sequence.
@@ -72,6 +72,7 @@ fn simple(a: &Animation) -> bool {
         && a.smooth_start == 0.0
         && a.smooth_end == 0.0
         && a.bounce_end == 0.0
+        && (a.effect != "fly" || matches!(a.option.as_str(), "l" | "r" | "b" | "t"))
         && (a.effect != "zoom" || matches!(a.option.as_str(), "" | "in"))
 }
 
@@ -85,7 +86,9 @@ pub(super) fn entrances(slide: &Slide) -> Option<Vec<J>> {
         if !simple(a) || !ids.insert(a.shape.0) {
             return None;
         }
-        steps.push(json!({"shape":a.shape.0, "effect":a.effect, "ms":a.duration_ms}));
+        steps.push(
+            json!({"shape":a.shape.0, "effect":a.effect, "ms":a.duration_ms,"direction":a.option}),
+        );
     }
     Some(steps)
 }
@@ -119,13 +122,28 @@ pub(super) fn animate(p: &mut Presentation, index: usize, request: &J) -> Result
         return Err("Unknown entrance".into());
     }
     let info = anim::animation_info(effect, AnimClass::Entrance).ok_or("Invalid effect")?;
+    let option = if effect == "fly" {
+        request["direction"]
+            .as_str()
+            .filter(|v| matches!(*v, "l" | "r" | "b" | "t"))
+            .ok_or("Unknown animation direction")?
+    } else {
+        info.5.first().copied().unwrap_or("")
+    };
+    let duration = if let Some(ms) = request.get("ms") {
+        ms.as_u64()
+            .filter(|n| (100..=2500).contains(n))
+            .ok_or("Invalid effect duration")? as u32
+    } else {
+        info.4
+    };
     let animation = Animation {
         shape: id,
         class: info.2,
         effect: info.0.into(),
-        duration_ms: info.4,
+        duration_ms: duration,
         preset_id: Some(info.3),
-        option: info.5.first().copied().unwrap_or("").into(),
+        option: option.into(),
         ..Animation::default()
     };
     if let Some(i) = existing {
@@ -236,7 +254,10 @@ mod tests {
     #[test]
     fn slide_master_visibility_layout_and_size_survive_export() {
         let original = save(&Presentation::default()).unwrap();
-        let data = edit(&original, json!({"action":"add_shape","slide":0,"preset":"rect"}));
+        let data = edit(
+            &original,
+            json!({"action":"add_shape","slide":0,"preset":"rect"}),
+        );
         let p = load(&data).unwrap();
         let layout = p.masters[0]
             .layouts

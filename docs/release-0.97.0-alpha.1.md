@@ -1,0 +1,18 @@
+# Omnialldoc 0.97.0
+
+## What's New
+
+- Tap a cell in Pages view to change text, rows or columns. Refresh a document outline from headings at levels 1 to 3.
+- Add bar, area, pie and doughnut charts. Set drop-down lists, decimal limits and text lengths for spreadsheet cells.
+- Format selected slide text. Choose a fly-in direction and set the duration of a slide object's entrance.
+- Recognize a range of PDF or DjVu pages offline. Review the page numbers before adding searchable text. Undo the whole PDF change in one step.
+- Create a DjVu book from photos, append photos or rotate pages in a copy.
+- Open large DjVu books with independent scans by reading page headers first and loading images on demand.
+
+## Known Limitations
+
+- DOCX table editing requires a simple rectangular table. Outline updates support the app's own unlocked table of contents.
+- Spreadsheet lists use literal values up to 255 characters in total. Direct entry checks skip formulas.
+- Slide formatting applies to one selection per edit. Complex animation sequences are preserved.
+- OCR accepts up to 16 pages per batch and skips existing text. Dense scans may need shorter batches.
+- DjVu creation accepts up to 32 photos per batch. Files over 64 MiB remain read-only, up to 256 MiB.

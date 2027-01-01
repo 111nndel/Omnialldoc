@@ -4,6 +4,23 @@ import '../l10n/app_strings.dart';
 import '../ui/document_colors.dart';
 import '../ui/editor_tools.dart' show officeColors;
 
+Map selectedDeckStyle(Map base, TextRange selection) {
+  final runs = base['runs'];
+  if (runs is! List) return base;
+  Map? common;
+  var start = 0;
+  for (final entry in runs) {
+    if (entry case [int end, Map props]) {
+      if (end > selection.start && start < selection.end && start < end) {
+        common ??= Map.of(props);
+        common.removeWhere((k, v) => props[k] != v);
+      }
+      start = end;
+    }
+  }
+  return common ?? base;
+}
+
 /// Formatting is a patch, so changing one attribute of a mixed block never
 /// replaces its other attributes or freezes an inherited theme colour.
 class DeckTextFormat extends StatelessWidget {
@@ -12,9 +29,11 @@ class DeckTextFormat extends StatelessWidget {
     required this.base,
     required this.patch,
     required this.onChange,
+    this.selected = false,
   });
 
   final Map base, patch;
+  final bool selected;
   final ValueChanged<Map<String, dynamic>>? onChange;
 
   void change(String key, Object value) {
@@ -87,9 +106,15 @@ class DeckTextFormat extends StatelessWidget {
       onExpansionChanged: (open) {
         if (open) FocusManager.instance.primaryFocus?.unfocus();
       },
-      title: const UiText('Оформление всего блока'),
+      title: UiText(
+        selected ? 'Оформление выделения' : 'Оформление всего блока',
+      ),
       expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (selected && patch.isNotEmpty)
+          const UiText(
+            'Примените или отмените оформление, чтобы продолжить ввод.',
+          ),
         Wrap(
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
@@ -204,15 +229,17 @@ class DeckStyledText extends StatelessWidget {
     required this.colors,
     required this.ink,
     required this.surface,
+    this.range,
   });
   final String text;
+  final TextRange? range;
   final Map base, patch;
   final double scale;
   final DocumentColors colors;
   final Color ink, surface;
 
-  TextStyle _style(Map original) {
-    final style = {...original, ...patch};
+  TextStyle _style(Map original, {bool apply = true}) {
+    final style = {...original, if (apply) ...patch};
     final rgb = DocumentColors.explicitRgb(style['color']);
     final pt = (style['size'] as num?)?.toDouble() ?? 19;
     return TextStyle(
@@ -227,7 +254,13 @@ class DeckStyledText extends StatelessWidget {
   }
 
   List<InlineSpan>? _runs() {
-    final runs = base['runs'];
+    final runs =
+        base['runs'] ??
+        (range == null
+            ? null
+            : [
+                [text.length, base],
+              ]);
     if (runs is! List || runs.isEmpty) return null;
     final result = <InlineSpan>[];
     var start = 0;
@@ -235,9 +268,21 @@ class DeckStyledText extends StatelessWidget {
       if (item case [int end, Map props]
           when end >= start && end <= text.length) {
         if (end > start) {
-          result.add(
-            TextSpan(text: text.substring(start, end), style: _style(props)),
-          );
+          final a = range?.start.clamp(start, end) ?? start;
+          final b = range?.end.clamp(start, end) ?? end;
+          void piece(int from, int to, bool apply) {
+            if (to > from)
+              result.add(
+                TextSpan(
+                  text: text.substring(from, to),
+                  style: _style(props, apply: apply),
+                ),
+              );
+          }
+
+          piece(start, a, false);
+          piece(a, b, true);
+          piece(b, end, false);
         }
         start = end;
       } else {

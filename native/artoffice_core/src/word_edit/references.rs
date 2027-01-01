@@ -69,7 +69,7 @@ pub(crate) fn summary(doc: &Document) -> J {
             "author":short(author(s)),"year":short(&s.year),"usable":valid_tag(&s.tag)})
         })
         .collect();
-    json!({"sources":sources,"moreSources":doc.sources.len()>MAX_LIST,"comments":comments,"footnotes":notes,"more":more,"hasToc":has_toc})
+    json!({"sources":sources,"moreSources":doc.sources.len()>MAX_LIST,"comments":comments,"footnotes":notes,"more":more,"hasToc":has_toc,"canUpdateToc":has_toc && toc_range(doc).is_some()})
 }
 
 fn contains_toc(p: &Paragraph) -> bool {
@@ -80,14 +80,55 @@ fn contains_toc(p: &Paragraph) -> bool {
         })
 }
 
-fn insert_toc(doc: &mut Document, title: &str) -> Result<(), String> {
+const TOC_CODE: &str = r#"TOC \o "1-3" \n \u"#;
+
+// Only replace cached entries of the single, unlocked mobile outline. Leave
+// custom instructions, embedded links, section breaks and tracked edits alone.
+fn toc_range(doc: &Document) -> Option<std::ops::Range<usize>> {
+    let mut found = doc.body.iter().enumerate().filter_map(|(i, b)| {
+        let p = b.as_para()?;
+        contains_toc(p).then_some((i, p))
+    });
+    let (i, head) = found.next()?;
+    if found.next().is_some()
+        || head.props.style.as_deref() != Some("TOCHeading")
+        || !matches!(head.objects.as_slice(), [InlineObject::Field{ instr, locked:false, .. }] if instr.trim()==TOC_CODE)
+    {
+        return None;
+    }
+    let mut end = i + 1;
+    while let Some(p) = doc.body.get(end).and_then(|b| b.as_para()) {
+        let style = p.props.style.as_deref().unwrap_or("");
+        if !style.starts_with("TOC") {
+            break;
+        }
+        if !matches!(style, "TOC1" | "TOC2" | "TOC3")
+            || !editable(p)
+            || p.section.is_some()
+            || p.props.fmt_change.is_some()
+            || p.text.contains('\t')
+        {
+            return None;
+        }
+        end += 1;
+    }
+    (end > i + 1).then_some(i + 1..end)
+}
+
+fn insert_toc(doc: &mut Document, title: &str, refresh: bool) -> Result<(), String> {
+    let target = if refresh {
+        toc_range(doc).ok_or("Unsupported table of contents")?
+    } else {
+        0..0
+    };
+
     let mut head = Paragraph::with_text(title, CharProps::default()).styled("TOCHeading");
     // WordCraft wraps the contiguous TOC1..TOC3 paragraphs in this field.
     // The mobile text preview has no page layout, so omit page numbers.
     head.insert_object(
         head.len(),
         InlineObject::Field {
-            instr: r#"TOC \o "1-3" \n \u"#.into(),
+            instr: TOC_CODE.into(),
             result: String::new(),
             locked: false,
             dirty: false,
@@ -99,7 +140,10 @@ fn insert_toc(doc: &mut Document, title: &str) -> Result<(), String> {
     .map_err(|e| e.to_string())?;
     let mut entries = vec![Arc::new(Block::Para(head))];
     let mut styles = HashMap::new();
-    for block in &doc.body {
+    for (i, block) in doc.body.iter().enumerate() {
+        if refresh && (target.start - 1..target.end).contains(&i) {
+            continue;
+        }
         let Some(p) = block.as_para() else { continue };
         if contains_toc(p) {
             return Err("A table of contents already exists".into());
@@ -125,7 +169,10 @@ fn insert_toc(doc: &mut Document, title: &str) -> Result<(), String> {
     if entries.len() == 1 {
         return Err("No headings at levels 1–3".into());
     }
-    doc.body.splice(0..0, entries);
+    if refresh {
+        entries.remove(0);
+    }
+    doc.body.splice(target, entries);
     Ok(())
 }
 
@@ -216,6 +263,9 @@ fn cite(doc: &mut Document, req: &J, index: usize, end: usize) -> Result<(), Str
 }
 
 pub(super) fn edit(doc: &mut Document, req: &J, action: &str) -> Result<(), String> {
+    if action == "update_toc" {
+        return insert_toc(doc, "", true);
+    }
     let mut parent = None;
     if matches!(action, "resolve_comment" | "reply_comment") {
         let id = req["id"]
@@ -266,7 +316,7 @@ pub(super) fn edit(doc: &mut Document, req: &J, action: &str) -> Result<(), Stri
         })
         .ok_or("Invalid note text")?;
     if action == "insert_toc" {
-        return insert_toc(doc, text);
+        return insert_toc(doc, text, false);
     }
     let blocks = text
         .lines()
