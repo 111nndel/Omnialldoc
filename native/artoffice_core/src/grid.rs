@@ -449,8 +449,8 @@ fn inspect_window(document: &reader::Document, req: &Json) -> Result<Vec<u8>, St
             }
         }
         if !highlights.is_empty()
-            && let Some(n) = sh.value_ref(loc).and_then(Value::as_f64)
-            && let Some(rule) = highlights.iter().find(|r| r.matches(loc, n)) {
+            && let Some(value) = sh.value_ref(loc)
+            && let Some(rule) = highlights.iter().find(|r| r.matches(loc, value)) {
                 record["conditionalFill"] = json!(rule.color);
         }
         record["style"] = style_data.clone();

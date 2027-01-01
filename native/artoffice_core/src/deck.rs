@@ -4,6 +4,7 @@ use std::sync::Arc;
 mod media;
 mod tables;
 mod design;
+mod formatting;
 use deckcraft_model::{
     defaults, ColorRef, Fill, Geom, LayoutType, Presentation, Rgba, Shape, ShapeId, ShapeKind,
     SlideId, TextBody, Xfrm,
@@ -141,6 +142,7 @@ fn preview(presentation: &Presentation, media: &media::MediaIndex<'_>) -> J {
     let mut slides = Vec::with_capacity(presentation.slides.len());
     let mut table_budget = 512 * 1024;
     let mut note_budget = NOTES_PREVIEW_BYTES;
+    let mut style_budget = 8192;
     for (i,slide) in presentation.slides.iter().enumerate() {
         let deletable = allow_delete(slide);
         let background = match &slide.background {
@@ -178,7 +180,8 @@ fn preview(presentation: &Presentation, media: &media::MediaIndex<'_>) -> J {
                 "canFill":can_fill(shape),
                 "canDuplicate":movable(shape) && shape.ph.is_none(),
                 "canDelete":deletable && movable(shape) && shape.ph.is_none(),
-                "editableText":shape.text.is_some() && !shape.locked,
+                "editableText":formatting::editable(shape),
+                "textStyle":formatting::preview(ctx.as_ref(),shape,&mut style_budget),
             })
         }).collect();
         let notes = slide.notes_text();
@@ -225,6 +228,12 @@ pub extern "C" fn ac_pptx_edit(data:*const u8,n:usize, request:*const u8, req_le
         let text=value.get("text").and_then(J::as_str).unwrap_or_default();
         if text.len()>MAX_SLIDE_TEXT_BYTES {return Err("Slide text exceeds 64 KiB".into())}
         let mut p=load(bytes)?;
+        let add_formatted = |p:&mut Presentation, i, title| -> Result<(),String> {
+            let id=ShapeId(add_text(p,i,text,title)?);
+            let body=Arc::make_mut(&mut p.slides[i]).shape_mut(id)
+                .and_then(|s|s.text.as_mut()).ok_or("Missing text body")?;
+            formatting::apply(body,&value)
+        };
         match action {
             "add_table" | "edit_table" => tables::apply(&mut p, index, &value, action=="add_table")?,
             "reuse_picture" => tables::reuse(&mut p, index, &value)?,
@@ -257,13 +266,13 @@ pub extern "C" fn ac_pptx_edit(data:*const u8,n:usize, request:*const u8, req_le
                 p.slides.push(Arc::new(new));
                 if !text.is_empty() {
                     let i=p.slides.len()-1;
-                    add_text(&mut p,i,text,true)?;
+                    add_formatted(&mut p,i,true)?;
                 }
             },
             "add_text"=>{
                 if p.slides.get(index).is_none(){return Err("Slide index out of bounds".into())}
                 if text.trim().is_empty() {return Err("Text must not be empty".into())}
-                add_text(&mut p,index,text,false)?;
+                add_formatted(&mut p,index,false)?;
             },
             "insert_picture" => {
                 let slide = p.slides.get(index).ok_or("Missing slide")?;
@@ -335,8 +344,10 @@ pub extern "C" fn ac_pptx_edit(data:*const u8,n:usize, request:*const u8, req_le
                 let slide=p.slides.get_mut(index).ok_or("Slide index out of bounds")?;
                 let shape=Arc::make_mut(slide).shape_mut(ShapeId(id)).ok_or("Shape not found")?;
                 if shape.locked {return Err("Shape is locked".into())}
+                if !formatting::editable(shape) {return Err("Unsupported text object".into());}
                 let body=shape.text.as_mut().ok_or("Shape is not a text shape")?;
-                deckcraft_model::edit::replace_text(body, text);
+                formatting::replace(body, text);
+                formatting::apply(body,&value)?;
             },
             "fill_shape" | "transform_shape" => {
                 let id = value["shape"].as_u64().and_then(|n| u32::try_from(n).ok())

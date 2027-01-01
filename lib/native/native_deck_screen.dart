@@ -19,6 +19,7 @@ import 'office_format_export.dart';
 import 'picture_panel.dart';
 import 'deck_search_panel.dart';
 import 'deck_table_panel.dart';
+import 'deck_text_format.dart';
 import 'document_history.dart';
 import 'document_range_panel.dart';
 import '../ui/editor_file_title.dart';
@@ -272,7 +273,30 @@ class _NativeDeckScreenState extends State<NativeDeckScreen>
   final deckText = TextEditingController();
   Map<String, dynamic>? textEdit;
   String textHeading = 'Текст', textInitial = '';
-  bool get textDraftDirty => textEdit != null && deckText.text != textInitial;
+  Map get formatPatch => textEdit?['format'] as Map? ?? const {};
+  Map get baseFormat {
+    final edit = textEdit;
+    if (edit == null || edit['action'] != 'edit_text') return const {};
+    final i = edit['slide'] as int;
+    if (i < 0 || i >= slides.length) return const {};
+    final shapes = (slides[i]['shapes'] as List? ?? const []).whereType<Map>();
+    final active = shapes.where((s) => s['id'] == edit['shape']).firstOrNull;
+    return active?['textStyle'] as Map? ?? const {};
+  }
+
+  bool get textDraftDirty => textEdit != null &&
+      (deckText.text != textInitial || formatPatch.isNotEmpty &&
+        (textEdit!['action'] == 'edit_text' || deckText.text.trim().isNotEmpty));
+
+  void changeFormat(Map<String, dynamic> patch) {
+    if (textEdit == null || busy) return;
+    setState(() {
+      textEdit = Map.of(textEdit!)..remove('format');
+      if (patch.isNotEmpty) textEdit!['format'] = patch;
+    });
+    queueDraft();
+  }
+
   void beginText(
     String heading,
     Map<String, dynamic> request, {
@@ -1077,6 +1101,19 @@ class _NativeDeckScreenState extends State<NativeDeckScreen>
                           ? preview
                           : null,
                     ),
+                if (!presenting && textEdit?['action'] == 'add_text' &&
+                    textEdit?['slide'] == slideNumber && deckText.text.trim().isNotEmpty)
+                  _paintShape(
+                    {
+                      'draft': true, 'text': deckText.text,
+                      'rect': {'x': pageW * .08, 'y': pageH * .31, 'w': pageW * .82, 'h': pageH * .49},
+                    },
+                    w, h, colors,
+                    slide: slideNumber,
+                    interactive: false,
+                    thumbnail: !interactive,
+                    editing: false,
+                  ),
                 if (editing)
                   for (final shape in shapes)
                     if (shape['movable'] == true &&
@@ -1178,7 +1215,10 @@ class _NativeDeckScreenState extends State<NativeDeckScreen>
     }
     final fill = DocumentColors.explicitRgb(shape['fillRgb']);
     final stroke = DocumentColors.explicitRgb(shape['strokeRgb']);
-    final text = (shape['text'] ?? '').toString();
+    final draft = textEdit?['action'] == 'edit_text' &&
+        textEdit?['slide'] == slide && textEdit?['shape'] == shape['id'];
+    final text = draft ? deckText.text : (shape['text'] ?? '').toString();
+    final style = shape['textStyle'] as Map? ?? const {};
     final editable = interactive && shape['editableText'] == true;
     final id = shape['id'];
     final canDrag = editing && !busy && shape['movable'] == true && id is int;
@@ -1253,17 +1293,14 @@ class _NativeDeckScreenState extends State<NativeDeckScreen>
                 load: () => _picture(slide, id),
               ),
             if (text.isNotEmpty)
-              Align(
-                alignment: Alignment.topLeft,
-                child: Text(
-                  text,
-                  maxLines: 8,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: ink,
-                    fontSize: (width / 960 * 19).clamp(8.0, 24.0),
-                  ),
-                ),
+              DeckStyledText(
+                text: text,
+                base: draft && text != textInitial ? (Map.of(style)..remove('runs')) : style,
+                patch: draft || shape['draft'] == true ? formatPatch : const {},
+                scale: width / pageW,
+                colors: colors,
+                ink: ink,
+                surface: surface ?? colors.paper,
               ),
           ],
         ),
@@ -1411,6 +1448,7 @@ class _NativeDeckScreenState extends State<NativeDeckScreen>
                 TextField(
                   key: const Key('deck-text-input'),
                   controller: deckText,
+                  readOnly: busy,
                   minLines: 2,
                   maxLines: 4,
                   decoration: InputDecoration(
@@ -1438,6 +1476,12 @@ class _NativeDeckScreenState extends State<NativeDeckScreen>
                     ),
                   ],
                 ),
+                if (textEdit != null && textEdit!['action'] != 'edit_notes')
+                  DeckTextFormat(
+                    base: baseFormat,
+                    patch: formatPatch,
+                    onChange: busy ? null : changeFormat,
+                  ),
               ],
             ),
           ),

@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../l10n/app_strings.dart';
 import '../ui/document_colors.dart';
+import 'grid_layout.dart';
 
 class GridRules extends StatefulWidget {
   const GridRules({
@@ -15,7 +16,7 @@ class GridRules extends StatefulWidget {
 
   final String? address, blocked;
   final Map<String, dynamic> calculation;
-  final (String, double, String)? rule;
+  final GridCondition? rule;
   final ValueChanged<Map<String, dynamic>>? onApply;
 
   @override
@@ -26,9 +27,27 @@ class _GridRulesState extends State<GridRules> {
   late bool iterative = widget.calculation['iterative'] == true;
   late String iterations = (widget.calculation['iterations'] ?? 100).toString();
   late String change = (widget.calculation['change'] ?? 0.001).toString();
-  late String operator = widget.rule?.$1 ?? 'gt';
-  late String threshold = widget.rule?.$2.toString() ?? '';
-  late String color = widget.rule?.$3 ?? '#C6EFCE';
+  static const numbers = {
+    'gt': 'Больше',
+    'lt': 'Меньше',
+    'eq': 'Равно',
+    'ne': 'Не равно',
+    'ge': 'Не меньше',
+    'le': 'Не больше',
+    'between': 'В диапазоне',
+    'outside': 'Вне диапазона',
+  };
+  static const strings = {
+    'contains': 'Содержит',
+    'notContains': 'Не содержит',
+    'starts': 'Начинается с',
+    'ends': 'Заканчивается на',
+  };
+  late String operator = widget.rule?.op ?? 'gt';
+  late String threshold = widget.rule?.threshold?.toString() ?? '';
+  late String upper = widget.rule?.upper?.toString() ?? '';
+  late String text = widget.rule?.text ?? '';
+  late String color = widget.rule?.color ?? '#C6EFCE';
 
   void apply(Map<String, dynamic> request) {
     FocusManager.instance.primaryFocus?.unfocus();
@@ -45,7 +64,7 @@ class _GridRulesState extends State<GridRules> {
     initialValue: initial,
     enabled: widget.onApply != null,
     keyboardType: TextInputType.numberWithOptions(
-      signed: key == 'threshold',
+      signed: key == 'threshold' || key == 'upper',
       decimal: key != 'iterations',
     ),
     decoration: InputDecoration(labelText: tr(context, label)),
@@ -96,7 +115,18 @@ class _GridRulesState extends State<GridRules> {
         ],
       );
     }
-    final value = double.tryParse(threshold.replaceAll(',', '.'));
+    final value = double.tryParse(threshold.trim().replaceAll(',', '.'));
+    final high = double.tryParse(upper.trim().replaceAll(',', '.'));
+    final numeric = numbers.containsKey(operator);
+    final pair = operator == 'between' || operator == 'outside';
+    final literal = strings.containsKey(operator);
+    final reversed = pair && value != null && high != null && high < value;
+    final valid = numeric
+        ? value != null &&
+              value.isFinite &&
+              (!pair || high != null && high.isFinite && !reversed)
+        : !literal || text.trim().isNotEmpty && text.length <= 255;
+    final options = numeric ? numbers : strings;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -104,21 +134,66 @@ class _GridRulesState extends State<GridRules> {
         Wrap(
           spacing: 6,
           children: [
-            for (final (op, label) in [
-              ('gt', 'Больше'),
-              ('lt', 'Меньше'),
-              ('eq', 'Равно'),
+            for (final (label, op, active) in [
+              ('Числа', 'gt', numeric),
+              ('Текст', 'contains', literal),
+              ('Ошибки', 'error', operator == 'error'),
             ])
               ChoiceChip(
+                key: Key('condition-group-$op'),
                 label: UiText(label),
-                selected: operator == op,
+                selected: active,
                 onSelected: enabled
-                    ? (_) => setState(() => operator = op)
+                    ? (_) {
+                        if (!active) setState(() => operator = op);
+                      }
                     : null,
               ),
           ],
         ),
-        number('threshold', 'Порог', threshold, (v) => threshold = v),
+        if (numeric || literal)
+          Wrap(
+            spacing: 6,
+            children: [
+              for (final entry in options.entries)
+                ChoiceChip(
+                  key: Key('condition-${entry.key}'),
+                  label: UiText(entry.value),
+                  selected: operator == entry.key,
+                  onSelected: enabled
+                      ? (_) => setState(() => operator = entry.key)
+                      : null,
+                ),
+            ],
+          ),
+        if (numeric)
+          number(
+            'threshold',
+            pair ? 'От' : 'Порог',
+            threshold,
+            (v) => threshold = v,
+          ),
+        if (pair) ...[
+          number('upper', 'До', upper, (v) => upper = v),
+          UiText(
+            reversed
+                ? 'Верхняя граница меньше нижней.'
+                : operator == 'between'
+                ? 'Границы входят в диапазон.'
+                : 'Границы не подсвечиваются.',
+          ),
+        ],
+        if (literal)
+          TextFormField(
+            key: const Key('condition-text'),
+            enabled: enabled,
+            initialValue: text,
+            maxLength: 255,
+            decoration: InputDecoration(
+              labelText: tr(context, 'Текст без учёта регистра'),
+            ),
+            onChanged: (v) => setState(() => text = v),
+          ),
         Wrap(
           spacing: 4,
           children: [
@@ -139,13 +214,15 @@ class _GridRulesState extends State<GridRules> {
           ],
         ),
         FilledButton(
-          onPressed: !enabled || value == null || !value.isFinite
+          onPressed: !enabled || !valid
               ? null
               : () => apply({
                   'action': 'conditional',
                   'range': widget.address,
                   'operator': operator,
-                  'threshold': value,
+                  if (numeric) 'threshold': value,
+                  if (pair) 'upper': high,
+                  if (literal) 'text': text,
                   'color': color,
                 }),
           child: const UiText('Применить'),

@@ -477,6 +477,10 @@ class _NativeGridScreenState extends State<NativeGridScreen>
           'Не удалось снять защиту. Проверьте пароль.',
         FormatException(message: 'Could not protect sheet') => 'Не удалось защитить лист',
         FormatException(message: 'Invalid worksheet password') => 'Недопустимый пароль листа',
+        FormatException(message: 'Selection overlaps another conditional format') =>
+          'Выделение пересекает другое правило подсветки. Выберите его диапазон целиком.',
+        FormatException(message: 'Too many rules') => 'На листе уже 256 правил подсветки.',
+        FormatException(message: 'Invalid conditional text') => 'Введите текст без управляющих символов.',
         FormatException(message: 'Overlapping validation') => 'У диапазона уже есть другое правило проверки.',
         FormatException(message: 'Missing validation') => 'Для этого диапазона нет правила целых чисел.',
         FormatException(message: 'Integer outside allowed range') => 'Введите целое число в разрешённых границах.',
