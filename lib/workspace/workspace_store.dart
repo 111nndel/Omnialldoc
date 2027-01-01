@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 
 import 'bookmarks.dart';
 import 'editor_kind.dart';
+import 'editor_launch.dart';
 import '../platform/application_storage.dart';
 
 class WorkspaceFile {
@@ -179,12 +180,55 @@ class WorkspaceStore extends ChangeNotifier {
     String? digest,
     Map<String, dynamic>? position,
     bool replaceSource = false,
+  }) => _remember(
+    kind,
+    name,
+    (file) async {
+      if (bytes.isEmpty || bytes.length > 128 * 1024 * 1024) {
+        throw const FormatException('Размер файла вне допустимых границ');
+      }
+      final tmp = File('${file.path}.tmp');
+      await tmp.writeAsBytes(bytes, flush: true);
+      await tmp.rename(file.path);
+    },
+    id: id,
+    open: open,
+    source: source,
+    digest: digest,
+    position: position,
+    replaceSource: replaceSource,
+  );
+
+  Future<WorkspaceFile> rememberDjvu(
+    DjvuSnapshot snapshot,
+    String name, {
+    String? id,
+    String? source,
+    Map<String, dynamic>? position,
+  }) => _remember(
+    EditorKind.djvu,
+    name,
+    snapshot.moveTo,
+    id: id,
+    open: true,
+    source: source,
+    position: position,
+    replaceSource: true,
+  );
+
+  Future<WorkspaceFile> _remember(
+    EditorKind kind,
+    String name,
+    Future<void> Function(File) write, {
+    String? id,
+    bool? open,
+    String? source,
+    String? digest,
+    Map<String, dynamic>? position,
+    bool replaceSource = false,
   }) => _serialize(() async {
     _requireWritable();
     final root = await _root();
-    if (bytes.isEmpty || bytes.length > 128 * 1024 * 1024) {
-      throw const FormatException('Размер файла вне допустимых границ');
-    }
     final oldIndex = id == null
         ? -1
         : _files.indexWhere((f) => f.id == id && f.kind == kind);
@@ -201,9 +245,7 @@ class WorkspaceStore extends ChangeNotifier {
       position: position ?? old?.position ?? const {},
     );
     final file = File('${root.path}/${entry.id}.${kind.extension}');
-    final tmp = File('${file.path}.tmp');
-    await tmp.writeAsBytes(bytes, flush: true);
-    await tmp.rename(file.path);
+    await write(file);
     await _saveRecent(root, entry);
     return entry;
   });

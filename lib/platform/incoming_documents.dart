@@ -8,22 +8,39 @@ import 'package:flutter/services.dart';
 import '../native/imported_filename.dart';
 import '../native/document_backend.dart' show readDocumentSnapshot;
 import '../workspace/editor_kind.dart';
+import '../workspace/editor_launch.dart';
 import 'document_origin.dart';
 
 class IncomingDocument {
   const IncomingDocument(
     this.kind,
     this.name,
-    this.bytes, {
+    Uint8List bytes, {
     this.source,
     this.digest,
     this.writable = false,
-  });
+  }) : _bytes = bytes,
+       djvuFile = null,
+       release = null;
+
+  const IncomingDocument._djvu(
+    this.name,
+    this.djvuFile,
+    this.source,
+    this.release,
+  ) : kind = EditorKind.djvu,
+      _bytes = null,
+      digest = null,
+      writable = false;
+
+  final DjvuSnapshot? djvuFile;
+  final Future<void> Function()? release;
   final String? source, digest;
   final bool writable;
   final EditorKind kind;
   final String name;
-  final Uint8List bytes;
+  final Uint8List? _bytes;
+  Uint8List get bytes => _bytes!;
 }
 
 abstract interface class IncomingDocuments {
@@ -116,7 +133,7 @@ class AndroidIncomingDocuments implements IncomingDocuments {
     if (!_reading) unawaited(_drain());
   }
 
-  /// Read and release the Android staging file before an editor takes over.
+  /// Large DjVu copies stay on disk until the reader claims or releases them.
   /// A picker supplies the editor explicitly, while shares require type detection.
   static Future<IncomingDocument> readCopy(
     Map item, {
@@ -124,6 +141,9 @@ class AndroidIncomingDocuments implements IncomingDocuments {
     MethodChannel channel = documentChannel,
   }) async {
     final path = item['path'] as String;
+    var retained = false;
+    Future<void> release() =>
+        channel.invokeMethod<void>('release', {'path': path});
     try {
       final raw = item['name'] as String? ?? '';
       final (kind, name) = selected == null
@@ -131,7 +151,19 @@ class AndroidIncomingDocuments implements IncomingDocuments {
           : (selected, pickedFilename(raw, selected));
       final file = File(path);
       final length = await file.length();
-      if (length == 0 || length > 64 * 1024 * 1024) {
+      if (kind == EditorKind.djvu &&
+          length > DjvuSnapshot.byteLimit &&
+          length <= DjvuSnapshot.fileLimit) {
+        final document = IncomingDocument._djvu(
+          name,
+          DjvuSnapshot(file, length),
+          item['uri'] as String?,
+          release,
+        );
+        retained = true;
+        return document;
+      }
+      if (length == 0 || length > DjvuSnapshot.byteLimit) {
         throw const FormatException('Document size is outside limits');
       }
       final bytes = await readDocumentSnapshot(file);
@@ -153,7 +185,7 @@ class AndroidIncomingDocuments implements IncomingDocuments {
             : null,
       );
     } finally {
-      await channel.invokeMethod<void>('release', {'path': path});
+      if (!retained) await release();
     }
   }
 
@@ -175,7 +207,11 @@ class AndroidIncomingDocuments implements IncomingDocuments {
             final item = await channel.invokeMapMethod('take');
             if (item == null) break;
             final document = await readCopy(item, channel: channel);
-            if (!_closed) await _receive(document);
+            if (_closed) {
+              await document.release?.call();
+            } else {
+              await _receive(document);
+            }
           } on MissingPluginException {
             return;
           } catch (error) {

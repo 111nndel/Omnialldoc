@@ -32,7 +32,8 @@ internal class SharedDocuments(private val activity: Activity) {
         val file = File(path).canonicalFile
         val folder = requireNotNull(file.parentFile)
         require(folder.parentFile == root.canonicalFile && folder.name.startsWith("copy-"))
-        require(file.isFile && file.length() in 1L..MAX_DOCUMENT_BYTES)
+        val limit = if (file.extension.equals("djvu", ignoreCase = true)) MAX_DJVU_BYTES else MAX_DOCUMENT_BYTES
+        require(file.isFile && file.length() in 1L..limit)
         val uri = FileProvider.getUriForFile(activity, "${activity.packageName}.documents", file)
         val send = Intent(Intent.ACTION_SEND).apply {
             type = mime

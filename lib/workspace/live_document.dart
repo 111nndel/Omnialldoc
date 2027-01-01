@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import '../platform/document_origin.dart';
 import 'editor_kind.dart';
 import 'workspace_store.dart';
+import 'editor_launch.dart';
 
 /// One active editor. Closed renderers can be reopened from these working
 /// copies, even when the file provider is no longer mounted.
@@ -54,6 +55,26 @@ class LiveDocument {
   Timer? _timer;
   bool get local => _expected == null;
   bool get canWrite => source != null && writable && kind != EditorKind.djvu;
+
+  Future<void> startDjvu(DjvuSnapshot snapshot, String name) async {
+    if (kind != EditorKind.djvu) throw StateError('Expected DjVu');
+    writable = false;
+    final existing = store.find(id);
+    if (existing != null &&
+        (await store.copyOf(existing)).path == snapshot.file.path) {
+      await store.markOpened(existing, open: true);
+    } else {
+      final entry = await store.rememberDjvu(
+        snapshot,
+        name,
+        id: id,
+        source: source,
+        position: position,
+      );
+      id = entry.id;
+    }
+    ready = true;
+  }
 
   Future<void> start(
     Uint8List bytes,

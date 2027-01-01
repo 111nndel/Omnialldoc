@@ -78,12 +78,23 @@ final class MobileDocumentFiles implements DocumentFiles, ShareDocumentFiles {
     if (bytes.isEmpty || bytes.length > 64 * 1024 * 1024) {
       throw const FormatException('Invalid document size');
     }
+    await _share(kind, name, (file) => file.writeAsBytes(bytes, flush: true));
+  }
+
+  Future<void> shareDjvuFile(File source, String name) =>
+      _share(EditorKind.djvu, name, (file) => source.copy(file.path));
+
+  Future<void> _share(
+    EditorKind kind,
+    String name,
+    Future<File> Function(File) write,
+  ) async {
     final root = await documentChannel.invokeMethod<String>('shareDirectory');
     if (root == null || root.isEmpty) throw const FileSystemException();
     final directory = await Directory(root).createTemp('copy-');
     try {
       final file = File('${directory.path}/${sharedFilename(name, kind)}');
-      await file.writeAsBytes(bytes, flush: true);
+      await write(file);
       await documentChannel.invokeMethod<void>('shareFile', {
         'path': file.path,
         'mime': kind.mimeType,
