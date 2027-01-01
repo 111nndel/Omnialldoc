@@ -14,6 +14,23 @@ void editorNotice(BuildContext context, String message) {
   );
 }
 
+enum EditorExport { pdf, format, share }
+
+Future<void> shareEditorCopy({
+  required DocumentFiles files,
+  required EditorKind kind,
+  required Uint8List bytes,
+  required String name,
+  required ValueChanged<String> notify,
+}) async {
+  if (!canShareDocument(files)) return;
+  try {
+    await (files as ShareDocumentFiles).share(kind: kind, bytes: bytes, name: name);
+  } catch (_) {
+    notify('Не удалось передать копию. Проверьте свободное место и повторите попытку.');
+  }
+}
+
 Future<String?> _write(
   DocumentFiles files,
   EditorKind kind,

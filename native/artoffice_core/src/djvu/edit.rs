@@ -111,6 +111,20 @@ fn remap(
     out
 }
 
+// Deduplicating shared DJVI dictionaries needs extra copies in memory.
+// Keep the original merge if the bundle is large or cannot be compacted.
+fn compact_merge(output: Vec<u8>, count: usize) -> Vec<u8> {
+    if output.len() <= 16 * 1024 * 1024
+        && let Ok(reduced) = djvm::dedup_shared_components(&output)
+        && !reduced.merged.is_empty()
+        && reduced.document.len() < output.len()
+        && parse(&reduced.document).is_ok_and(|doc| doc.page_count() == count)
+    {
+        return reduced.document;
+    }
+    output
+}
+
 fn organize(
     doc: &Document,
     first: &[u8],
@@ -129,7 +143,8 @@ fn organize(
                 return Err("Too many pages".into());
             }
             second = Some(other);
-            (djvm::merge(&[first, extra]).map_err(message)?, n)
+            let merged = djvm::merge(&[first, extra]).map_err(message)?;
+            (compact_merge(merged, n), n)
         }
         "extract" | "remove" => {
             let selection = range(doc, req)?;

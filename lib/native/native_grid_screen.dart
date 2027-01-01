@@ -16,6 +16,7 @@ import '../ui/office_tool_sections.dart';
 import '../ui/editor_tools.dart';
 import 'document_backend.dart';
 import 'editor_file_actions.dart';
+import 'file_information.dart';
 import 'office_pdf_export.dart';
 import 'office_format_export.dart';
 import 'grid_window.dart';
@@ -476,6 +477,10 @@ class _NativeGridScreenState extends State<NativeGridScreen>
           'Не удалось снять защиту. Проверьте пароль.',
         FormatException(message: 'Could not protect sheet') => 'Не удалось защитить лист',
         FormatException(message: 'Invalid worksheet password') => 'Недопустимый пароль листа',
+        FormatException(message: 'Selection overlaps another conditional format') =>
+          'Выделение пересекает другое правило подсветки. Выберите его диапазон целиком.',
+        FormatException(message: 'Too many rules') => 'На листе уже 256 правил подсветки.',
+        FormatException(message: 'Invalid conditional text') => 'Введите текст без управляющих символов.',
         FormatException(message: 'Overlapping validation') => 'У диапазона уже есть другое правило проверки.',
         FormatException(message: 'Missing validation') => 'Для этого диапазона нет правила целых чисел.',
         FormatException(message: 'Integer outside allowed range') => 'Введите целое число в разрешённых границах.',
@@ -635,18 +640,45 @@ class _NativeGridScreenState extends State<NativeGridScreen>
       edited: true,
     );
   });
-  Future<void> exportCopy({bool asPdf = true}) => run(() async {
+  Future<void> fileInformation() => run(() async {
     if (restoringDraft || book == null) return;
     await flushInput();
     if (!mounted) return;
-    if (!asPdf) {
+    final counts = await (bridge as DocumentStatistics).statistics(book!, sheet: sheetIndex);
+    if (!mounted) return;
+    await showFileInformation(
+      context,
+      name: filename,
+      importedExtension: widget.draft?.live?.importedExtension,
+      bytes: book!.length,
+      details: sheetDetails(counts),
+    );
+  });
+
+  Future<void> exportCopy([EditorExport target = EditorExport.pdf]) => run(() async {
+    if (restoringDraft || book == null) return;
+    await flushInput();
+    if (!mounted) return;
+    if (target == EditorExport.share) {
+      await shareEditorCopy(
+        files: widget.files,
+        kind: EditorKind.excel,
+        bytes: book!,
+        name: filename,
+        notify: tip,
+      );
+      return;
+    }
+    if (target == EditorExport.format) {
       await exportOfficeFormat(
         context,
         backend: bridge as FormatExportDocuments,
         kind: EditorKind.excel,
         bytes: book!,
         name: filename,
-        originalName: widget.launch?.name,
+        sourceExtension: widget.draft?.live?.importedExtension ??
+            widget.launch?.name?.split('.').last,
+        csvSeparator: widget.draft?.live?.csvSeparator,
         files: widget.files,
         sheet: sheetIndex,
         notify: tip,
@@ -2271,8 +2303,10 @@ class _NativeGridScreenState extends State<NativeGridScreen>
           recovery: request.recovery,
         );
         if (!mounted) return;
-        if (copy.converted) widget.draft?.live?.writable = false;
-        if (copy.converted) tip(importNotice);
+        if (copy.sourceExtension case final String ext) {
+          widget.draft?.live?.rememberImport(ext, separator: copy.csvSeparator);
+          tip(importNotice);
+        }
         if (request.recovery == null) await rememberCurrent();
       }),
     );
@@ -3066,8 +3100,12 @@ class _NativeGridScreenState extends State<NativeGridScreen>
                 ),
                 actions: [
                   EditorFileMenu(
+                    onShare: book != null && !restoringDraft && canShareDocument(widget.files)
+                        ? () => exportCopy(EditorExport.share) : null,
+                    onInfo: book != null && !restoringDraft && bridge is DocumentStatistics
+                        ? fileInformation : null,
                     onExportFormat: book != null && !restoringDraft && bridge is FormatExportDocuments
-                        ? () => exportCopy(asPdf: false) : null,
+                        ? () => exportCopy(EditorExport.format) : null,
                     onExportPdf: book != null && !restoringDraft && bridge is PdfExportDocuments
                         ? exportCopy : null,
                     bookmarks: book != null && sheets.isNotEmpty && !busy

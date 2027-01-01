@@ -16,6 +16,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:artofficecraft_mobile/native/document_backend.dart';
+import 'package:artofficecraft_mobile/native/word_pages.dart';
 import 'package:artofficecraft_mobile/native/native_word_screen.dart';
 import 'package:artofficecraft_mobile/native/native_grid_screen.dart';
 import 'package:artofficecraft_mobile/native/native_deck_screen.dart';
@@ -26,13 +27,14 @@ import 'package:artofficecraft_mobile/native/office_import.dart';
 import 'package:artofficecraft_mobile/ui/office_theme.dart';
 import 'package:artofficecraft_mobile/ui/theme_settings.dart';
 import 'package:artofficecraft_mobile/workspace/editor_launch.dart';
+import 'package:artofficecraft_mobile/platform/application_storage.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
 import 'document_dialogs.dart';
-import 'editor_actions.dart' show waitForEditor;
+import 'editor_actions.dart' show tool, waitForEditor;
 
 void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -384,15 +386,12 @@ void main() {
         expect(versions[entry.value], isNotNull);
         final engine = engines[entry.key] as Map;
         expect(engine['commit'], matches(RegExp(r'^[0-9a-f]{40}$')));
+        expect(engine['tag'], 'v${versions[entry.value]}');
         if (entry.key == 'djvu-rs') {
-          // The DjVu crate keeps its release-candidate version between tags.
-          // CI passes the independent commit from the checkout's lock file.
-          expect(engine['tag'], 'main');
+          // Also check the exact revision supplied by the CI checkout.
           expect(engine['repo'], 'https://github.com/matyushkin/djvu-rs.git');
           const pinned = String.fromEnvironment('DJVU_PIN');
           if (pinned.isNotEmpty) expect(engine['commit'], pinned);
-        } else {
-          expect(engine['tag'], 'v${versions[entry.value]}');
         }
       }
 
@@ -433,6 +432,54 @@ void main() {
       }
     },
   );
+
+  testWidgets('DOCX print layout opens the page containing a manual break', (tester) async {
+    final backend = NativeDocumentBackend.tryOpen(NativeDocumentKind.word)!;
+    addTearDown(() => closeDocumentBackend(backend));
+    var doc = await backend.create('Первая страница');
+    doc = await backend.edit(doc, {'action': 'append', 'text': 'Вторая страница'});
+    doc = await backend.edit(doc, {
+      'action': 'paragraph',
+      'block': 1,
+      'pageBreakBefore': true,
+    });
+    final pages = backend as WordPageDocuments;
+    final second = await pages.wordPage(doc, page: 0, block: 1, cursor: 2);
+    expect((second.number, second.count), (1, 2));
+    expect(second.image.take(4), [137, 80, 78, 71]);
+    final caret = second.caret!;
+    final hit = await pages.wordHit(1, caret[0], (caret[1] + caret[3]) / 2);
+    expect(hit, (block: 1, cursor: 2));
+    await pages.closeWordPages();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: OfficeTheme.build(Brightness.light),
+        home: NativeWordScreen(
+          backend: backend,
+          launch: EditorLaunch(bytes: doc, name: 'Layout.docx'),
+        ),
+      ),
+    );
+    await waitForEditor(tester);
+    await tool(tester, 'Вид', 'Страница / чтение');
+    final button = find.text('Страницы').last;
+    await tester.ensureVisible(button);
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    expect(find.text('Страница 1 из 2'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('word-page-next')));
+    for (var i = 0; i < 240 && find.text('Страница 2 из 2').evaluate().isEmpty; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    await tester.pumpAndSettle();
+    expect(find.text('Страница 2 из 2'), findsOneWidget);
+    await binding.convertFlutterSurfaceToImage();
+    await tester.pumpAndSettle();
+    await capture(tester, 'document-pages');
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
 
   testWidgets('Android native import workers and DjVu page sessions', (tester) async {
     for (final (kind, name, text, engine) in [
@@ -500,6 +547,63 @@ void main() {
     } finally {
       await reader.close(opened.session);
     }
+
+    // Five real 32x24 pages with sparse JUNK chunks. The DIRM contains
+    // five 13 MiB components (p0.djvu through p4.djvu), encoded with djvu-rs.
+    // Keep the APK small and never allocate the 65 MiB book on the Dart heap.
+    final header = base64Decode(
+      'QVQmVEZPUk0EEABCREpWTURJUk0AAAA1gQAFAAAATgDQAE4BoABOAnAATgNAAE7/'
+      '/8K/ih9fqXXU/wvwpzSA5mOAt3U9ZqFQgguAG/4A',
+    );
+    const size = 13 * 1024 * 1024;
+    final folder = await const AndroidApplicationStorage().workspaceDirectory();
+    final file = File('${folder.path}/f-djvu-${DateTime.now().microsecondsSinceEpoch}.djvu');
+    addTearDown(() async {
+      if (await file.exists()) await file.delete();
+    });
+    final stream = await file.open(mode: FileMode.write);
+    try {
+      await stream.writeFrom(header);
+      for (var i = 0; i < 5; i++) {
+        final page = Uint8List(56);
+        final start = i == 4 ? 110 : 62;
+        page.setRange(0, 48, book, start);
+        page.setRange(48, 52, ascii.encode('JUNK'));
+        ByteData.sublistView(page)
+          ..setUint32(4, size - 8)
+          ..setUint32(52, size - 56);
+        await stream.setPosition(header.length + i * size);
+        await stream.writeFrom(page);
+      }
+      await stream.truncate(header.length + 5 * size);
+    } finally {
+      await stream.close();
+    }
+    final disk = DjvuSnapshot(file, await file.length());
+    final large = await reader.openDjvuFile(disk);
+    try {
+      expect(large.summary!['pages'], hasLength(5));
+      final first = await reader.render(large.session, 0, width: 128);
+      final last = await reader.render(large.session, 4, width: 128);
+      expect(first.take(4), [137, 80, 78, 71]);
+      expect(last, isNot(orderedEquals(first)));
+      expect((await reader.findText(large.session, 'test', 0, 10)).incomplete, isTrue);
+      await expectLater(reader.djvuCopy(large.session, {'page': 0}), throwsFormatException);
+    } finally {
+      await reader.close(large.session);
+    }
+    await tester.pumpWidget(MaterialApp(
+      theme: OfficeTheme.build(Brightness.light),
+      home: NativePdfScreen(
+        djvu: true,
+        launch: EditorLaunch(djvuFile: disk, name: 'Atlas.djvu'),
+      ),
+    ));
+    await waitForEditor(tester);
+    expect(find.text('Страница 1 из 5'), findsWidgets);
+    expect(find.text('Экспорт в PDF'), findsNothing);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
   });
 
   testWidgets(

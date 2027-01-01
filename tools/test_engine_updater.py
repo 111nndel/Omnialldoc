@@ -94,6 +94,39 @@ class UpdaterTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 m.version(t)
 
+    def test_djvu_latest_uses_official_stable_release(self):
+        with patch.object(m, '_metadata', return_value={'tag_name': 'v1.0.0'}) as read:
+            self.assertEqual(m.latest(m.DJVU), 'v1.0.0')
+            read.assert_called_once_with('https://api.github.com/repos/matyushkin/djvu-rs/releases/latest')
+            for invalid in ({'tag_name':'main'}, {'tag_name':'v1.0.1-rc.1'},
+                            {'tag_name':'v1.0.1','prerelease':True}, {'tag_name':'v1.0.1','draft':True}):
+                read.return_value = invalid
+                with self.assertRaises((ValueError,RuntimeError)):
+                    m.latest(m.DJVU)
+
+    def test_djvu_staging_refuses_moved_tags_and_branches(self):
+        current = m.config()['engines'][m.DJVU]
+        m.version(current['tag'])
+        with patch.object(m,'git',return_value='0'*40 + ' refs/tags/' + current['tag']) as git:
+            with self.assertRaisesRegex(RuntimeError,'Pinned tag moved'):
+                m.stage_one(m.DJVU,current['tag'])
+            with self.assertRaises(ValueError):
+                m.stage_one(m.DJVU,'main')
+            self.assertEqual(git.call_count,1)
+            self.assertEqual(git.call_args.args[:3],('ls-remote','--tags',m.DJVU_REPO))
+
+    def test_djvu_root_package_must_match_tag(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            manifest = folder/'Cargo.toml'
+            manifest.write_text('[package]\nname = "djvu-rs"\nversion = "1.0.0"\n')
+            m.cargo_valid(folder,'v1.0.0',m.DJVU)
+            with self.assertRaisesRegex(RuntimeError,'version'):
+                m.cargo_valid(folder,'v1.0.1',m.DJVU)
+            manifest.write_text('[package]\nname = "other"\nversion = "1.0.0"\n')
+            with self.assertRaisesRegex(RuntimeError,'Unexpected DjVu package'):
+                m.cargo_valid(folder,'v1.0.0',m.DJVU)
+
     def test_pins(self):
         x=m.config()
         self.assertEqual(set(x['engines']),set(m.ENGINES))

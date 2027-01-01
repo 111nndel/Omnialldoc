@@ -1,9 +1,15 @@
 //! Self-contained DjVu books. Reuse the page worker protocol without converting
 //! a book into a PDF or decoding pages that the reader hasn't visited.
+mod disk;
 mod edit;
 use super::{AcResult, MAX_INPUT_BYTES, decode, protect};
+use disk::Book;
 use djvu_rs::{
     Bookmark, Document, ParseOptions, ResourceLimits, TextZone, TextZoneKind, ThumbnailStrategy,
+};
+use djvu_rs::{
+    DjVuDocument, DjVuPage, Rotation,
+    djvu_render::{RenderOptions, RenderRect, RenderRequest},
 };
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -18,7 +24,7 @@ const MAX_PIXELS: u64 = 4_200_000;
 #[derive(Default)]
 struct Sessions {
     next: u64,
-    books: BTreeMap<u64, Document>,
+    books: BTreeMap<u64, Book>,
 }
 static BOOKS: LazyLock<Mutex<Sessions>> = LazyLock::new(Default::default);
 
@@ -33,12 +39,15 @@ struct PageLinks {
 
 impl PageLinks {
     fn new(doc: &Document) -> Self {
+        Self::from_inner(doc.inner())
+    }
+    fn from_inner(doc: &DjVuDocument) -> Self {
         let mut links = Self {
             count: doc.page_count(),
             ..Self::default()
         };
-        if !doc.inner().bookmarks().is_empty() {
-            let entries = doc.inner().component_directory().unwrap_or_default();
+        if !doc.bookmarks().is_empty() {
+            let entries = doc.component_directory().unwrap_or_default();
             for (i, entry) in entries
                 .into_iter()
                 .filter(|e| e.kind == 'P')
@@ -99,26 +108,43 @@ fn outline(items: &[Bookmark], depth: usize, links: &PageLinks, out: &mut Vec<Va
     false
 }
 
-fn open(data: &[u8], sessions: &mut Sessions) -> Result<Vec<u8>, String> {
+fn dimensions(page: &DjVuPage) -> (u32, u32) {
+    let (w, h) = (u32::from(page.width()), u32::from(page.height()));
+    if matches!(page.rotation(), Rotation::Cw90 | Rotation::Ccw90) {
+        (h, w)
+    } else {
+        (w, h)
+    }
+}
+
+fn open(data: &[u8], req: &Value, sessions: &mut Sessions) -> Result<Vec<u8>, String> {
     if sessions.books.len() >= 2 {
         return Err("Close another DjVu book first".into());
     }
-    let doc = reader_document(data)?;
+    let book = if req.get("path").is_some() {
+        if !data.is_empty() {
+            return Err("Ambiguous DjVu source".into());
+        }
+        disk::open(req)?
+    } else {
+        Book::Editable(reader_document(data)?)
+    };
+    let doc = book.inner();
     let count = doc.page_count();
     let mut pages = Vec::with_capacity(count);
     for index in 0..count {
         let p = doc.page(index).map_err(|e| e.to_string())?;
-        let (width, height) = (p.display_width(), p.display_height());
-        if width == 0 || height == 0 {
+        let (width, height) = dimensions(p);
+        if width == 0 || height == 0 || u64::from(width) * u64::from(height) > MAX_SOURCE_PIXELS {
             return Err("Invalid DjVu dimensions".into());
         }
-        pages.push(json!({"width":width,"height":height}));
+        pages.push(json!({"width":width,"height":height,"dpi":p.dpi()}));
     }
     let mut bookmarks = vec![];
     let limited = outline(
-        doc.inner().bookmarks(),
+        doc.bookmarks(),
         0,
-        &PageLinks::new(&doc),
+        &PageLinks::from_inner(doc),
         &mut bookmarks,
     );
     let id = sessions
@@ -126,26 +152,39 @@ fn open(data: &[u8], sessions: &mut Sessions) -> Result<Vec<u8>, String> {
         .checked_add(1)
         .filter(|n| *n <= i64::MAX as u64)
         .ok_or("Session IDs exhausted")?;
-    let meta = doc.inner().metadata().ok().flatten().unwrap_or_default();
+    let meta = doc.metadata().ok().flatten().unwrap_or_default();
     let result=serde_json::to_vec(&json!({"session":id,"pageCount":count,"summary":{
         "type":"djvu","engine":"djvu-rs","title":meta.title,"author":meta.author,"canCopy":true,"pages":pages,"bookmarks":bookmarks,"outlineLimited":limited
     }})).map_err(|e|e.to_string())?;
-    for previous in sessions.books.values() {
-        previous
-            .inner()
-            .enforce_cache_budget(TOTAL_CACHE_BYTES / (sessions.books.len() + 1), &[]);
+    let budget = TOTAL_CACHE_BYTES / (sessions.books.len() + 1);
+    for previous in sessions.books.values_mut() {
+        previous.trim(budget);
     }
-    sessions.books.insert(id, doc);
+    sessions.books.insert(id, book);
     sessions.next = id;
     Ok(result)
 }
 
-fn raster(page: &djvu_rs::Page<'_>, request: &Value, detail: bool) -> Result<Vec<u8>, String> {
+fn raster(
+    page: &DjVuPage,
+    request: &Value,
+    detail: bool,
+    thumb: Option<&djvu_rs::Page<'_>>,
+) -> Result<Vec<u8>, String> {
     let width = request["width"]
         .as_u64()
         .filter(|n| (96..=if detail { 16384 } else { 1600 }).contains(n))
         .ok_or("Invalid width")?;
-    let (w, h) = (page.display_width() as f64, page.display_height() as f64);
+    let (w, h) = dimensions(page);
+    let (w, h) = (f64::from(w), f64::from(h));
+    let render = |width, height| {
+        let options = if matches!(page.rotation(), Rotation::Cw90 | Rotation::Ccw90) {
+            RenderOptions::new(height, width)
+        } else {
+            RenderOptions::new(width, height)
+        };
+        RenderRequest::new(options).limits(Some(reader_limits()))
+    };
     let pix = if detail {
         let [x, y, tw, th]: [u32; 4] =
             serde_json::from_value(request["tile"].clone()).map_err(|_| "Invalid DjVu tile")?;
@@ -162,7 +201,15 @@ fn raster(page: &djvu_rs::Page<'_>, request: &Value, detail: bool) -> Result<Vec
         {
             return Err("DjVu tile exceeds page or allocation limits".into());
         }
-        page.render_region(width, height, x, y, tw, th)
+        render(width, height)
+            .region(RenderRect {
+                x,
+                y,
+                width: tw,
+                height: th,
+            })
+            .cached(true)
+            .pixmap(page)
     } else {
         let scale = (width as f64 / w)
             .min(2880.0 / h)
@@ -174,14 +221,14 @@ fn raster(page: &djvu_rs::Page<'_>, request: &Value, detail: bool) -> Result<Vec
         };
         let th = (tw as f64 * (h / w)).floor().clamp(1.0, 2880.0) as u32;
         let th = th.min((MAX_PIXELS / u64::from(tw)) as u32);
-        if request["thumbnail"] == true
+        if let Some(thumb) = thumb
             && width <= 160
-            && page.rotation() == djvu_rs::Rotation::None
+            && page.rotation() == Rotation::None
+            && let Ok(image) = thumb.thumbnail_with_strategy(tw, th, ThumbnailStrategy::Th44Only)
         {
-            page.thumbnail_with_strategy(tw, th, ThumbnailStrategy::Th44Only)
-                .or_else(|_| page.render_to_size(tw, th))
+            Ok(image)
         } else {
-            page.render_to_size(tw, th)
+            render(tw, th).pixmap(page)
         }
     }
     .map_err(|e| e.to_string())?;
@@ -218,7 +265,7 @@ fn fold(text: &str) -> String {
 // The layer uses unrotated, top-left page coordinates. Prefer word bounds,
 // falling back to the line for phrases and to the page for unzoned text.
 fn matching_zones(
-    page: &djvu_rs::Page<'_>,
+    page: &DjVuPage,
     zones: &[TextZone],
     query: &str,
     hits: &mut Vec<Value>,
@@ -241,9 +288,8 @@ fn matching_zones(
         }
         let rect = zone
             .rect
-            .rotate(page.width(), page.height(), page.rotation());
-        let w = page.display_width();
-        let h = page.display_height();
+            .rotate(page.width().into(), page.height().into(), page.rotation());
+        let (w, h) = dimensions(page);
         let right = rect.x.saturating_add(rect.width).min(w);
         let bottom = rect.y.saturating_add(rect.height).min(h);
         if rect.x < right && rect.y < bottom {
@@ -255,7 +301,7 @@ fn matching_zones(
     }
 }
 
-fn find(doc: &Document, req: &Value) -> Result<Vec<u8>, String> {
+fn find(doc: &DjVuDocument, paged: bool, req: &Value) -> Result<Vec<u8>, String> {
     let query = fold(req["query"].as_str().ok_or("Missing query")?);
     if query.is_empty() || query.len() > 2048 {
         return Err("Invalid query".into());
@@ -277,11 +323,20 @@ fn find(doc: &Document, req: &Value) -> Result<Vec<u8>, String> {
         let index = next;
         next += 1;
         let page = doc.page(index).map_err(|e| e.to_string())?;
+        // The text decoder materializes all compressed chunks for this page.
+        // On mapped books let those chunks go after each result.
+        let temp;
+        let page = if paged {
+            temp = page.clone();
+            &temp
+        } else {
+            page
+        };
         match page.text_layer() {
             Ok(Some(layer)) if !layer.text.trim().is_empty() => {
                 if fold(&layer.text).contains(&query) {
                     let before = hits.len();
-                    matching_zones(&page, &layer.zones, &query, &mut hits, limit, index);
+                    matching_zones(page, &layer.zones, &query, &mut hits, limit, index);
                     if before == hits.len() {
                         hits.push(json!({"page":index,"rect":[]}));
                     }
@@ -302,37 +357,55 @@ fn find(doc: &Document, req: &Value) -> Result<Vec<u8>, String> {
 fn command(bytes: &[u8], req: &Value, sessions: &mut Sessions) -> Result<Vec<u8>, String> {
     let op = req["op"].as_str().ok_or("Missing operation")?;
     if op == "open" {
-        return open(bytes, sessions);
+        return open(bytes, req, sessions);
     }
     let id = req["session"].as_u64().ok_or("Missing session")?;
     if op == "close" {
         sessions.books.remove(&id);
         return Ok(vec![]);
     }
-    let doc = sessions.books.get(&id).ok_or("Closed DjVu session")?;
+    let budget = TOTAL_CACHE_BYTES / sessions.books.len().max(1);
+    let book = sessions.books.get_mut(&id).ok_or("Closed DjVu session")?;
     if op == "exportPdf" || op == "copy" {
+        let Book::Editable(doc) = book else {
+            return Err("Large DjVu is read only".into());
+        };
         doc.inner().enforce_cache_budget(0, &[]);
         let result = edit::create(doc, bytes, req);
         doc.inner().enforce_cache_budget(0, &[]);
         return result;
     }
     if op == "find" {
-        return find(doc, req);
+        return find(book.inner(), matches!(book, Book::Paged { .. }), req);
     }
     let i = req["page"]
         .as_u64()
         .and_then(|n| usize::try_from(n).ok())
         .ok_or("Invalid page")?;
-    let page = doc.page(i).map_err(|e| e.to_string())?;
     match op {
         "page" | "tile" => {
-            let result = raster(&page, req, op == "tile");
-            doc.inner()
-                .enforce_cache_budget(TOTAL_CACHE_BYTES / sessions.books.len(), &[]);
+            let result = if let Book::Editable(doc) = book
+                && req["thumbnail"] == true
+            {
+                let thumb = doc.page(i).map_err(|e| e.to_string())?;
+                raster(
+                    doc.inner().page(i).map_err(|e| e.to_string())?,
+                    req,
+                    op == "tile",
+                    Some(&thumb),
+                )
+            } else {
+                raster(book.page(i)?, req, op == "tile", None)
+            };
+            book.trim(budget);
             result
         }
         "text" => {
-            let mut text = page.text().map_err(|e| e.to_string())?.unwrap_or_default();
+            let mut text = book
+                .page(i)?
+                .text()
+                .map_err(|e| e.to_string())?
+                .unwrap_or_default();
             const MAX_TEXT: usize = 128 * 1024;
             let truncated = text.len() > MAX_TEXT;
             text.truncate(text.floor_char_boundary(MAX_TEXT));
@@ -388,14 +461,31 @@ mod tests {
         assert_eq!(links.resolve("https://example.org/#1"), None);
     }
 
-    fn fixture(name: &str) -> Vec<u8> {
+    pub(super) fn fixture(name: &str) -> Vec<u8> {
         let root =
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../upstream/staged/djvu-rs");
         let pins: Value =
             serde_json::from_str(include_str!("../../../upstream/engines.lock.json")).unwrap();
-        let commit = pins["engines"]["djvu-rs"]["commit"].as_str().unwrap();
-        std::fs::read(root.join(format!("main-{}/tests/fixtures/{name}.djvu", &commit[..12])))
-            .unwrap()
+        let pin = &pins["engines"]["djvu-rs"];
+        let tag = pin["tag"].as_str().unwrap();
+        let commit = pin["commit"].as_str().unwrap();
+        let folder = root.join(format!("{tag}-{}", &commit[..12]));
+        std::fs::read(folder.join(format!("tests/fixtures/{name}.djvu")))
+            .unwrap_or_else(|e| panic!("Missing {name} fixture in {}: {e}", folder.display()))
+    }
+
+    #[test]
+    fn native_resolution_matches_reader_geometry_after_rotation() {
+        for name in ["boy_jb2", "boy_jb2_rotate90"] {
+            let bytes = fixture(name);
+            let doc = reader_document(&bytes).unwrap();
+            let native = doc.page(0).unwrap().size_at_dpi(0.0);
+            let mut sessions = Sessions::default();
+            let opened = command(&bytes, &json!({"op":"open"}), &mut sessions).unwrap();
+            let info: Value = serde_json::from_slice(&opened).unwrap();
+            let page = &info["summary"]["pages"][0];
+            assert_eq!(json!(native), json!([page["width"], page["height"]]));
+        }
     }
 
     #[test]
@@ -455,6 +545,40 @@ mod tests {
             }
             req["tile"] = json!([0, h, 1, 1]);
             assert!(command(&[], &req, &mut s).is_err());
+        }
+    }
+
+    #[test]
+    fn merged_copies_share_dictionaries_without_changing_the_pages() {
+        let data = fixture("DjVu3Spec_bundled");
+        let doc = parse(&data).unwrap();
+        let count = doc.page_count();
+        let raw = djvu_rs::djvm::merge(&[&data, &data]).unwrap();
+        let output = edit::create(
+            &doc,
+            &[data.as_slice(), &data].concat(),
+            &json!({"action":"merge","size":data.len()}),
+        )
+        .unwrap();
+        assert!(output.len() < raw.len());
+        let copy = parse(&output).unwrap();
+        let shared = |book: &Document| {
+            book.inner()
+                .component_directory()
+                .unwrap()
+                .iter()
+                .filter(|e| e.kind == 'I')
+                .count()
+        };
+        assert!(shared(&doc) > 0);
+        assert_eq!(shared(&copy), shared(&doc));
+        assert_eq!(copy.page_count(), 2 * count);
+        let reference = doc.page(1).unwrap();
+        let pixels = reference.render_to_size(200, 260).unwrap().data;
+        for i in [1, count + 1] {
+            let page = copy.page(i).unwrap();
+            assert_eq!(page.text().unwrap(), reference.text().unwrap());
+            assert!(page.render_to_size(200, 260).unwrap().data == pixels);
         }
     }
 
@@ -537,7 +661,12 @@ mod tests {
             let output = edit::create(&doc, &data, &req).unwrap();
             let saved = parse(&output).unwrap();
             let hits: Value = serde_json::from_slice(
-                &find(&saved, &json!({"query":"Привет","start":0,"limit":5})).unwrap(),
+                &find(
+                    saved.inner(),
+                    false,
+                    &json!({"query":"Привет","start":0,"limit":5}),
+                )
+                .unwrap(),
             )
             .unwrap();
             let bounds: [f64; 4] = serde_json::from_value(hits["hits"][0]["rect"].clone()).unwrap();
@@ -593,6 +722,65 @@ mod tests {
         assert!(
             edit::create(&saved, &[], &json!({"op":"exportPdf","page":2,"through":1})).is_err()
         );
+    }
+
+    #[test]
+    fn large_bundle_can_be_moved_searched_and_read_without_a_byte_input() {
+        use std::fs;
+        let temp = std::env::temp_dir().join(format!("djvu-reader-{}", std::process::id()));
+        fs::create_dir_all(temp.join("cache")).unwrap();
+        fs::create_dir_all(temp.join("workspace")).unwrap();
+        let temp = temp.canonicalize().unwrap();
+        let staging = temp.join("cache/incoming-test.tmp");
+        let copy = temp.join("workspace/f123.djvu");
+        let spec = fixture("DjVu3Spec_bundled");
+        let color = fixture("colorbook");
+        let mut sources = vec![spec.as_slice()];
+        sources.extend([color.as_slice(); 23]);
+        let data = djvu_rs::djvm::merge(&sources).unwrap();
+        let len = data.len();
+        assert!(len > MAX_INPUT_BYTES);
+        fs::write(&staging, data).unwrap();
+        let mut s = Sessions::default();
+        let open = json!({"op":"open","path":staging,"length":len});
+        let mut bad = open.clone();
+        bad["length"] = json!(len - 1);
+        assert!(command(&[], &bad, &mut s).is_err());
+        bad["length"] = json!((256 << 20) + 1);
+        assert!(command(&[], &bad, &mut s).is_err());
+        assert!(command(&spec, &open, &mut s).is_err());
+        assert!(s.books.is_empty());
+        let info: Value = serde_json::from_slice(&command(&[], &open, &mut s).unwrap()).unwrap();
+        let count = info["pageCount"].as_u64().unwrap();
+        assert!(count > 1000);
+        let token = &info["session"];
+        fs::rename(staging, &copy).unwrap();
+        for page in [0, count - 1, 1] {
+            let req = json!({"op":"page","session":token,"page":page,"width":160,"thumbnail":true});
+            assert!(command(&[], &req, &mut s).unwrap().starts_with(b"\x89PNG"));
+        }
+        let tile =
+            json!({"op":"tile","session":token,"page":1,"width":1600,"tile":[50,100,160,100]});
+        assert!(command(&[], &tile, &mut s).unwrap().starts_with(b"\x89PNG"));
+        let find = json!({"op":"find","session":token,"query":"DjVu","start":1,"limit":1});
+        let found: Value = serde_json::from_slice(&command(&[], &find, &mut s).unwrap()).unwrap();
+        assert_eq!(found["hits"][0]["page"], 1);
+        let text = json!({"op":"text","session":token,"page":1});
+        let layer: Value = serde_json::from_slice(&command(&[], &text, &mut s).unwrap()).unwrap();
+        assert!(!layer["text"].as_str().unwrap().is_empty());
+        for op in ["copy", "exportPdf"] {
+            assert_eq!(
+                command(&[], &json!({"op":op,"session":token}), &mut s).unwrap_err(),
+                "Large DjVu is read only"
+            );
+        }
+        command(&[], &json!({"op":"close","session":token}), &mut s).unwrap();
+        assert!(command(&[], &text, &mut s).is_err());
+        let reopen = json!({"op":"open","path":copy,"length":len});
+        let again: Value = serde_json::from_slice(&command(&[], &reopen, &mut s).unwrap()).unwrap();
+        assert_eq!(again["summary"], info["summary"]);
+        drop(s);
+        fs::remove_dir_all(temp).unwrap();
     }
 
     #[test]
@@ -688,11 +876,8 @@ fn parse(data: &[u8]) -> Result<Document, String> {
     parse_owned(data.to_vec())
 }
 
-fn parse_owned(data: Vec<u8>) -> Result<Document, String> {
-    if !data.starts_with(b"AT&TFORM") {
-        return Err("Expected DjVu".into());
-    }
-    let limits = ResourceLimits::default()
+fn reader_limits() -> ResourceLimits {
+    ResourceLimits::default()
         .with_max_file_bytes(Some(MAX_INPUT_BYTES as u64))
         .with_max_pages(Some(MAX_PAGES as u64))
         .with_max_components(Some(20_000))
@@ -700,7 +885,14 @@ fn parse_owned(data: Vec<u8>) -> Result<Document, String> {
         // actual output separately so even a 64 MP scan uses small viewports.
         .with_max_page_pixels(Some(MAX_SOURCE_PIXELS))
         .with_max_decoded_bytes(Some(4 * MAX_SOURCE_PIXELS))
-        .with_max_render_pixels(Some(MAX_PIXELS));
+        .with_max_render_pixels(Some(MAX_PIXELS))
+}
+
+fn parse_owned(data: Vec<u8>) -> Result<Document, String> {
+    if !data.starts_with(b"AT&TFORM") {
+        return Err("Expected DjVu".into());
+    }
+    let limits = reader_limits();
     let doc =
         Document::from_bytes_with_options(data, &ParseOptions::default().with_limits(Some(limits)))
             .map_err(|e| e.to_string())?;

@@ -12,7 +12,8 @@ import java.security.MessageDigest
 import java.util.concurrent.Executor
 
 private const val CREATE_DOCUMENT = 31971
-private const val MAX_DOCUMENT_BYTES = 64L * 1024 * 1024
+internal const val MAX_DJVU_BYTES = 256L * 1024 * 1024
+internal const val MAX_DOCUMENT_BYTES = 64L * 1024 * 1024
 
 /** Android URI grants only. Format selection and editor navigation live in Dart. */
 class IncomingDocuments(private val activity: Activity, messenger: BinaryMessenger, private val worker: Executor) {
@@ -20,12 +21,43 @@ class IncomingDocuments(private val activity: Activity, messenger: BinaryMesseng
     private val pending = ArrayDeque<Pair<Uri, String?>>()
     private var closed = false
     private var creating: MethodChannel.Result? = null
+    private val shares = SharedDocuments(activity)
+
     init {
+        worker.execute { shares.clean() }
         channel.setMethodCallHandler { call, result ->
             when (call.method) {
                 "openUri" -> {
                     val uri = Uri.parse(requireNotNull(call.argument<String>("uri")))
                     read(uri, null, result, retainGrant = true)
+                }
+                "shareDirectory" -> worker.execute {
+                    val directory = runCatching { shares.directory() }.getOrNull()
+                    activity.runOnUiThread {
+                        if (closed || directory == null) {
+                            result.error("SHARE", "Cannot prepare share directory", null)
+                        } else {
+                            result.success(directory)
+                        }
+                    }
+                }
+                "shareFile" -> {
+                    val path = call.argument<String>("path")
+                    val mime = call.argument<String>("mime")
+                    worker.execute {
+                        val chooser = runCatching {
+                            shares.chooser(requireNotNull(path), requireNotNull(mime))
+                        }.getOrNull()
+                        activity.runOnUiThread {
+                            try {
+                                check(!closed && !activity.isFinishing && !activity.isDestroyed)
+                                activity.startActivity(requireNotNull(chooser))
+                                result.success(null)
+                            } catch (_: Exception) {
+                                result.error("SHARE", "Cannot open the share sheet", null)
+                            }
+                        }
+                    }
                 }
                 "createUri" -> {
                     if (creating != null) {
@@ -126,7 +158,7 @@ class IncomingDocuments(private val activity: Activity, messenger: BinaryMesseng
 
     // One bounded pass for both import and conflict detection. The provider
     // may omit or under-report SIZE, so always enforce the limit while reading.
-    private fun stage(uri: Uri, target: File, hash: Boolean): String? {
+    private fun stage(uri: Uri, target: File, limit: Long, hash: Boolean): String? {
         val digest = if (hash) MessageDigest.getInstance("SHA-256") else null
         requireNotNull(activity.contentResolver.openInputStream(uri)).use { input ->
             target.outputStream().use { output ->
@@ -136,7 +168,7 @@ class IncomingDocuments(private val activity: Activity, messenger: BinaryMesseng
                     val count = input.read(buffer)
                     if (count < 0) break
                     total += count
-                    require(total <= MAX_DOCUMENT_BYTES) { "Document too large" }
+                    require(total <= limit) { "Document too large" }
                     digest?.update(buffer, 0, count)
                     output.write(buffer, 0, count)
                 }
@@ -154,23 +186,31 @@ class IncomingDocuments(private val activity: Activity, messenger: BinaryMesseng
             require(!source.path.startsWith(privateRoot)) { "Private paths cannot be imported" }
         }
         val resolver = activity.contentResolver
+        var reportedSize = 0L
         var name = uri.lastPathSegment ?: "Document"
         if (uri.scheme == "content") resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { cursor ->
             if (cursor.moveToFirst()) {
                 val title = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
                 if (title >= 0 && !cursor.isNull(title)) name = cursor.getString(title)
                 val size = cursor.getColumnIndex(OpenableColumns.SIZE)
-                require(size < 0 || cursor.isNull(size) || cursor.getLong(size) <= MAX_DOCUMENT_BYTES) { "Document too large" }
+                if (size >= 0 && !cursor.isNull(size)) reportedSize = cursor.getLong(size)
             }
         }
         val type = suppliedType ?: resolver.getType(uri)
-        val writable = uri.scheme == "content" && activity.checkUriPermission(
+        val djvu = name.trim().substringAfterLast('.', "").lowercase() in setOf("djvu", "djv") ||
+            type?.substringBefore(';')?.trim()?.lowercase() in setOf(
+                "image/vnd.djvu", "image/x-djvu", "image/x.djvu",
+                "application/djvu", "application/x-djvu", "application/vnd.djvu"
+            )
+        val limit = if (djvu) MAX_DJVU_BYTES else MAX_DOCUMENT_BYTES
+        require(reportedSize <= limit) { "Document too large" }
+        val writable = !djvu && uri.scheme == "content" && activity.checkUriPermission(
             uri, android.os.Process.myPid(), android.os.Process.myUid(),
             Intent.FLAG_GRANT_WRITE_URI_PERMISSION
         ) == PackageManager.PERMISSION_GRANTED
         val file = File.createTempFile("incoming-", ".tmp", activity.cacheDir)
         val digest = try {
-            stage(uri, file, hash = writable)
+            stage(uri, file, limit, hash = writable)
         } catch (error: Exception) {
             file.delete()
             throw error
@@ -212,7 +252,7 @@ class IncomingDocuments(private val activity: Activity, messenger: BinaryMesseng
         val backup = File.createTempFile("previous-", ".tmp", activity.cacheDir)
         try {
             if (expected != null) {
-                require(stage(uri, backup, hash = true) == expected)
+                require(stage(uri, backup, MAX_DOCUMENT_BYTES, hash = true) == expected)
             }
             // SAF has no provider-independent atomic rename. Keep the prior
             // bytes until the output stream closes, including on short writes.

@@ -91,6 +91,21 @@ Future<void> openBookmarks(WidgetTester tester) async {
 }
 
 void main() {
+  test('Bookmarks distinguish printed pages within one paragraph and keep old positions', () async {
+    final dir = await Directory.systemTemp.createTemp('bookmarks-');
+    addTearDown(() => dir.delete(recursive: true));
+    final store = BookmarkStore(
+      File('${dir.path}/marks.json'), EditorKind.word, <T>(action) => action(),
+    );
+    final items = [
+      (name: 'Continuous', place: documentPlace(4, offset: 12)),
+      (name: 'First', place: documentPlace(4, wordCursor: 0, printedPage: 2)),
+      (name: 'Next', place: documentPlace(4, wordCursor: 3050, printedPage: 3)),
+    ];
+    await store.write(items);
+    expect(await store.read(), items);
+  });
+
   testWidgets('Removed sheet falls back to the active visible sheet', (
     tester,
   ) async {

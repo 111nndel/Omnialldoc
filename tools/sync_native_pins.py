@@ -72,7 +72,7 @@ def main():
     pins=config()['engines']
     for name in pins:
         v=pins[name]
-        assert name == 'djvu-rs' or re.fullmatch(r'v\d+\.\d+\.\d+',v['tag'])
+        assert re.fullmatch(r'v\d+\.\d+\.\d+',v['tag'])
         assert re.fullmatch(r'[0-9a-f]{40}',v['commit'])
         folder=ROOT/'upstream'/'staged'/name/(v['tag']+'-'+v['commit'][:12])
         if not folder.is_dir():
@@ -85,7 +85,7 @@ def main():
         print(f'{name}: {v["tag"]} {v["commit"][:12]} verified')
     cargo=CARGO.read_text(encoding='utf-8')
     crates = {
-        'wordcraft': ('doc','docx','docbin','formats','pdf'),
+        'wordcraft': ('doc','docx','docbin','formats','pdf','layout','render'),
         'gridcraft': ('core','model','xlsx','calc','numfmt','engine'),
         'deckcraft': ('model','pptx','ppt','format','pdf'),
         'pdfcraft': ('cos','model','annot','edit','forms','crypt','redact','sign','fonts','organize','render'),

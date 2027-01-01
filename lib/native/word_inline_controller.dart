@@ -2,7 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../ui/document_colors.dart';
 
-/// A bounded paragraph draft. Typing changes spans locally; Rust runs on commit.
+/// A bounded paragraph draft. Typing changes spans locally. Only a commit updates the file.
 class WordInlineController extends TextEditingController {
   List<TextStyle> _styles = [];
   TextStyle _emptyStyle = const TextStyle();

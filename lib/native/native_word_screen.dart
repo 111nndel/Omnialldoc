@@ -14,12 +14,15 @@ import '../ui/document_colors.dart';
 import '../ui/office_tool_sections.dart';
 import '../ui/editor_tools.dart';
 import 'word_inline_controller.dart';
+import 'word_page_canvas.dart';
+import 'word_pages.dart';
 import 'word_document_index.dart';
 import 'word_table.dart';
 import 'word_navigation_panel.dart';
 import 'document_history.dart';
 import 'document_backend.dart';
 import 'editor_file_actions.dart';
+import 'file_information.dart';
 import 'office_pdf_export.dart';
 import 'office_format_export.dart';
 import 'picture_panel.dart';
@@ -40,7 +43,7 @@ import 'package:material_ui/material_ui.dart';
 import 'office_import.dart';
 import 'unsaved_changes_guard.dart';
 
-/// Real DOCX read/append/save path, not a full Word layout renderer.
+/// Editable reflow, paginated print layout and selectable reading view.
 class NativeWordScreen extends StatefulWidget {
   const NativeWordScreen({
     super.key,
@@ -71,6 +74,10 @@ class _NativeWordScreenState extends State<NativeWordScreen>
   }
 
   bool reading = false, pageEditable = true;
+  bool paged = false;
+  int _printedPage = 0, _firstCursor = 0;
+  WordPageTarget _target = WordPageTarget(0);
+
   bool get tracking => review['tracking']==true;
   bool canType(Map block) => block['editable']==true || tracking && block['trackable']==true;
   Map<String,dynamic> typedText(int id) => {
@@ -105,6 +112,7 @@ class _NativeWordScreenState extends State<NativeWordScreen>
       widget.draft!.live?.move({
         'anchor':_anchorBlock,'offset':_scrollOffset,
         if (reading) 'reading': true,
+        if (paged) 'printedPage': _printedPage,
         if (zoom != 100) 'zoom': zoom,
         'block':activeBlock ?? selectedBlock,'cursor':inline.selection.extentOffset,
       });
@@ -138,6 +146,7 @@ class _NativeWordScreenState extends State<NativeWordScreen>
   // Inspect only mounted paragraphs when the menu is opened. A remote search
   // result may be the center of two slivers with negative scroll offsets.
   DocumentPlace _bookmarkPlace() {
+    if (paged) return documentPlace(_anchorBlock, wordCursor: _firstCursor, printedPage: _printedPage);
     DocumentPlace? place;
     double best = double.infinity;
     for (final key in [_before, _after]) {
@@ -176,11 +185,23 @@ class _NativeWordScreenState extends State<NativeWordScreen>
     FocusManager.instance.primaryFocus?.unfocus();
     setState(() {
       navigationTarget = selectedBlock = blocks[place.index]['block'] as int;
-      _positionAt(place.index, place.offset);
+      if (place.wordCursor != null && engine is WordPageDocuments) {
+        paged = true;
+        reading = false;
+      }
+      _positionAt(place.index, place.offset, cursor: place.wordCursor);
     });
   });
 
-  void _positionAt(int anchor, double offset) {
+  void _positionAt(int anchor, double offset, {int? cursor}) {
+    if (paged && anchor >= 0 && anchor < blocks.length) {
+      _anchorBlock = anchor;
+      _scrollOffset = 0;
+      _firstCursor = cursor ?? 0;
+      _target = WordPageTarget(_printedPage,
+          block: blocks[anchor]['block'] as int, cursor: _firstCursor);
+      return;
+    }
     final old = _restoredScroll;
     _anchorBlock = anchor;
     _scrollOffset = offset;
@@ -204,6 +225,13 @@ class _NativeWordScreenState extends State<NativeWordScreen>
       (position['anchor'] as int? ?? 0).clamp(0, blocks.length - 1),
       (position['offset'] as num? ?? 0).toDouble(),
     );
+    if (position['printedPage'] case final int page
+        when page >= 0 && engine is WordPageDocuments) {
+      paged = true;
+      reading = false;
+      _printedPage = page;
+      _target = WordPageTarget(page);
+    }
     final block = position['block'];
     if (block is int && textIndex.positionOf(block) != null) {
       selectedBlock = block;
@@ -242,7 +270,7 @@ class _NativeWordScreenState extends State<NativeWordScreen>
     } else {
       setState(() => selectedBlock = match.block);
     }
-    revealBlock(match.block);
+    revealBlock(match.block, cursor: match.start);
   });
 
   Future<void> replaceFound(bool all) => guarded(() async {
@@ -803,17 +831,41 @@ class _NativeWordScreenState extends State<NativeWordScreen>
     }
     setState(() => changed = true);
   });
-  Future<void> exportCopy({bool asPdf = true}) => guarded(() async {
+  Future<void> fileInformation() => guarded(() async {
+    if (restoringDraft || document == null) return;
+    final counts = await (engine as DocumentStatistics).statistics(document!);
+    if (!mounted) return;
+    await showFileInformation(
+      context,
+      name: filename,
+      importedExtension: widget.draft?.live?.importedExtension,
+      bytes: document!.length,
+      details: textDetails(counts),
+    );
+  });
+
+  Future<void> exportCopy([EditorExport target = EditorExport.pdf]) => guarded(() async {
     if (restoringDraft || document == null) return;
     if (!mounted) return;
-    if (!asPdf) {
+    if (target == EditorExport.share) {
+      await shareEditorCopy(
+        files: widget.files,
+        kind: EditorKind.word,
+        bytes: document!,
+        name: filename,
+        notify: inform,
+      );
+      return;
+    }
+    if (target == EditorExport.format) {
       await exportOfficeFormat(
         context,
         backend: engine as FormatExportDocuments,
         kind: EditorKind.word,
         bytes: document!,
         name: filename,
-        originalName: widget.launch?.name,
+        sourceExtension: widget.draft?.live?.importedExtension ??
+            widget.launch?.name?.split('.').last,
         files: widget.files,
         notify: inform,
       );
@@ -879,8 +931,10 @@ class _NativeWordScreenState extends State<NativeWordScreen>
         });
         if (request.recovery == null) restorePosition();
         restoreDraft(request.recovery);
-        if (copy.converted) widget.draft?.live?.writable = false;
-        if (copy.converted) inform(importNotice);
+        if (copy.sourceExtension case final String ext) {
+          widget.draft?.live?.rememberImport(ext);
+          inform(importNotice);
+        }
         if (request.recovery == null) await rememberCurrent();
       }),
     );
@@ -940,12 +994,17 @@ class _NativeWordScreenState extends State<NativeWordScreen>
     inform('Параметры применены ко всем разделам документа.');
   });
 
-  Future<void> setView({bool? read, int? scale}) => guarded(() async {
+  Future<void> setView({bool? read, int? scale, bool pages = false}) => guarded(() async {
     final place = _bookmarkPlace();
     setState(() {
-      reading = read ?? reading;
-      zoom = scale ?? zoom;
-      _positionAt(place.index, place.offset);
+      if (scale != null) {
+        zoom = scale;
+        if (!paged) _positionAt(place.index, place.offset);
+      } else {
+        reading = read == true;
+        paged = pages && engine is WordPageDocuments;
+        _positionAt(place.index, place.offset, cursor: place.wordCursor);
+      }
     });
     toolPanel.currentState?.setExpanded(false);
   });
@@ -1129,17 +1188,20 @@ class _NativeWordScreenState extends State<NativeWordScreen>
               for (final n in [1, 2, 3])
                 pageOption(['Одна колонка', 'Две колонки', 'Три колонки'][n-1],
                     'columns', n, Icons.view_column_outlined),
-              EditorTool('Предпросмотр', Icons.info_outline, inline: true,
-                builder: (_) => const Padding(padding: EdgeInsets.all(14),
-                    child: UiText('В редакторе текст показан в одну колонку.'))),
+              if (engine is WordPageDocuments)
+                EditorTool('Разметка страниц', Icons.description_outlined,
+                  onPressed: busy ? null : () => setView(pages: true)),
             ],
           ),
           'Страница / чтение': EditorTool('Страница / чтение', Icons.menu_book_outlined,
             children: [
-              for (final read in [false, true])
-                EditorTool(read ? 'Чтение' : 'Страница',
-                  reading == read ? Icons.check : Icons.description_outlined,
-                  onPressed: busy ? null : () => setView(read: read)),
+              if (engine is WordPageDocuments)
+                EditorTool('Страницы', paged ? Icons.check : Icons.description_outlined,
+                  onPressed: busy ? null : () => setView(pages: true)),
+              EditorTool('Без страниц', !reading && !paged ? Icons.check : Icons.wrap_text,
+                onPressed: busy ? null : () => setView(read: false)),
+              EditorTool('Чтение', reading ? Icons.check : Icons.menu_book_outlined,
+                onPressed: busy ? null : () => setView(read: true)),
             ],
           ),
           'Масштаб': EditorTool('Масштаб', Icons.zoom_in, children: [
@@ -1392,13 +1454,114 @@ class _NativeWordScreenState extends State<NativeWordScreen>
 
   // Two lazy slivers meet at the requested block. A far search result can
   // be mounted immediately, while earlier paragraphs remain scrollable.
-  void revealBlock(int id) {
+  void revealBlock(int id, {int? cursor}) {
     final position = textIndex.positionOf(id);
     if (position == null) return;
-    setState(() => _positionAt(position, 0));
+    setState(() => _positionAt(position, 0, cursor: cursor));
+  }
+
+  void _pageShown(WordPage page) {
+    if (!mounted || !paged) return;
+    final anchor = textIndex.positionOf(page.first) ?? 0;
+    setState(() {
+      _printedPage = page.number;
+      _anchorBlock = anchor;
+      _firstCursor = page.start;
+      _scrollOffset = 0;
+      if (activeBlock == null && _target.block == null) selectedBlock = page.first;
+    });
+    queueDraft();
+  }
+
+  Future<void> _turnPage(int page) => guarded(() async {
+    setState(() {
+      _target = WordPageTarget(page);
+      navigationTarget = null;
+    });
+  });
+
+  Future<void> _editOnPage(WordPageHit hit) async {
+    if (!paged || busy || operationPending) return;
+    if (hit.block == activeBlock) {
+      inline.selection = TextSelection.collapsed(offset: hit.cursor.clamp(0, inline.text.length));
+      inlineFocus.requestFocus();
+      return;
+    }
+    await guarded(() async {
+      final index = textIndex.positionOf(hit.block);
+      if (index == null) return;
+      final block = blocks[index];
+      if (!canType(block)) {
+        // Tables and embedded objects have dedicated controls in the text view.
+        setState(() {
+          paged = false;
+          selectedBlock = navigationTarget = hit.block;
+          _positionAt(index, 0);
+        });
+        return;
+      }
+      final text = block['text'] as String;
+      startInline(block, selection: TextSelection.collapsed(
+        offset: hit.cursor.clamp(0, text.length),
+      ));
+    });
+  }
+
+  Widget _printedDocument() {
+    final active = activeBlock;
+    return LayoutBuilder(builder: (context, box) => Column(
+      children: [
+        Expanded(child: WordPageCanvas(
+          source: engine as WordPageDocuments,
+          document: document!,
+          target: _target,
+          zoom: zoom,
+          disabled: busy || operationPending,
+          editing: active == null ? null : (block: active, cursor: inline.selection.extentOffset.clamp(0, inline.text.length)),
+          draft: inlineDirty && !tracking && active != null ? inline.text : null,
+          onShow: _pageShown,
+          onJump: _turnPage,
+          onEdit: _editOnPage,
+          onFallback: () => setView(read: false),
+        )),
+        if (active != null && !toolsExpanded && box.maxHeight >= 54)
+          Material(
+            color: Theme.of(context).colorScheme.surface,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: box.maxHeight * .55 + 24),
+              child: Row(children: [
+                Expanded(child: TextField(
+                  key: const Key('word-inline-input'),
+                  controller: inline,
+                  focusNode: inlineFocus,
+                  readOnly: busy,
+                  minLines: 1, maxLines: box.maxHeight < 250 ? 1 : 3,
+                  keyboardType: TextInputType.multiline,
+                  textCapitalization: TextCapitalization.sentences,
+                  decoration: const InputDecoration(
+                    border: InputBorder.none, isDense: true,
+                    contentPadding: EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  ),
+                  onChanged: (_) {
+                    final index = textIndex.positionOf(active);
+                    if (index != null) setState(() => inlineDirty = inline.text != blocks[index]['text']);
+                  },
+                )),
+                IconButton(
+                  key: const Key('word-page-done'),
+                  onPressed: busy ? null : finishInline,
+                  tooltip: tr(context,'Готово'),
+                  icon: const Icon(Icons.check),
+                ),
+              ]),
+            ),
+          ),
+      ],
+    ));
   }
 
   Widget documentViewport() {
+    if (paged) return _printedDocument();
     final media = MediaQuery.of(context);
     return MediaQuery(
       data: media.copyWith(
@@ -1665,8 +1828,12 @@ class _NativeWordScreenState extends State<NativeWordScreen>
                 ),
                 actions: [
                   EditorFileMenu(
+                    onShare: document != null && !restoringDraft && canShareDocument(widget.files)
+                        ? () => exportCopy(EditorExport.share) : null,
+                    onInfo: document != null && !restoringDraft && engine is DocumentStatistics
+                        ? fileInformation : null,
                     onExportFormat: document != null && !restoringDraft && engine is FormatExportDocuments
-                        ? () => exportCopy(asPdf: false) : null,
+                        ? () => exportCopy(EditorExport.format) : null,
                     onExportPdf: document != null && !restoringDraft && engine is PdfExportDocuments
                         ? exportCopy : null,
                     bookmarks: document != null && !busy && !operationPending

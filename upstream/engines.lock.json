@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "policy": "Pin all five engines by verified commit. Track main for djvu-rs and stable tags for the four office engines.",
+  "policy": "Pin all five engines to stable release tags and their verified commits.",
   "engines": {
     "wordcraft": {
       "repo": "https://github.com/storytold/wordcraft.git",
@@ -24,8 +24,8 @@
     },
     "djvu-rs": {
       "repo": "https://github.com/matyushkin/djvu-rs.git",
-      "tag": "main",
-      "commit": "8cbd20093f1dc16b850af0c8934c77b676119198"
+      "tag": "v1.0.0",
+      "commit": "521898d62323bedd7aeea864d07d9627e2bf6ae8"
     }
   }
 }

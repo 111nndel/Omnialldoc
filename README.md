@@ -19,11 +19,13 @@ The scanner read the [U.S. Department of State sample passport](https://travel.s
 
 | File | Tools |
 | --- | --- |
-| Documents · DOCX | Format text, edit tables, track changes, add citations and dictate. |
-| Spreadsheets · XLSX | Edit formulas, sort, filter, fill ranges, use Goal Seek and inspect charts. |
-| Presentations · PPTX | Edit slides and notes, arrange objects and present with transitions. |
-| PDF | Search, annotate, fill forms, number pages and run OCR on scans. |
+| Documents · DOCX | Edit in pages or continuous text, format paragraphs, edit tables, track changes, add citations and dictate. |
+| Spreadsheets · XLSX | Edit formulas, highlight values and errors, sort, filter, use Goal Seek and inspect charts. |
+| Presentations · PPTX | Format slide text, edit notes, arrange objects and present with transitions. |
+| PDF | Search, annotate, fill forms, add page numbers and watermarks, and run OCR on scans. |
 | DjVu | Search, read aloud, combine files, extract pages, edit metadata and add a text layer. |
+
+**File menu → File information** shows the full name, size and statistics for the open file. **Share a copy** opens the Android share sheet with the current working file and leaves autosave in place.
 
 Use **File menu → Export to PDF** to preview a document, spreadsheet, presentation or DjVu file before saving. [All editor tools](docs/editor-tools.md)
 
@@ -31,13 +33,15 @@ Use **File menu → Export to PDF** to preview a document, spreadsheet, presenta
 
 Writable DOCX, XLSX, PPTX and PDF files autosave to the original. **Save as** switches autosave to the new file. Imported files use a local working copy. DjVu edits and exports always create separate copies.
 
-**File menu → Save in another format** creates a copy and leaves the current file open. The app preselects the imported format when a matching writer is available.
+**File menu → Save in another format** creates a copy and leaves the current file open. Working copies remember the source format when a matching writer is available, including the detected CSV delimiter.
 
 | Editor | Other export formats |
 | --- | --- |
 | Documents | ODT, OTT, FODT, RTF, TXT, Markdown, HTML, TeX |
-| Spreadsheets | CSV or TSV with the current sheet’s values, without formulas or styling |
+| Spreadsheets | CSV or TSV with the current sheet’s values, or HTML with formatting |
 | Presentations | DeckCraft with all slides, or a TXT or RTF outline of visible slides |
+
+Document exports to TXT, Markdown and HTML can include comments. TXT slide outlines can include speaker notes. Both options are off by default.
 
 <details>
 <summary>Import formats and limits</summary>
@@ -46,7 +50,7 @@ Writable DOCX, XLSX, PPTX and PDF files autosave to the original. **Save as** sw
 - **Spreadsheets** open XLS, XLT, XLSB, XLSM, XLTX, XLTM, ODS, CSV, TSV, TAB, TXT, SLK, HTML and HTM tables, GridCraft JSON and SCJSON.
 - **Presentations** open PPT, PPS, POT, PPTM, PPSM, PPSX, POTM, POTX, DeckCraft, TXT, RTF and Markdown outlines.
 
-Conversion can lose macros, embedded objects, formulas and formatting. Check complex files before sharing. Text imports and exports are limited to 4 MiB. Document packages are limited to 64 MiB. DjVu requires a self-contained file.
+Conversion can lose macros, embedded objects, formulas and formatting. Check complex files before sharing. Text imports and exports are limited to 4 MiB. Document packages are limited to 64 MiB. Read self-contained, multi-page DjVu files up to 256 MiB. DjVu edits and PDF export require a file of 64 MiB or less.
 
 </details>
 

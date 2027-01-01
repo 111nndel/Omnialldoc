@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:isolate';
 import 'dart:typed_data';
 
+import '../workspace/editor_launch.dart';
 import 'document_worker.dart';
 import 'pdf_page_renderer.dart';
 import 'page_search.dart';
@@ -87,16 +88,29 @@ final class NativePdfPageRenderer
     String password,
   ) => _open(pdf, inspect: true, password: password);
 
+  Future<({int session, Map<String, dynamic>? summary})> openDjvuFile(
+    DjvuSnapshot file,
+  ) async {
+    if (!djvu ||
+        file.length <= DjvuSnapshot.byteLimit ||
+        file.length > DjvuSnapshot.fileLimit) {
+      throw const FormatException('Invalid DjVu snapshot');
+    }
+    return _open(null, inspect: true, disk: file);
+  }
+
   Future<({int session, Map<String, dynamic>? summary})> _open(
-    Uint8List pdf, {
+    Uint8List? pdf, {
+    DjvuSnapshot? disk,
     required bool inspect,
     String? password,
   }) async {
     final header = djvu ? 'AT&TFORM' : '%PDF-';
-    if (pdf.length < header.length ||
-        pdf.length > maxPdfDocumentBytes ||
-        ascii.decode(pdf.sublist(0, header.length), allowInvalid: true) !=
-            header) {
+    if (pdf != null &&
+        (pdf.length < header.length ||
+            pdf.length > maxPdfDocumentBytes ||
+            ascii.decode(pdf.sublist(0, header.length), allowInvalid: true) !=
+                header)) {
       throw FormatException(djvu ? 'Invalid DjVu bytes' : 'Invalid PDF bytes');
     }
     final worker = _worker ??= DocumentWorker(
@@ -112,7 +126,11 @@ final class NativePdfPageRenderer
         'op': 'open',
         'password': ?password,
         if (inspect) 'inspect': true,
-        'bytes': TransferableTypedData.fromList([pdf]),
+        if (pdf != null) 'bytes': TransferableTypedData.fromList([pdf]),
+        if (disk != null) ...{
+          'path': await disk.file.resolveSymbolicLinks(),
+          'length': disk.length,
+        },
       }) as TransferableTypedData;
       final info = jsonDecode(utf8.decode(bytes.materialize().asUint8List()));
       if (info case {'session': int token, 'pageCount': int count}
@@ -139,7 +157,8 @@ final class NativePdfPageRenderer
     Uint8List? append,
   }) async {
     final state = _get(session);
-    if (!djvu || (source?.length ?? 0) + (append?.length ?? 0) > maxPdfDocumentBytes) {
+    if (!djvu ||
+        (source?.length ?? 0) + (append?.length ?? 0) > maxPdfDocumentBytes) {
       throw const FormatException('Invalid DjVu copy input');
     }
     final transfer = await _worker!.request('raster', {

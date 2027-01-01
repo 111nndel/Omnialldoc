@@ -16,6 +16,7 @@ class DocumentRangePanel extends StatefulWidget {
     this.initialLast,
     this.slides = false,
     this.move,
+    this.options,
     this.disabled = false,
     required this.count,
     this.actions = const [],
@@ -23,6 +24,7 @@ class DocumentRangePanel extends StatefulWidget {
 
   final int current;
   final int? initialLast;
+  final Widget? options;
   final bool slides;
   final bool disabled;
   final void Function(int first, int last, int to)? move;
@@ -151,6 +153,10 @@ class _DocumentRangePanelState extends State<DocumentRangePanel> {
                 ? const Key('deck-range-last')
                 : const Key('pdf-range-last'),
           ),
+          if (widget.options != null) ...[
+            const SizedBox(height: 8),
+            widget.options!,
+          ],
           if (widget.move != null) ...[
             const SizedBox(height: 8),
             pageField(

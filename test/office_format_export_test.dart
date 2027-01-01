@@ -51,6 +51,8 @@ void main() {
     (EditorKind.word, 'report.markdown', 'md', 'text/markdown'),
     (EditorKind.excel, 'report.tsv', 'tsv', 'text/tab-separated-values'),
     (EditorKind.excel, 'report.csv', 'csv', 'text/csv'),
+    (EditorKind.excel, 'report.htm', 'html', 'text/html'),
+    (EditorKind.excel, 'report.txt', 'tsv', 'text/tab-separated-values'),
     (
       EditorKind.slides,
       'report.ppt',
@@ -70,7 +72,7 @@ void main() {
         kind: kind,
         bytes: fake.before,
         name: 'report.2.${kind.extension}',
-        originalName: source,
+        sourceExtension: source.split('.').last,
         files: fake,
         sheet: 3,
         notify: fake.notices.add,
@@ -98,6 +100,69 @@ void main() {
       expect(fake.written, same(fake.after));
     });
   }
+  for (final separator in [';', '\t', ',']) {
+    testWidgets('CSV reuses the known delimiter (${separator.codeUnitAt(0)})', (
+      tester,
+    ) async {
+      final fake = _Export();
+      await tester.pumpWidget(const MaterialApp(home: Scaffold()));
+      final done = exportOfficeFormat(
+        tester.element(find.byType(Scaffold)),
+        backend: fake,
+        kind: EditorKind.excel,
+        bytes: fake.before,
+        name: 'report.xlsx',
+        sourceExtension: 'csv',
+        csvSeparator: separator,
+        files: fake,
+        notify: fake.notices.add,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Сохранить копию'));
+      await tester.pumpAndSettle();
+      await done;
+      expect(fake.request?['separator'], separator);
+      expect(fake.saved, 'report.csv');
+    });
+  }
+
+  for (final kind in [EditorKind.word, EditorKind.slides]) {
+    testWidgets('TXT extra content is opt-in and specific to $kind', (
+      tester,
+    ) async {
+      final fake = _Export();
+      await tester.pumpWidget(const MaterialApp(home: Scaffold()));
+      final done = exportOfficeFormat(
+        tester.element(find.byType(Scaffold)),
+        backend: fake,
+        kind: kind,
+        bytes: fake.before,
+        name: 'draft.${kind.extension}',
+        sourceExtension: 'txt',
+        files: fake,
+        notify: fake.notices.add,
+      );
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<CheckboxListTile>(find.byType(CheckboxListTile)).value,
+        isFalse,
+      );
+      await tester.tap(find.byType(CheckboxListTile));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Сохранить копию'));
+      await tester.pumpAndSettle();
+      await done;
+      expect(fake.request, {
+        'format': 'txt',
+        if (kind == EditorKind.word) 'comments': true,
+        if (kind == EditorKind.slides) ...{
+          'notes': true,
+          'notesLabel': 'Заметки докладчика',
+        },
+      });
+    });
+  }
+
   for (final cancel in [true, false]) {
     testWidgets(
       'No file picker for a cancelled or empty conversion ($cancel)',
@@ -110,7 +175,7 @@ void main() {
           kind: EditorKind.word,
           bytes: fake.before,
           name: 'A.docx',
-          originalName: 'A.doc',
+          sourceExtension: 'doc',
           files: fake,
           notify: fake.notices.add,
         );

@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -25,9 +26,84 @@ abstract interface class DocumentFiles {
   });
 }
 
+/// Sharing always stages the current working format. No provider URI or
+/// original document is ever granted to the receiving app.
+abstract interface class ShareDocumentFiles {
+  bool get supportsSharing;
+  Future<void> share({
+    required EditorKind kind,
+    required Uint8List bytes,
+    required String name,
+  });
+}
+
+bool canShareDocument(DocumentFiles files) =>
+    files is ShareDocumentFiles &&
+    (files as ShareDocumentFiles).supportsSharing;
+
+String sharedFilename(String name, EditorKind kind) {
+  final leaf = name.split(RegExp(r'[/\\]')).last.trim();
+  final dot = leaf.lastIndexOf('.');
+  final stem = (dot < 0 ? leaf : leaf.substring(0, dot))
+      .replaceAll(
+        RegExp(r'[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069:*?"<>|]'),
+        '_',
+      )
+      .replaceAll(RegExp(r'^[. ]+|[. ]+$'), '');
+  // Leave room for the extension even with long, multi-byte provider names.
+  final result = StringBuffer();
+  var remaining = 240;
+  for (final rune in stem.runes) {
+    final ch = String.fromCharCode(rune);
+    remaining -= utf8.encode(ch).length;
+    if (remaining < 0) break;
+    result.write(ch);
+  }
+  return '${result.isEmpty ? 'Document' : result}.${kind.extension}';
+}
+
 /// The sole dependency on the existing Android/iOS file-dialog plugin.
-final class MobileDocumentFiles implements DocumentFiles {
+final class MobileDocumentFiles implements DocumentFiles, ShareDocumentFiles {
   const MobileDocumentFiles();
+
+  @override
+  bool get supportsSharing => Platform.isAndroid;
+
+  @override
+  Future<void> share({
+    required EditorKind kind,
+    required Uint8List bytes,
+    required String name,
+  }) async {
+    if (bytes.isEmpty || bytes.length > 64 * 1024 * 1024) {
+      throw const FormatException('Invalid document size');
+    }
+    await _share(kind, name, (file) => file.writeAsBytes(bytes, flush: true));
+  }
+
+  Future<void> shareDjvuFile(File source, String name) =>
+      _share(EditorKind.djvu, name, (file) => source.copy(file.path));
+
+  Future<void> _share(
+    EditorKind kind,
+    String name,
+    Future<File> Function(File) write,
+  ) async {
+    final root = await documentChannel.invokeMethod<String>('shareDirectory');
+    if (root == null || root.isEmpty) throw const FileSystemException();
+    final directory = await Directory(root).createTemp('copy-');
+    try {
+      final file = File('${directory.path}/${sharedFilename(name, kind)}');
+      await write(file);
+      await documentChannel.invokeMethod<void>('shareFile', {
+        'path': file.path,
+        'mime': kind.mimeType,
+      });
+    } catch (_) {
+      await directory.delete(recursive: true);
+      rethrow;
+    }
+  }
 
   @override
   Future<String?> open(EditorKind kind) => pick(kind);
@@ -53,7 +129,11 @@ final class MobileDocumentFiles implements DocumentFiles {
     required String name,
   }) async {
     if (!Platform.isAndroid) {
-      return saveData(bytes: bytes, name: name, mimeType: kind.mimeForSave(name));
+      return saveData(
+        bytes: bytes,
+        name: name,
+        mimeType: kind.mimeForSave(name),
+      );
     }
     final uri = await documentChannel.invokeMethod<String>('createUri', {
       'name': name,

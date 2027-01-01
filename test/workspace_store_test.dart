@@ -8,6 +8,29 @@ import 'package:artofficecraft_mobile/workspace/workspace_store.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('Import hints survive tab changes without enabling original writes', () async {
+    final root = await Directory.systemTemp.createTemp('office-import-');
+    addTearDown(() => root.delete(recursive: true));
+    final store = WorkspaceStore(directory: root);
+    await store.load();
+    final live = LiveDocument(store, EditorKind.excel, source: 'source.csv', writable: true);
+    live.rememberImport('csv', separator: ';');
+    final bytes = Uint8List.fromList([1, 2, 3]);
+    await live.start(bytes, 'source.xlsx');
+    live.move({'sheet': 2, 'selected': 'F7'});
+    await live.flushPosition();
+    expect(live.canWrite, isFalse);
+    final restored = WorkspaceStore(directory: root);
+    await restored.load();
+    final entry = restored.files.single;
+    final next = LiveDocument(restored, EditorKind.excel);
+    await next.start(await restored.read(entry), entry.name, existing: entry);
+    expect(next.importedExtension, 'csv');
+    expect(next.csvSeparator, ';');
+    expect(next.position['selected'], 'F7');
+    expect(next.canWrite, isFalse);
+  });
+
   test('Reopening restores a recent entry without replacing the working file', () async {
     final root = await Directory.systemTemp.createTemp('aoc-reopen-');
     addTearDown(() => root.delete(recursive: true));

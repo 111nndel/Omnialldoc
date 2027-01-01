@@ -14,6 +14,7 @@ import 'pdf_security.dart';
 import 'pdf_form_panel.dart';
 import 'pdf_outline_panel.dart';
 import 'document_range_panel.dart';
+import 'pdf_page_labels.dart';
 import 'pdf_text_panel.dart';
 import 'pdf_text_export_dialog.dart';
 import '../workspace/draft_store.dart';
@@ -21,6 +22,7 @@ import '../ui/office_tool_sections.dart';
 import '../ui/editor_tools.dart';
 import 'document_backend.dart';
 import 'editor_file_actions.dart';
+import 'file_information.dart';
 import 'pdf_export.dart';
 import 'picture_panel.dart';
 import 'document_history.dart';
@@ -96,10 +98,10 @@ class _NativePdfScreenState extends State<NativePdfScreen>
     scheduleMicrotask(() {
       draftQueued = false;
       final bytes = contents;
-      if (!mounted || restoringDraft || bytes == null) return;
+      if (!mounted || restoringDraft || !_hasFile) return;
       final live=widget.draft!.live;
       if (live!=null && live.position['page']!=selected) live.move({'page':selected});
-      if(widget.djvu || protectedView)return;
+      if (widget.djvu || protectedView || bytes == null) return;
       widget.draft!.update(
         bytes: bytes,
         name: filename,
@@ -167,7 +169,7 @@ class _NativePdfScreenState extends State<NativePdfScreen>
     final document = contents;
     final query = _findText.text.trim();
     if ((!widget.djvu && backend is! PdfSearchDocuments) ||
-        document == null ||
+        !_hasFile ||
         busy ||
         _finding ||
         query.isEmpty) {
@@ -188,7 +190,7 @@ class _NativePdfScreenState extends State<NativePdfScreen>
       final progress = Stopwatch()..start();
       while (start < count && hits.length < limit && !capped) {
         final result = widget.djvu || protectedView ? await _findDjvu(query, start, limit - hits.length) : await (backend as PdfSearchDocuments).pdfFind(
-          document,
+          document!,
           query,
           start,
           limit - hits.length,
@@ -342,6 +344,8 @@ class _NativePdfScreenState extends State<NativePdfScreen>
   ({Uint8List document, String text, int size})? placement;
   Object _viewDocument = Object();
   Uint8List? contents;
+  DjvuSnapshot? _disk;
+  bool get _hasFile => _session != null;
   List<Map<String, dynamic>> pages = [];
   List<PdfBookmark> bookmarks = [];
   List<_PdfNote> notes = [];
@@ -357,13 +361,13 @@ class _NativePdfScreenState extends State<NativePdfScreen>
   bool canCopy = false, canAnnotate = false, canModify = false;
   bool protectedView = false, signedPdf = false;
   bool get readOnly => widget.previewOnly || widget.djvu || protectedView || signedPdf;
-  bool get djvuTools => widget.djvu && _pageRenderer is NativePdfPageRenderer;
+  bool get djvuTools => widget.djvu && _disk == null && _pageRenderer is NativePdfPageRenderer;
   String djvuTitle = '', djvuAuthor = '';
   PdfPagePreviews? _previews;
 
   void selectPage(int page) {
     if (busy ||
-        contents == null ||
+        !_hasFile ||
         page == selected ||
         page < 0 ||
         page >= pages.length) {
@@ -467,6 +471,14 @@ class _NativePdfScreenState extends State<NativePdfScreen>
           'Не удалось создать и проверить подпись. Копия не сохранена.',
         FormatException(message: 'Redaction could not be verified' || 'Redaction failed' || 'PDF has pending redactions' || 'Invalid redaction') =>
           'Не удалось подтвердить удаление данных. Копия не сохранена.',
+        FormatException(message: 'PDF already has a watermark') =>
+          'В выбранном диапазоне уже есть водяной знак.',
+        FormatException(message: 'PDF already has a header or footer') =>
+          'В выбранном диапазоне уже есть колонтитул.',
+        FormatException(message: 'PDF page too small for numbers') =>
+          'Номер не помещается. Уменьшите размер шрифта.',
+        FormatException(message: 'PDF watermark too long') =>
+          'Водяной знак не помещается. Сократите текст.',
         FormatException(message: 'Protected or signed PDF') =>
           'Изменение PDF запрещено',
         FormatException(message: 'Encryption failed' || 'No system randomness') =>
@@ -499,19 +511,28 @@ class _NativePdfScreenState extends State<NativePdfScreen>
   }
 
   Future<void> load(
-    Uint8List data, {
+    Uint8List? data, {
+    DjvuSnapshot? disk,
     String? name,
     bool edited = false,
     int page = 0,
     Map<String, dynamic>? preview,
     bool retainViewport = false,
   }) async {
-    data = immutableDocumentBytes(data);
+    if (data != null) data = immutableDocumentBytes(data);
     final renderer = _pageRenderer;
     int? newSession;
     var installed = false;
     try {
-      if (preview == null &&
+      if (disk != null) {
+        if (!widget.djvu || renderer is! NativePdfPageRenderer) {
+          throw const FormatException('Expected a native DjVu reader');
+        }
+        final opened = await renderer.openDjvuFile(disk);
+        newSession = opened.session;
+        preview = opened.summary;
+        if (!mounted) return;
+      } else if (data != null && preview == null &&
           (widget.djvu || engine is NativeDocumentBackend) &&
           renderer is PdfInspectingPageRenderer) {
         ({int session, Map<String, dynamic>? summary}) opened;
@@ -541,7 +562,7 @@ class _NativePdfScreenState extends State<NativePdfScreen>
       if (widget.djvu && preview == null) {
         throw const FormatException('Missing DjVu page index');
       }
-      final summary = preview ?? await engine!.inspect(data);
+      final summary = preview ?? await engine!.inspect(data!);
       if (!mounted) return;
       final raw = summary['pages'];
       if (raw is! List || raw.isEmpty) {
@@ -572,7 +593,7 @@ class _NativePdfScreenState extends State<NativePdfScreen>
           .map((item) => Map<String, dynamic>.from(item as Map))
           .toList();
       final sizes = nextPages.map(pageSize).toList(growable: false);
-      final session = newSession ??= await renderer.open(data);
+      final session = newSession ??= await renderer.open(data!);
       if (!mounted) return;
       stopSpeech();
       final previousSession = _session;
@@ -590,6 +611,7 @@ class _NativePdfScreenState extends State<NativePdfScreen>
         canAnnotate = !readOnly && summary['canAnnotate'] != false;
         _previews = PdfPagePreviews(renderer, session, prefetch: renderer is PdfInspectingPageRenderer);
         contents = data;
+        _disk = disk;
         _resetFind();
         pages = nextPages;
         bookmarks = outline;
@@ -671,6 +693,65 @@ class _NativePdfScreenState extends State<NativePdfScreen>
       await file.close();
     }
   }
+
+  Future<void> shareCopy() => execute(() async {
+    if (!_hasFile || !canCopy || restoringDraft || placement != null) return;
+    final disk = _disk;
+    if (disk != null) {
+      try {
+        await (widget.files as MobileDocumentFiles).shareDjvuFile(disk.file, filename);
+      } catch (_) {
+        tip('Не удалось передать копию. Проверьте свободное место и повторите попытку.');
+      }
+      return;
+    }
+    await shareEditorCopy(
+      files: widget.files,
+      kind: kind,
+      bytes: contents!,
+      name: filename,
+      notify: tip,
+    );
+  });
+
+  Future<void> fileInformation() => execute(() async {
+    final session = _session;
+    final page = selected;
+    if (!_hasFile || page < 0 || page >= pages.length) return;
+    String? searchable;
+    final renderer = _pageRenderer;
+    if (canCopy && session != null && renderer is PdfReadingPageRenderer) {
+      // Read only the current page's existing text, without rendering or OCR.
+      try {
+        final layer = await (renderer as PdfReadingPageRenderer).readText(session, page);
+        if (layer.text.trim().isNotEmpty) {
+          searchable = 'Да';
+        } else {
+          searchable = layer.truncated ? 'Не удалось проверить' : 'Нет';
+        }
+      } catch (_) {
+        searchable = 'Не удалось проверить';
+      }
+      if (!mounted || session != _session || selected != page) return;
+    }
+    await showFileInformation(
+      context,
+      name: filename,
+      bytes: _disk?.length ?? contents!.length,
+      details: pageDetails(
+        context,
+        pages: pages,
+        selected: page,
+        searchable: searchable,
+        djvu: widget.djvu,
+        title: djvuTitle,
+        author: djvuAuthor,
+        encrypted: protectedView,
+        signed: signedPdf,
+        canCopy: canCopy,
+      ),
+    );
+  });
 
   Future<void> save() => execute(() async {
     if (restoringDraft) {
@@ -1030,6 +1111,7 @@ class _NativePdfScreenState extends State<NativePdfScreen>
     List<Map<String,dynamic>>? changes,
     Map<String,dynamic>? drawing,
     Map<String,dynamic>? picture,
+    Map<String,dynamic>? pageLabel,
   }) => execute(() async {
     final previous = contents, previousPage = selected;
     if (previous == null) return;
@@ -1041,6 +1123,7 @@ class _NativePdfScreenState extends State<NativePdfScreen>
       'drawing': ?drawing,
       'changes': ?changes,
       ...?picture,
+      ...?pageLabel,
       'to': ?to,
       'reverseBacks': ?reverseBacks,
       'through': ?range?.last,
@@ -1102,6 +1185,10 @@ class _NativePdfScreenState extends State<NativePdfScreen>
       tip('Изменения применены');
     } else if (drawing != null) {
       tip('Рисунок добавлен на страницу');
+    } else if (action == 'number_pages') {
+      tip('Номера страниц добавлены');
+    } else if (action == 'watermark') {
+      tip('Водяной знак добавлен');
     } else if (action == 'edit_note') {
       tip('Заметка изменена');
     } else if (action == 'delete_note') {
@@ -1496,6 +1583,21 @@ class _NativePdfScreenState extends State<NativePdfScreen>
       widget.launch,
       create: widget.djvu ? null : create,
       open: (request) => execute(() async {
+        final disk = request.djvuFile;
+        if (disk != null) {
+          final draft = widget.draft;
+          final live = draft?.live;
+          await load(null, disk: disk, name: request.name,
+            page: live?.position['page'] as int? ?? 0);
+          if (!mounted || live == null || !identical(_disk, disk)) return;
+          try {
+            await live.startDjvu(disk, filename);
+            draft!.workspaceId = live.id;
+          } catch (_) {
+            if (mounted) tip('Не удалось добавить книгу в недавние файлы.');
+          }
+          return;
+        }
         final bytes = await request.readDocument();
         if (!mounted) return;
         await load(
@@ -1908,21 +2010,21 @@ class _NativePdfScreenState extends State<NativePdfScreen>
             ],
           ),
         ),
-        'Нумерация страниц': EditorTool(
-          'Нумерация страниц',
-          Icons.format_list_numbered,
-          builder: (_) => DocumentRangePanel(
-            key: ValueKey(('number', _session)),
-            current: 0,
-            initialLast: pages.length - 1,
-            count: pages.length,
-            actions: [
-              (label: 'Добавить номера внизу страниц', icon: Icons.format_list_numbered,
-                onPressed: busy || !canModify ? null : (first, last) =>
-                    edit('number_pages', range: (first: first, last: last))),
-            ],
+        for (final (label, icon, action) in const [
+          ('Нумерация страниц', Icons.format_list_numbered, 'number_pages'),
+          ('Водяной знак', Icons.branding_watermark_outlined, 'watermark'),
+        ])
+          label: EditorTool(
+            label,
+            icon,
+            builder: (_) => PdfPageLabels(
+              key: ValueKey((action, _session)),
+              count: pages.length,
+              watermark: action == 'watermark',
+              onApply: busy || !canModify ? null : (first, last, options) =>
+                  edit(action, range: (first: first, last: last), pageLabel: options),
+            ),
           ),
-        ),
         'Сохранить диапазон страниц': EditorTool(
           'Сохранить диапазон страниц',
           Icons.file_copy_outlined,
@@ -2006,7 +2108,7 @@ class _NativePdfScreenState extends State<NativePdfScreen>
   @override
   Widget build(BuildContext context) {
     final available = widget.djvu || engine != null;
-    final opening = startupView(kind, loaded: contents != null);
+    final opening = startupView(kind, loaded: _hasFile);
     if (opening != null) return opening;
     return UnsavedChangesGuard(
       interceptBack: focusMode || toolsExpanded,
@@ -2021,7 +2123,7 @@ class _NativePdfScreenState extends State<NativePdfScreen>
       dirty: changed,
       busy: busy,
       child: Scaffold(
-        bottomNavigationBar: contents != null && !focusMode
+        bottomNavigationBar: _hasFile && !focusMode
             ? Padding(
                 padding: EdgeInsets.only(
                   bottom: MediaQuery.viewInsetsOf(context).bottom,
@@ -2035,7 +2137,7 @@ class _NativePdfScreenState extends State<NativePdfScreen>
                 toolbarHeight: editorToolbarHeight(context),
                 title: EditorFileTitle(
                   filename: filename,
-                  status: djvuTools ? 'DjVu · изменения в копии' : widget.djvu ? 'DjVu · только чтение' :
+                  status: _disk != null ? 'DjVu · свыше 64 МиБ · только чтение' : djvuTools ? 'DjVu · изменения в копии' : widget.djvu ? 'DjVu · только чтение' :
                       widget.previewOnly ? 'Предпросмотр PDF' : readOnly ? 'PDF · только чтение' : available
                       ? (changed
                             ? 'PDF · есть изменения${tr(context, widget.draft?.status ?? '')}'
@@ -2046,7 +2148,12 @@ class _NativePdfScreenState extends State<NativePdfScreen>
                 ),
                 actions: [
                   EditorFileMenu(
-                    bookmarks: contents != null && !busy && placement == null
+                    onShare: _hasFile && canCopy && !restoringDraft &&
+                            placement == null && canShareDocument(widget.files)
+                        ? shareCopy : null,
+                    onInfo: _hasFile && pages.isNotEmpty && placement == null
+                        ? fileInformation : null,
+                    bookmarks: _hasFile && !busy && placement == null
                         ? (current: _bookmarkPlace, jump: _jumpToBookmark)
                         : null,
                     busy: busy,
@@ -2062,7 +2169,7 @@ class _NativePdfScreenState extends State<NativePdfScreen>
           bottom: focusMode,
           child: !available
               ? const Center(child: UiText('PDFCraft Rust недоступен'))
-              : contents == null
+              : !_hasFile
               ? const EditorLoadError()
               : Column(
                   children: [

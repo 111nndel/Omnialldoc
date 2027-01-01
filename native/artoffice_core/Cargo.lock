@@ -125,7 +125,9 @@ dependencies = [
  "wordcraft-docbin",
  "wordcraft-docx",
  "wordcraft-formats",
+ "wordcraft-layout",
  "wordcraft-pdf",
+ "wordcraft-render",
  "zeroize",
 ]
 
@@ -1856,11 +1858,11 @@ dependencies = [
 
 [[package]]
 name = "djvu-bitmap"
-version = "1.0.0-rc.3"
+version = "1.0.0"
 
 [[package]]
 name = "djvu-bzz"
-version = "1.0.0-rc.3"
+version = "1.0.0"
 dependencies = [
  "djvu-zp",
  "thiserror 2.0.21",
@@ -1868,14 +1870,14 @@ dependencies = [
 
 [[package]]
 name = "djvu-iff"
-version = "1.0.0-rc.3"
+version = "1.0.0"
 dependencies = [
  "thiserror 2.0.21",
 ]
 
 [[package]]
 name = "djvu-iw44"
-version = "1.0.0-rc.3"
+version = "1.0.0"
 dependencies = [
  "djvu-pixmap",
  "djvu-zp",
@@ -1885,7 +1887,7 @@ dependencies = [
 
 [[package]]
 name = "djvu-jb2"
-version = "1.0.0-rc.3"
+version = "1.0.0"
 dependencies = [
  "djvu-bitmap",
  "djvu-zp",
@@ -1894,11 +1896,11 @@ dependencies = [
 
 [[package]]
 name = "djvu-pixmap"
-version = "1.0.0-rc.3"
+version = "1.0.0"
 
 [[package]]
 name = "djvu-rs"
-version = "1.0.0-rc.3"
+version = "1.0.0"
 dependencies = [
  "djvu-bitmap",
  "djvu-bzz",
@@ -1908,6 +1910,7 @@ dependencies = [
  "djvu-pixmap",
  "djvu-zp",
  "jpeg-encoder 0.7.1",
+ "memmap2",
  "miniz_oxide 0.9.1",
  "png",
  "thiserror 2.0.21",
@@ -1917,7 +1920,7 @@ dependencies = [
 
 [[package]]
 name = "djvu-zp"
-version = "1.0.0-rc.3"
+version = "1.0.0"
 dependencies = [
  "thiserror 2.0.21",
 ]
@@ -5602,6 +5605,20 @@ dependencies = [
  "kurbo",
  "log",
  "thiserror 2.0.21",
+ "wordcraft-doc",
+ "wordcraft-fonts",
+ "wordcraft-geom",
+ "wordcraft-layout",
+]
+
+[[package]]
+name = "wordcraft-render"
+version = "0.22.0"
+dependencies = [
+ "craft-metafile 0.1.0 (git+https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4)",
+ "image",
+ "log",
+ "vello_cpu 0.2.0",
  "wordcraft-doc",
  "wordcraft-fonts",
  "wordcraft-geom",

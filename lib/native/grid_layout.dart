@@ -136,6 +136,14 @@ class RectInSheet {
   double get height => bottom - top;
 }
 
+typedef GridCondition = ({
+  String op,
+  String color,
+  double? threshold,
+  double? upper,
+  String? text,
+});
+
 class GridLayout {
   GridLayout(
     this.rows,
@@ -179,8 +187,13 @@ class GridLayout {
       sparks: (analysis['sparks'] as Map? ?? const {}).cast<String,Map>(),
       conditional: {
         for (final entry in (json?['conditional'] as Map? ?? const {}).entries)
-          if (entry.value case [String op, num threshold, String color])
-            entry.key as String: (op,threshold.toDouble(),color),
+          if (entry.value case [String op, final value, String color, ...final extra])
+            entry.key as String: (
+              op: op, color: color,
+              threshold: value is num ? value.toDouble() : null,
+              text: value is String ? value : null,
+              upper: (extra.firstOrNull as num?)?.toDouble(),
+            ),
       },
       integerRules: {
         for (final entry in (json?['integerRules'] as Map? ?? const {}).entries)
@@ -212,7 +225,7 @@ class GridLayout {
   final Map<String,Map> sparks;
   final List<GridBounds> tables;
   final Map<String, (int, int)> integerRules;
-  final Map<String, (String, double, String)> conditional;
+  final Map<String, GridCondition> conditional;
   final int frozenRows, frozenColumns;
   final bool showGridlines;
   final GridBounds? usedBounds;

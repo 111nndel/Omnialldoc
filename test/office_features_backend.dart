@@ -96,7 +96,10 @@ class FeaturesBackend implements DocumentBackend {
       case 'conditional':
         data['layout']={'conditional':{
           if(request['remove']!=true)
-            request['range'] as String:[request['operator'],request['threshold'],request['color']],
+            request['range'] as String:[
+              request['operator'],request['text'] ?? request['threshold'],request['color'],
+              if (request.containsKey('upper')) request['upper'],
+            ],
         }};
       case 'page_setup':
         data['pageSetup'] = {request['option'] as String: request['value']};
@@ -208,8 +211,11 @@ class FeaturesBackend implements DocumentBackend {
         }
       case 'edit_text':
         final shapes = data['slides'][request['slide']]['shapes'] as List;
-        shapes.firstWhere((s) => s['id'] == request['shape'])['text'] =
-            request['text'];
+        final shape = shapes.firstWhere((s) => s['id'] == request['shape']);
+        shape['text'] = request['text'];
+        if (request['format'] case final Map patch) {
+          shape['textStyle'] = {...?shape['textStyle'] as Map?, ...patch};
+        }
       case 'slide_theme':
         data['slides'][request['slide']]['theme']=request['theme'];
       case 'object_animation':

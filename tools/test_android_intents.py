@@ -35,10 +35,18 @@ class AndroidIntentTests(unittest.TestCase):
         self.assertEqual(service.get(key + 'name'), '.StructuredOcrService')
         self.assertEqual(service.get(key + 'process'), ':structured_ocr')
         self.assertEqual(service.get(key + 'exported'), 'false')
-        provider = root.find('application/provider')
+        providers = {p.get(key + 'name'): p for p in root.findall('application/provider')}
+        provider = providers['.AppUpdateFileProvider']
         self.assertEqual(provider.get(key + 'exported'), 'false')
         paths = ET.parse(Path(__file__).resolve().parents[1] / 'android/app/src/main/res/xml/update_paths.xml').getroot()
         self.assertEqual([(p.tag, p.get('path')) for p in paths], [('cache-path', 'updates/')])
+        share = providers['.SharedDocumentProvider']
+        self.assertEqual(share.get(key + 'authorities'), '${applicationId}.documents')
+        self.assertEqual(share.get(key + 'exported'), 'false')
+        self.assertEqual(share.get(key + 'grantUriPermissions'), 'true')
+        self.assertEqual(share.find('meta-data').get(key + 'resource'), '@xml/shared_document_paths')
+        paths = ET.parse(Path(__file__).resolve().parents[1] / 'android/app/src/main/res/xml/shared_document_paths.xml').getroot()
+        self.assertEqual([(p.tag, p.get('path')) for p in paths], [('cache-path', 'outgoing-documents/')])
 
 
 if __name__ == '__main__':

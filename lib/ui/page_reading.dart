@@ -29,7 +29,7 @@ EditorTool pageJumpTool({
 }) => EditorTool(
   label,
   Icons.pin_outlined,
-  builder: (_) => _PageJump(
+  builder: (_) => PageJump(
     label: label,
     fieldLabel: fieldLabel,
     current: current,
@@ -38,8 +38,9 @@ EditorTool pageJumpTool({
   ),
 );
 
-class _PageJump extends StatefulWidget {
-  const _PageJump({
+class PageJump extends StatefulWidget {
+  const PageJump({
+    super.key,
     required this.label,
     required this.fieldLabel,
     required this.current,
@@ -52,10 +53,10 @@ class _PageJump extends StatefulWidget {
   final ValueChanged<int>? onJump;
 
   @override
-  State<_PageJump> createState() => _PageJumpState();
+  State<PageJump> createState() => _PageJumpState();
 }
 
-class _PageJumpState extends State<_PageJump> {
+class _PageJumpState extends State<PageJump> {
   late final input = TextEditingController(text: '${widget.current + 1}');
   bool invalid = false;
 

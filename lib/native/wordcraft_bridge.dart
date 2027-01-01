@@ -14,6 +14,9 @@ final class WordCraftBridge {
     : _inspect = library.lookupFunction<NativeCoreOne, DartCoreOne>(
         'ac_docx_inspect',
       ),
+      _statistics = library.lookupFunction<NativeCoreOne, DartCoreOne>(
+        'ac_docx_statistics',
+      ),
       _create = library.lookupFunction<NativeCoreOne, DartCoreOne>(
         'ac_docx_create',
       ),
@@ -25,6 +28,7 @@ final class WordCraftBridge {
       ),
       _memory = NativeCoreMemory(library);
   final DartCoreOne _inspect;
+  final DartCoreOne _statistics;
   final DartCoreOne _create;
   final DartCoreTwo _append;
   final DartCoreTwo _edit;
@@ -47,6 +51,16 @@ final class WordCraftBridge {
     final p = _memory.allocate(text);
     try {
       return _memory.take(_create(p, text.length));
+    } finally {
+      _memory.release(p);
+    }
+  }
+
+  Map<String, dynamic> statistics(Uint8List docx) {
+    final p = _memory.allocate(docx);
+    try {
+      final data = _memory.take(_statistics(p, docx.length));
+      return jsonDecode(utf8.decode(data)) as Map<String, dynamic>;
     } finally {
       _memory.release(p);
     }

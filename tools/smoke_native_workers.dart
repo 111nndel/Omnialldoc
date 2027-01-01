@@ -3,7 +3,9 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:artofficecraft_mobile/native/document_backend.dart';
+import 'package:artofficecraft_mobile/native/word_pages.dart';
 import 'package:artofficecraft_mobile/native/native_build_info.dart';
+import 'package:artofficecraft_mobile/native/native_core_library.dart';
 import 'package:artofficecraft_mobile/native/native_pdf_page_renderer.dart';
 import 'package:artofficecraft_mobile/native/grid_clipboard.dart';
 import 'package:artofficecraft_mobile/native/grid_window.dart';
@@ -26,7 +28,9 @@ Future<void> main() async {
         'CLxGT1JNAAAAKERKVlVJTkZPAAAACgAgABgYACwBFgBTamJ6AAAACoPptUXlOfmZB+0=',
     );
     final reader = NativePdfPageRenderer(djvu: true);
-    final original = await reader.open(source);
+    final opened = await reader.openInspected(source);
+    final original = opened.session;
+    check(opened.summary?['pages'][0]['dpi'] == 300, 'Missing DjVu resolution');
     try {
       final result = await reader.djvuCopy(original, {
         'action':'ocr','page':0,
@@ -89,12 +93,22 @@ Future<void> main() async {
           },
           NativeDocumentKind.deck => <String, dynamic>{
             'action': 'add_text', 'slide': 0, 'text': 'Linux edit 😀',
+            'format': {'bold': true, 'size': 32, 'color': '#3565CA', 'align': 'right'},
           },
           NativeDocumentKind.pdf => <String, dynamic>{
             'action': 'duplicate', 'page': 0,
           },
         };
         final edited = await backend.editAndInspect(created, request);
+        if (kind == NativeDocumentKind.word || kind == NativeDocumentKind.grid) {
+          final info = await (backend as DocumentStatistics).statistics(edited.bytes);
+          if (kind == NativeDocumentKind.word) {
+            check(info['characters'] == 12 && info['withoutSpaces'] == 10,
+                'Document statistics do not reflect edits');
+          } else {
+            check(info['formulas'] == 1, 'Formula count after edit');
+          }
+        }
         final file = File('${directory.path}/${kind.name}.bin');
         if (kind != NativeDocumentKind.pdf) {
           final format = kind == NativeDocumentKind.grid ? 'csv' : 'txt';
@@ -112,6 +126,30 @@ Future<void> main() async {
           case NativeDocumentKind.word:
             check((preview['paragraphs'] as List).contains('Linux edit 😀'),
               'Word edit lost');
+            final renderer = backend as WordPageDocuments;
+            final native = backend as NativeDocumentBackend;
+            final page = await renderer.wordPage(edited.bytes, page: 0, block: 0, cursor: 3);
+            final transfers = native.inputTransfers;
+            check(page.count == 1 && page.image.length > 100, 'Missing print layout');
+            final caret = page.caret!;
+            final hit = await renderer.wordHit(0, caret[0], (caret[1] + caret[3]) / 2);
+            check(hit == (block: 0, cursor: 3), 'Printed cursor did not round-trip');
+            final moved = await renderer.wordPage(edited.bytes, page: 0, block: 0, cursor: 1);
+            check(identical(moved.image, page.image) && moved.caret![0] != caret[0],
+                'Moving within a page must update only the caret');
+            final changed = await renderer.wordPage(edited.bytes, page: 0,
+                block: 0, cursor: 1, draft: 'Updated');
+            check(!identical(changed.image, moved.image), 'A changed draft reused a stale image');
+            final draft = List.filled(350, 'Long printable paragraph. ').join();
+            final expanded = await renderer.wordPage(edited.bytes, page: 0,
+                block: 0, cursor: draft.length, draft: draft);
+            check(expanded.number > 0 && expanded.number + 1 == expanded.count,
+                'Long draft did not carry over to the next page');
+            final restored = await renderer.wordPage(edited.bytes, page: expanded.number);
+            check(restored.number == 0 && restored.count == 1, 'Draft changed the document');
+            check(native.inputTransfers == transfers, 'Re-sent document during pagination');
+            await renderer.closeWordPages();
+            stdout.writeln('PASS DOCX worker: print layout, hit testing, draft reflow and rollback');
             final paragraph = (preview['blocks'] as List).first as Map;
             check(paragraph['spaceBefore'] == 18 && paragraph['spaceAfter'] == 6,
               'Word paragraph spacing lost after reopen');
@@ -124,6 +162,18 @@ Future<void> main() async {
           case NativeDocumentKind.grid:
             final cells = (preview['sheets'] as List).first['cells'] as Map;
             check(cells['B2']['display'] == '20', 'Grid formula lost');
+            final imported = NativeDocumentCall(openNativeCore(), 'ac_office_import')(
+              utf8.encode('sep=;\nname;count\n"x,y";2\n'),
+              {'source':'csv', 'target':'xlsx', 'includeDelimiter':true},
+              maxBytes: 1024 * 1024,
+            );
+            final separator = String.fromCharCode(imported.last);
+            final back = await (backend as FormatExportDocuments).exportFormat(
+              Uint8List.sublistView(imported, 0, imported.length - 1),
+              {'format':'csv', 'sheet':0, 'separator':separator},
+            );
+            check(separator == ';' && utf8.decode(back).contains('name;count'),
+                'CSV delimiter lost in the working copy');
             const window = GridWindow(0, 0, 0, rows: 4, columns: 4);
             for (var i = 0; i < 3; i++) {
               final view = await backend.inspectGrid(
@@ -155,6 +205,16 @@ Future<void> main() async {
                   '20',
               'Grid reader undo is stale',
             );
+            final marked = await backend.editAndInspectGrid(changed.bytes, {
+              'action': 'conditional', 'sheet': 0, 'address': 'B2', 'range': 'B2:B2',
+              'operator': 'ends', 'text': 'GED', 'color': '#FFEB9C',
+            }, window, 'B2');
+            check(marked.preview['selection']['conditionalFill'] == '#FFEB9C',
+                'Text rule did not match the edited value');
+            final reopenedRule = await backend.inspectGrid(marked.bytes, window, 'B2');
+            check(reopenedRule['layout']['conditional']['B2:B2'][1] == 'GED',
+                'Text rule changed after reopening');
+            stdout.writeln('PASS XLSX worker: case-insensitive suffix, preview and reopen');
             final clipboard = GridClipboard(_HostClipboard());
             final copied = await backend.copyGrid(edited.bytes, {
               'sheet': 0, 'range': 'B2',
@@ -176,6 +236,11 @@ Future<void> main() async {
             stdout.writeln('PASS grid clipboard: portable session, native copy/paste, reopen');
           case NativeDocumentKind.deck:
             check(jsonEncode(preview).contains('Linux edit 😀'), 'Deck edit lost');
+            final style = (preview['slides'][0]['shapes'] as List).last['textStyle'];
+            check(style['bold'] == true && style['size'] == 32 &&
+                style['color'] == '#3565CA' && style['align'] == 'right',
+                'Slide text formatting lost after reopening');
+            stdout.writeln('PASS PPTX worker: font, colour and alignment after reopen');
           case NativeDocumentKind.pdf:
             check((preview['pages'] as List).length == 2, 'PDF edit lost');
             final renderer = NativePdfPageRenderer();

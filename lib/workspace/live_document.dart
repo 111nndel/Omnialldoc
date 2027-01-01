@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import '../platform/document_origin.dart';
 import 'editor_kind.dart';
 import 'workspace_store.dart';
+import 'editor_launch.dart';
 
 /// One active editor. Closed renderers can be reopened from these working
 /// copies, even when the file provider is no longer mounted.
@@ -25,11 +26,55 @@ class LiveDocument {
   String? _expected;
   bool ready = false, failed = false, detached = false;
   Map<String, dynamic> position = const {};
+  // The working file has a new suffix. Keep just the import hint (no
+  // original filename or document content) with the local tab's state.
+  String? get importedExtension {
+    final ext = position['importedExtension'];
+    return ext is String && kind.extensions.contains(ext) ? ext : null;
+  }
+
+  String? get csvSeparator => importedExtension == 'csv'
+      ? switch (position['csvSeparator']) {
+          ';' => ';',
+          '\t' => '\t',
+          _ => ',',
+        }
+      : null;
+
+  void rememberImport(String extension, {String? separator}) {
+    writable = false;
+    position = {
+      ...position,
+      'importedExtension': extension,
+      'csvSeparator': extension == 'csv' ? separator : null,
+    };
+  }
+
   Uint8List? _lastBytes;
   Map<String, dynamic>? _lastEdit;
   Timer? _timer;
   bool get local => _expected == null;
   bool get canWrite => source != null && writable && kind != EditorKind.djvu;
+
+  Future<void> startDjvu(DjvuSnapshot snapshot, String name) async {
+    if (kind != EditorKind.djvu) throw StateError('Expected DjVu');
+    writable = false;
+    final existing = store.find(id);
+    if (existing != null &&
+        (await store.copyOf(existing)).path == snapshot.file.path) {
+      await store.markOpened(existing, open: true);
+    } else {
+      final entry = await store.rememberDjvu(
+        snapshot,
+        name,
+        id: id,
+        source: source,
+        position: position,
+      );
+      id = entry.id;
+    }
+    ready = true;
+  }
 
   Future<void> start(
     Uint8List bytes,
@@ -66,8 +111,16 @@ class LiveDocument {
   }
 
   void move(Map<String, dynamic> value) {
-    if (!ready || mapEquals(position, value)) return;
-    position = value;
+    if (!ready) return;
+    final next = position.containsKey('importedExtension')
+        ? {
+            ...value,
+            'importedExtension': position['importedExtension'],
+            'csvSeparator': position['csvSeparator'],
+          }
+        : value;
+    if (mapEquals(position, next)) return;
+    position = next;
     _timer?.cancel();
     _timer = Timer(const Duration(milliseconds: 220), () {
       unawaited(flushPosition().catchError((Object _) {}));

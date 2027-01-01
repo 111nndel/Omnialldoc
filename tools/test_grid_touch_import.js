@@ -105,6 +105,24 @@ const openPicker = require('./android_home_picker')({
   const initial=hash(fs.readFileSync('test/fixtures/formatted-grid.xlsx'));
   const saved=readSource();
   if(hash(saved)===initial || saved.toString('ascii',0,2)!=='PK')throw Error('Missing autosave to original XLSX');
+  // Cancel the system chooser without selecting a recipient or changing the source.
+  tap(await waitFor('File menu'));
+  tap(await waitFor(/Share a copy/));
+  const deadline=Date.now()+15000;
+  let chooser=false;
+  while(Date.now()<deadline){
+    const stack=command(['shell','dumpsys','activity','activities']);
+    if(/(?:topResumedActivity|mResumedActivity|mFocusedApp)[^\n]*(?:ChooserActivity|intentresolver)/i.test(stack)){
+      chooser=true;
+      break;
+    }
+    await pause(250);
+  }
+  if(!chooser)throw Error('Android share chooser did not open');
+  command(['shell','input','keyevent','4']);
+  await waitFor(/Imported merged title/);
+  if(hash(readSource())!==hash(saved))throw Error('Sharing changed the source workbook');
+  if(Math.abs(rect(await waitFor(rowPattern)).h-rowAfter.h)>4)throw Error('Cancelling share lost edits');
   const siblings=command(['shell','ls','-1',directory]).trim().split(/\r?\n/);
   if(siblings.filter(name=>/\.xlsx$/i.test(name)).length!==1)throw Error('Autosave created an extra workbook');
   // Real external VIEW comes from DocumentsUI, which owns and grants the URI.
@@ -144,6 +162,6 @@ const openPicker = require('./android_home_picker')({
   command(['shell','am','start','-n',pkg+'/.MainActivity','-a','android.intent.action.VIEW','-t','application/pdf','-d','content://qa.invalid/ungranted.pdf','-f','0x20000000']);
   await waitFor(/Could not open the incoming file/);shot('external-denied-uri');
   if(hash(readSource())!==hash(saved))throw Error('Read-only reopen changed the edited source');
-  const result={passed:true,autosave:true,incomingDocuments:true,types:verified,columnPixels:{before:colBefore.w,after:colAfter.w},rowPixels:{before:rowBefore.h,after:rowAfter.h,undo:restored.h},device,api:36};
+  const result={passed:true,autosave:true,shareCancelled:true,incomingDocuments:true,types:verified,columnPixels:{before:colBefore.w,after:colAfter.w},rowPixels:{before:rowBefore.h,after:rowAfter.h,undo:restored.h},device,api:36};
   fs.writeFileSync(path.join(proof,'result.json'),JSON.stringify(result,null,2));console.log(JSON.stringify(result));
 })().catch(e=>{console.error(e.stack);process.exitCode=1;});

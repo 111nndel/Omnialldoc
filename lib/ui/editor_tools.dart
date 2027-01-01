@@ -431,7 +431,7 @@ class EditorSurface extends StatelessWidget {
   }
 }
 
-enum _FileAction { save, exportFormat, exportPdf, bookmarks, darkDocuments }
+enum _FileAction { save, exportFormat, exportPdf, share, info, bookmarks, darkDocuments }
 
 /// Home owns opening and creation. Format-specific tools belong in the panel.
 class EditorFileMenu extends StatelessWidget {
@@ -442,6 +442,8 @@ class EditorFileMenu extends StatelessWidget {
     this.onSave,
     this.onExportPdf,
     this.onExportFormat,
+    this.onShare,
+    this.onInfo,
     this.bookmarks,
   });
   final bool busy;
@@ -449,6 +451,8 @@ class EditorFileMenu extends StatelessWidget {
   final VoidCallback? onSave;
   final VoidCallback? onExportPdf;
   final VoidCallback? onExportFormat;
+  final VoidCallback? onShare;
+  final VoidCallback? onInfo;
   final BookmarkNavigation? bookmarks;
 
   @override
@@ -477,10 +481,12 @@ class EditorFileMenu extends StatelessWidget {
       ),
     );
 
+    final hasActions = label != null || onExportFormat != null ||
+        onExportPdf != null || onShare != null || onInfo != null || hasMarks;
     final menu = PopupMenuButton<_FileAction>(
       tooltip: tr(context, 'Меню файла'),
       icon: const Icon(Icons.more_horiz),
-      enabled: label != null || onExportFormat != null || onExportPdf != null || hasMarks || colors != null,
+      enabled: hasActions || colors != null,
       onSelected: (action) async {
         switch (action) {
           case _FileAction.save:
@@ -489,6 +495,10 @@ class EditorFileMenu extends StatelessWidget {
             onExportFormat?.call();
           case _FileAction.exportPdf:
             onExportPdf?.call();
+          case _FileAction.share:
+            onShare?.call();
+          case _FileAction.info:
+            onInfo?.call();
           case _FileAction.bookmarks:
             if (hasMarks) {
               await showDocumentBookmarks(context, live, navigation);
@@ -513,10 +523,14 @@ class EditorFileMenu extends StatelessWidget {
         if (onExportPdf != null)
           item(_FileAction.exportPdf, Icons.picture_as_pdf_outlined,
             'Экспорт в PDF', enabled: !busy),
+        if (onShare != null)
+          item(_FileAction.share, Icons.share_outlined, 'Поделиться копией', enabled: !busy),
         if (hasMarks)
           item(_FileAction.bookmarks, Icons.bookmarks_outlined, 'Закладки'),
+        if (onInfo != null)
+          item(_FileAction.info, Icons.info_outline, 'Сведения о файле', enabled: !busy),
         if (colors != null) ...[
-          if (label != null || onExportFormat != null || onExportPdf != null || hasMarks) const PopupMenuDivider(),
+          if (hasActions) const PopupMenuDivider(),
           CheckedPopupMenuItem<_FileAction>(
             key: const Key('editor-dark-documents'),
             value: _FileAction.darkDocuments,

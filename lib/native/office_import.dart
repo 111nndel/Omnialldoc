@@ -8,7 +8,16 @@ const _maxBytes = 64 * 1024 * 1024;
 const importNotice =
     'Открыта редактируемая копия. Оформление может измениться, макросы не переносятся.';
 
-typedef OfficeCopy = ({Uint8List bytes, String name, bool converted});
+typedef OfficeCopy = ({
+  Uint8List bytes,
+  String name,
+  String? sourceExtension,
+  String? csvSeparator,
+});
+
+extension OfficeCopyStatus on OfficeCopy {
+  bool get converted => sourceExtension != null;
+}
 
 Future<OfficeCopy> prepareOfficeCopy(
   EditorKind kind,
@@ -32,10 +41,18 @@ Future<OfficeCopy> prepareOfficeCopy(
       ByteData.sublistView(bytes).getUint32(4) == 0xa1b11ae1) {
     source = target.substring(0, 3);
   }
-  if (source == target) return (bytes: bytes, name: name, converted: false);
+  if (source == target) {
+    return (
+      bytes: bytes,
+      name: name,
+      sourceExtension: null,
+      csvSeparator: null,
+    );
+  }
   if (!kind.extensions.contains(source)) {
     throw const FormatException('Unsupported import');
   }
+  final reportSeparator = source == 'csv' && kind == EditorKind.excel;
   final transfer = TransferableTypedData.fromList([bytes]);
   final output = await Isolate.run(() {
     final convert = NativeDocumentCall(
@@ -45,8 +62,20 @@ Future<OfficeCopy> prepareOfficeCopy(
     return convert(transfer.materialize().asUint8List(), {
       'target': target,
       'source': source,
-    }, maxBytes: _maxBytes);
+      if (reportSeparator) 'includeDelimiter': true,
+    }, maxBytes: reportSeparator ? _maxBytes + 1 : _maxBytes);
   });
   final stem = dot > 0 ? name.substring(0, dot) : kind.label;
-  return (bytes: output, name: '$stem.$target', converted: true);
+  if (reportSeparator &&
+      (output.length < 2 || !const [9, 44, 59].contains(output.last))) {
+    throw const FormatException('Invalid CSV import result');
+  }
+  return (
+    bytes: reportSeparator
+        ? Uint8List.sublistView(output, 0, output.length - 1)
+        : output,
+    name: '$stem.$target',
+    sourceExtension: source,
+    csvSeparator: reportSeparator ? String.fromCharCode(output.last) : null,
+  );
 }

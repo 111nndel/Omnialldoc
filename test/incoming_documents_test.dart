@@ -8,6 +8,8 @@ import 'package:artofficecraft_mobile/ui/home_screen.dart';
 import 'package:artofficecraft_mobile/native/native_word_screen.dart';
 import 'package:artofficecraft_mobile/native/native_grid_screen.dart';
 import 'package:artofficecraft_mobile/workspace/editor_kind.dart';
+import 'package:artofficecraft_mobile/workspace/editor_launch.dart';
+import 'package:artofficecraft_mobile/workspace/live_document.dart';
 import 'package:artofficecraft_mobile/workspace/workspace_store.dart';
 import 'package:artofficecraft_mobile/workspace/draft_store.dart';
 import 'package:material_ui/material_ui.dart';
@@ -73,6 +75,76 @@ void main() {
       );
     },
   );
+
+  test('Large DjVu staging is adopted once and reopens at the saved page', () async {
+    final root = await Directory.systemTemp.createTemp('reader-stage-');
+    addTearDown(() => root.delete(recursive: true));
+    final cache = await Directory('${root.path}/cache').create();
+    final work = await Directory('${root.path}/workspace').create();
+    final temp = File('${cache.path}/incoming-1.tmp');
+    final stream = await temp.open(mode: FileMode.write);
+    await stream.truncate(DjvuSnapshot.fileLimit);
+    await stream.close();
+    var releases = 0;
+    binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
+      expect(call.method, 'release');
+      expect(call.arguments, {'path': temp.path});
+      releases++;
+      if (await temp.exists()) await temp.delete();
+      return null;
+    });
+    final incoming = await AndroidIncomingDocuments.readCopy({
+      'path': temp.path, 'name': 'Atlas.djv', 'uri': 'content://docs/a', 'writable': true,
+    }, channel: channel);
+    expect(incoming.writable, isFalse);
+    final disk = incoming.djvuFile!;
+    expect(releases, 0);
+    expect(EditorLaunch(djvuFile: disk).hasDocument, isTrue);
+    final store = WorkspaceStore(directory: work);
+    await store.load();
+    final live = LiveDocument(store, EditorKind.djvu, source: incoming.source);
+    await live.startDjvu(disk, incoming.name);
+    await incoming.release!();
+    expect(releases, 1);
+    expect(await temp.exists(), isFalse);
+    expect(await disk.file.length(), DjvuSnapshot.fileLimit);
+    expect(live.canWrite, isFalse);
+    live.move({'page': 12});
+    await live.flushPosition();
+
+    final reloaded = WorkspaceStore(directory: work);
+    await reloaded.load();
+    final entry = reloaded.files.single;
+    expect(entry.position['page'], 12);
+    final copy = await reloaded.copyOf(entry);
+    final reopened = LiveDocument(reloaded, EditorKind.djvu, id: entry.id);
+    await reopened.startDjvu(DjvuSnapshot(copy, await copy.length()), entry.name);
+    expect(reopened.ready, isTrue);
+    expect(reloaded.files.single.id, live.id);
+  });
+
+  test('Only DjVu exceeds 64 MiB and oversized copies are released', () async {
+    final root = await Directory.systemTemp.createTemp('reader-limits-');
+    addTearDown(() => root.delete(recursive: true));
+    final temp = File('${root.path}/incoming-1.tmp');
+    var releases = 0;
+    binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
+      expect(call.method, 'release');
+      releases++;
+      return null;
+    });
+    for (final (name, max) in [
+      ('test.djvu', DjvuSnapshot.fileLimit), ('test.pdf', DjvuSnapshot.byteLimit),
+    ]) {
+      final stream = await temp.open(mode: FileMode.write);
+      await stream.truncate(max + 1);
+      await stream.close();
+      await expectLater(AndroidIncomingDocuments.readCopy(
+        {'name': name, 'path': temp.path}, channel: channel,
+      ), throwsFormatException);
+    }
+    expect(releases, 2);
+  });
 
   test('Picker uses its selected format and releases the staged file before editing', () async {
     const channel = MethodChannel('artofficecraft/incoming_documents');

@@ -166,12 +166,15 @@ class _HomeScreenState extends State<HomeScreen> {
       incoming.start(
         (document) async {
           await ready;
-          if (!mounted) return;
+          if (!mounted) {
+            await document.release?.call();
+            return;
+          }
           Future<void> incomingFile() => _openIncoming(document, external: true);
           if(_switchActive?.call(incomingFile)!=true) unawaited(incomingFile());
         },
         (_) => message(
-          'Не удалось открыть файл. Проверьте формат и размер (до 64 МБ).',
+          'Не удалось открыть файл. Проверьте формат и размер (до 64 МиБ, DjVu до 256 МиБ).',
         ),
       );
     });
@@ -206,14 +209,23 @@ class _HomeScreenState extends State<HomeScreen> {
     ScaffoldMessenger.of(context).removeCurrentSnackBar();
   }
 
-  Future<void> _openIncoming(IncomingDocument file, {bool external = false}) => open(
-    file.kind,
-    external: external,
-    origin: file.source,
-    writable: file.writable,
-    sourceDigest: file.digest,
-    launch: EditorLaunch(bytes: file.bytes, name: file.name),
-  );
+  Future<void> _openIncoming(IncomingDocument file, {bool external = false}) async {
+    try {
+      if (!mounted) return;
+      await open(
+        file.kind,
+        external: external,
+        origin: file.source,
+        writable: file.writable,
+        sourceDigest: file.digest,
+        launch: file.djvuFile == null
+            ? EditorLaunch(bytes: file.bytes, name: file.name)
+            : EditorLaunch(djvuFile: file.djvuFile, name: file.name),
+      );
+    } finally {
+      await file.release?.call();
+    }
+  }
 
   Future<void> open(
     EditorKind kind, {
@@ -241,10 +253,11 @@ class _HomeScreenState extends State<HomeScreen> {
         );
       }
       if (entry != null) {
-        launch = EditorLaunch.file(
-          name: entry.name,
-          read: () => store.read(entry),
-        );
+        final copy = kind == EditorKind.djvu ? await store.copyOf(entry) : null;
+        final length = await copy?.length() ?? 0;
+        launch = copy != null && length > DjvuSnapshot.byteLimit
+            ? EditorLaunch(name: entry.name, djvuFile: DjvuSnapshot(copy, length))
+            : EditorLaunch.file(name: entry.name, read: () => store.read(entry));
       }
       if (!mounted) return;
       final earlier = entry ?? store.bySource(origin,kind) ?? store.find(saved?.info.workspaceId);
@@ -464,7 +477,7 @@ class _HomeScreenState extends State<HomeScreen> {
         final uri = await service.pick(kind, keepUri: true);
         if (uri == null || !mounted) return;
         final file = await AndroidIncomingDocuments.pickUri(uri, kind);
-        if (file != null && mounted) await _openIncoming(file);
+        if (file != null) await _openIncoming(file);
         return;
       }
       final path = await pickDocument(kind, files: widget.files);
