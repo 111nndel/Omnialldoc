@@ -22,7 +22,7 @@ The scanner read the [U.S. Department of State sample passport](https://travel.s
 | Documents · DOCX | Edit in pages or continuous text, format paragraphs, edit tables, track changes, add citations and dictate. |
 | Spreadsheets · XLSX | Edit formulas, highlight values and errors, sort, filter, use Goal Seek and inspect charts. |
 | Presentations · PPTX | Format slide text, edit notes, arrange objects and present with transitions. |
-| PDF | Search, annotate, fill forms, number pages and run OCR on scans. |
+| PDF | Search, annotate, fill forms, add page numbers and watermarks, and run OCR on scans. |
 | DjVu | Search, read aloud, combine files, extract pages, edit metadata and add a text layer. |
 
 **File menu → File information** shows the full name, size and statistics for the open file. **Share a copy** opens the Android share sheet with the current working file and leaves autosave in place.

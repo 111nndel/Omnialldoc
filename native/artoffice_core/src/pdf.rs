@@ -1,6 +1,7 @@
 //! Pinned PDFCraft page structure, annotations and text edits.
 //! Navigation reads the upstream outline without executing bookmark actions.
 mod forms;
+mod page_labels;
 mod marks;
 mod pictures;
 mod security;
@@ -503,21 +504,7 @@ pub extern "C" fn ac_pdf_edit(data:*const u8,n:usize,req:*const u8,req_len:usize
         }
         match action {
             "insert_picture" | "edit_picture" => pictures::edit(&mut doc, &all[index], index, &j)?,
-            "number_pages" => {
-                if doc.security().is_some() || pdfcraft_sign::has_signatures(&doc)
-                    || doc.permissions().is_some_and(|p| !p.modify()) {
-                    return Err("Protected or signed PDF".into());
-                }
-                let range=super::item_range(&j,index,all.len())?.collect::<Vec<_>>();
-                let mut footer=pdfcraft_edit::HeaderFooter {
-                    font_size: 10.0, margins: [18.0; 4],
-                    start_number: index as u32 + 1,
-                    ..Default::default()
-                };
-                footer.text[4]="<<1>>".into();
-                pdfcraft_edit::add_header_footer(&mut doc,&range,&footer,false,&Default::default())
-                    .map_err(|e|e.to_string())?;
-            }
+            "number_pages" | "watermark" => page_labels::apply(&mut doc, &all, index, action, &j)?,
             "fill_form" => forms::fill(&mut doc, &j)?,
             "draw" => marks::draw(&mut doc, &all[index], index, &j["drawing"])?,
             "add_ocr_layer" => add_ocr_layer(&mut doc, &all[index], index, &j)?,

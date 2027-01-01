@@ -14,6 +14,7 @@ import 'pdf_security.dart';
 import 'pdf_form_panel.dart';
 import 'pdf_outline_panel.dart';
 import 'document_range_panel.dart';
+import 'pdf_page_labels.dart';
 import 'pdf_text_panel.dart';
 import 'pdf_text_export_dialog.dart';
 import '../workspace/draft_store.dart';
@@ -470,6 +471,14 @@ class _NativePdfScreenState extends State<NativePdfScreen>
           'Не удалось создать и проверить подпись. Копия не сохранена.',
         FormatException(message: 'Redaction could not be verified' || 'Redaction failed' || 'PDF has pending redactions' || 'Invalid redaction') =>
           'Не удалось подтвердить удаление данных. Копия не сохранена.',
+        FormatException(message: 'PDF already has a watermark') =>
+          'В выбранном диапазоне уже есть водяной знак.',
+        FormatException(message: 'PDF already has a header or footer') =>
+          'В выбранном диапазоне уже есть колонтитул.',
+        FormatException(message: 'PDF page too small for numbers') =>
+          'Номер не помещается. Уменьшите размер шрифта.',
+        FormatException(message: 'PDF watermark too long') =>
+          'Водяной знак не помещается. Сократите текст.',
         FormatException(message: 'Protected or signed PDF') =>
           'Изменение PDF запрещено',
         FormatException(message: 'Encryption failed' || 'No system randomness') =>
@@ -1102,6 +1111,7 @@ class _NativePdfScreenState extends State<NativePdfScreen>
     List<Map<String,dynamic>>? changes,
     Map<String,dynamic>? drawing,
     Map<String,dynamic>? picture,
+    Map<String,dynamic>? pageLabel,
   }) => execute(() async {
     final previous = contents, previousPage = selected;
     if (previous == null) return;
@@ -1113,6 +1123,7 @@ class _NativePdfScreenState extends State<NativePdfScreen>
       'drawing': ?drawing,
       'changes': ?changes,
       ...?picture,
+      ...?pageLabel,
       'to': ?to,
       'reverseBacks': ?reverseBacks,
       'through': ?range?.last,
@@ -1174,6 +1185,10 @@ class _NativePdfScreenState extends State<NativePdfScreen>
       tip('Изменения применены');
     } else if (drawing != null) {
       tip('Рисунок добавлен на страницу');
+    } else if (action == 'number_pages') {
+      tip('Номера страниц добавлены');
+    } else if (action == 'watermark') {
+      tip('Водяной знак добавлен');
     } else if (action == 'edit_note') {
       tip('Заметка изменена');
     } else if (action == 'delete_note') {
@@ -1995,21 +2010,21 @@ class _NativePdfScreenState extends State<NativePdfScreen>
             ],
           ),
         ),
-        'Нумерация страниц': EditorTool(
-          'Нумерация страниц',
-          Icons.format_list_numbered,
-          builder: (_) => DocumentRangePanel(
-            key: ValueKey(('number', _session)),
-            current: 0,
-            initialLast: pages.length - 1,
-            count: pages.length,
-            actions: [
-              (label: 'Добавить номера внизу страниц', icon: Icons.format_list_numbered,
-                onPressed: busy || !canModify ? null : (first, last) =>
-                    edit('number_pages', range: (first: first, last: last))),
-            ],
+        for (final (label, icon, action) in const [
+          ('Нумерация страниц', Icons.format_list_numbered, 'number_pages'),
+          ('Водяной знак', Icons.branding_watermark_outlined, 'watermark'),
+        ])
+          label: EditorTool(
+            label,
+            icon,
+            builder: (_) => PdfPageLabels(
+              key: ValueKey((action, _session)),
+              count: pages.length,
+              watermark: action == 'watermark',
+              onApply: busy || !canModify ? null : (first, last, options) =>
+                  edit(action, range: (first: first, last: last), pageLabel: options),
+            ),
           ),
-        ),
         'Сохранить диапазон страниц': EditorTool(
           'Сохранить диапазон страниц',
           Icons.file_copy_outlined,

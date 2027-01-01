@@ -1347,6 +1347,52 @@ void main() {
     await capture(tester, 'pdf-page-text-031');
   });
 
+  testWidgets('PDF page labels survive export and undo without changing the cover', (tester) async {
+    final backend = NativeDocumentBackend(NativeDocumentKind.pdf);
+    addTearDown(backend.close);
+    await present(tester, NativePdfScreen(
+      backend: backend,
+      launch: EditorLaunch(bytes: pdfTextFixture(), name: 'Labels.pdf'),
+    ));
+    Future<void> type(String key, String value) async {
+      final field = find.byKey(Key(key));
+      await tester.ensureVisible(field);
+      await tester.enterText(field, value);
+      await tester.pumpAndSettle();
+    }
+    await tool(tester, 'Страницы', 'Нумерация страниц');
+    await type('pdf-range-first', '2');
+    await type('pdf-label-start', '1');
+    await press(tester, 'Сверху');
+    await tester.pumpAndSettle();
+    await press(tester, 'Справа');
+    await tester.pumpAndSettle();
+    await press(tester, 'Добавить номера');
+    await until(tester, () => panel(tester).undo != null, 'numbering');
+    final numbered = await save(tester, 'Сохранить PDF');
+    expect((await backend.pdfTextBlocks(numbered, 1)).blocks.single.text, '1');
+    await tool(tester, 'Страницы', 'Водяной знак');
+    await type('pdf-range-first', '2');
+    await type('pdf-watermark-text', 'КОПИЯ 42');
+    await press(tester, 'По диагонали');
+    await tester.pumpAndSettle();
+    await press(tester, 'Добавить водяной знак');
+    await until(tester, () => panel(tester).undo != null, 'watermark');
+    final marked = await save(tester, 'Сохранить PDF');
+    expect((await backend.pdfTextBlocks(marked, 0)).blocks.map((b) => b.text),
+        ['Original title for this page', 'Keep this line']);
+    expect((await backend.pdfTextBlocks(marked, 1)).blocks.map((b) => b.text),
+        containsAll(['1', 'КОПИЯ 42']));
+    await capture(tester, 'pdf-page-labels');
+    await history(tester, true);
+    final reverted = await save(tester, 'Сохранить PDF');
+    expect((await backend.pdfTextBlocks(reverted, 1)).blocks.single.text, '1');
+    await history(tester, true);
+    final original = await save(tester, 'Сохранить PDF');
+    expect((await backend.pdfTextBlocks(original, 1)).blocks, isEmpty);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('PDF touch inserts searchable text on a zoomed rotated page', (
     tester,
   ) async {

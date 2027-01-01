@@ -35,7 +35,8 @@ The bottom panel uses the ordered labels in lib/ui/office_tool_sections.dart. Ea
 | DOCX | Print with or without comments | Print preview, PDF export and Pages use the same layout engine. |
 | XLSX | Goal Seek and print the active or all visible sheets | Goal Seek changes one numeric input on the current sheet after convergence. The PDF print limit is 1,999 pages. |
 | PPTX | Print slides, notes or handouts | Hidden slides are skipped. Handouts use four slides per A4 page. |
-| PDF | Add page numbers to a range | Bottom centre, physical page numbers, undoable as one edit. Check the footer for overlap. |
+| PDF | Pages → Page numbers | Choose a range, six positions and 8–18 pt. Leave the start blank to match file order. To skip a cover, select page 2 onwards and start at 1. |
+| PDF | Pages → Watermark | Add one line of up to 80 characters horizontally or diagonally with 5–80% opacity. Each range edit can be undone in one step. The app checks for existing PDFCraft marks of the same kind. Check other page content for overlap. |
 | DjVu | Extract or omit pages, merge files, set title and author, save OCR on one page, read aloud, preview and save a page, range or entire file as PDF | Each edit saves a copy of the active file. Open the copy before the next edit. Existing text layers are protected. Spoken text requires an installed Android voice. |
 
 ## Connected in 0.94.0
