@@ -50,7 +50,7 @@ Document exports to TXT, Markdown and HTML can include comments. TXT slide outli
 - **Spreadsheets** open XLS, XLT, XLSB, XLSM, XLTX, XLTM, ODS, CSV, TSV, TAB, TXT, SLK, HTML and HTM tables, GridCraft JSON and SCJSON.
 - **Presentations** open PPT, PPS, POT, PPTM, PPSM, PPSX, POTM, POTX, DeckCraft, TXT, RTF and Markdown outlines.
 
-Conversion can lose macros, embedded objects, formulas and formatting. Check complex files before sharing. Text imports and exports are limited to 4 MiB. Document packages are limited to 64 MiB. DjVu requires a self-contained file.
+Conversion can lose macros, embedded objects, formulas and formatting. Check complex files before sharing. Text imports and exports are limited to 4 MiB. Document packages are limited to 64 MiB. Read self-contained, multi-page DjVu files up to 256 MiB. DjVu edits and PDF export require a file of 64 MiB or less.
 
 </details>
 

@@ -26,6 +26,7 @@ import 'package:artofficecraft_mobile/native/office_import.dart';
 import 'package:artofficecraft_mobile/ui/office_theme.dart';
 import 'package:artofficecraft_mobile/ui/theme_settings.dart';
 import 'package:artofficecraft_mobile/workspace/editor_launch.dart';
+import 'package:artofficecraft_mobile/platform/application_storage.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -500,6 +501,63 @@ void main() {
     } finally {
       await reader.close(opened.session);
     }
+
+    // Five real 32x24 pages with sparse JUNK chunks. The DIRM contains
+    // five 13 MiB components (p0.djvu through p4.djvu), encoded with djvu-rs.
+    // Keep the APK small and never allocate the 65 MiB book on the Dart heap.
+    final header = base64Decode(
+      'QVQmVEZPUk0EEABCREpWTURJUk0AAAA1gQAFAAAATgDQAE4BoABOAnAATgNAAE7/'
+      '/8K/ih9fqXXU/wvwpzSA5mOAt3U9ZqFQgguAG/4A',
+    );
+    const size = 13 * 1024 * 1024;
+    final folder = await const AndroidApplicationStorage().workspaceDirectory();
+    final file = File('${folder.path}/f-djvu-${DateTime.now().microsecondsSinceEpoch}.djvu');
+    addTearDown(() async {
+      if (await file.exists()) await file.delete();
+    });
+    final stream = await file.open(mode: FileMode.write);
+    try {
+      await stream.writeFrom(header);
+      for (var i = 0; i < 5; i++) {
+        final page = Uint8List(56);
+        final start = i == 4 ? 110 : 62;
+        page.setRange(0, 48, book, start);
+        page.setRange(48, 52, ascii.encode('JUNK'));
+        ByteData.sublistView(page)
+          ..setUint32(4, size - 8)
+          ..setUint32(52, size - 56);
+        await stream.setPosition(header.length + i * size);
+        await stream.writeFrom(page);
+      }
+      await stream.truncate(header.length + 5 * size);
+    } finally {
+      await stream.close();
+    }
+    final disk = DjvuSnapshot(file, await file.length());
+    final large = await reader.openDjvuFile(disk);
+    try {
+      expect(large.summary!['pages'], hasLength(5));
+      final first = await reader.render(large.session, 0, width: 128);
+      final last = await reader.render(large.session, 4, width: 128);
+      expect(first.take(4), [137, 80, 78, 71]);
+      expect(last, isNot(orderedEquals(first)));
+      expect((await reader.findText(large.session, 'test', 0, 10)).incomplete, isTrue);
+      await expectLater(reader.djvuCopy(large.session, {'page': 0}), throwsFormatException);
+    } finally {
+      await reader.close(large.session);
+    }
+    await tester.pumpWidget(MaterialApp(
+      theme: OfficeTheme.build(Brightness.light),
+      home: NativePdfScreen(
+        djvu: true,
+        launch: EditorLaunch(djvuFile: disk, name: 'Atlas.djvu'),
+      ),
+    ));
+    await waitForEditor(tester);
+    expect(find.text('Страница 1 из 5'), findsWidgets);
+    expect(find.text('Экспорт в PDF'), findsNothing);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
   });
 
   testWidgets(
