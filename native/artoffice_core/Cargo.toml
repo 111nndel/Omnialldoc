@@ -19,7 +19,7 @@ wordcraft-formats = { path = "../../upstream/staged/wordcraft/v0.22.0-e059dd7ec2
 deckcraft-ppt = { path = "../../upstream/staged/deckcraft/v0.21.0-fc21937dcc04/crates/ppt" }
 deckcraft-pdf = { path = "../../upstream/staged/deckcraft/v0.21.0-fc21937dcc04/crates/pdf" }
 deckcraft-format = { path = "../../upstream/staged/deckcraft/v0.21.0-fc21937dcc04/crates/format" }
-djvu-rs = { path = "../../upstream/staged/djvu-rs/main-8cbd20093f1d", features = ["pdf", "mmap"] }
+djvu-rs = { path = "../../upstream/staged/djvu-rs/v1.0.0-521898d62323", features = ["pdf", "mmap"] }
 serde_json = "1"
 getrandom = "0.4"
 zeroize = "1"

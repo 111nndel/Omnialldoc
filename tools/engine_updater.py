@@ -20,12 +20,9 @@ def config():
     x=json.loads(LOCK.read_text(encoding='utf-8'))
     if x.get('schema_version')!=1 or set(x['engines'])!=set(ENGINES):raise ValueError('Invalid lock file')
     for name,item in x['engines'].items():
-        if name == DJVU:
-            if item['repo'] != DJVU_REPO or item['tag'] != 'main':
-                raise ValueError('Untrusted DjVu source')
-        else:
-            if item['repo']!=f'https://github.com/storytold/{name}.git':raise ValueError('Untrusted repository')
-            version(item['tag'])
+        expected = DJVU_REPO if name == DJVU else f'https://github.com/storytold/{name}.git'
+        if item['repo'] != expected: raise ValueError('Untrusted repository')
+        version(item['tag'])
         if not re.fullmatch('[a-f0-9]{40}',item['commit']):raise ValueError('Invalid SHA-1')
     return x
 
@@ -49,11 +46,6 @@ def clean_source(folder):
                    ":(exclude)ARTOFFICECRAFT_SOURCE_ATTESTATION.json",cwd=folder)
 
 def remote_commit(repo,tag):
-    if repo == DJVU_REPO:
-        if tag != 'main': raise ValueError('Expected DjVu main')
-        sha = git('ls-remote','--heads',repo,'refs/heads/main').split()[0]
-        if not re.fullmatch('[a-f0-9]{40}',sha): raise ValueError('Invalid DjVu commit')
-        return sha
     version(tag)
     out=git('ls-remote','--tags',repo,f'refs/tags/{tag}',f'refs/tags/{tag}^{{}}')
     items=dict((ln.split()[1],ln.split()[0]) for ln in out.splitlines() if len(ln.split())==2)
@@ -62,8 +54,8 @@ def remote_commit(repo,tag):
     return sha
 
 def latest(name):
-    if name == DJVU: return 'main'
-    j = _metadata(f'https://api.github.com/repos/storytold/{name}/releases/latest')
+    owner = 'matyushkin' if name == DJVU else 'storytold'
+    j = _metadata(f'https://api.github.com/repos/{owner}/{name}/releases/latest')
     tag=j['tag_name'];version(tag)
     if j.get('prerelease') or j.get('draft'):raise RuntimeError('Unstable release')
     return tag
@@ -159,12 +151,6 @@ def check(engine, models=False):
     for name in ENGINES if engine=='all' else (engine,):
         item=cfg['engines'][name]
         try:
-            if name == DJVU:
-                head = remote_commit(item['repo'], item['tag'])
-                state = 'CURRENT' if head == item['commit'] else 'REVIEW'
-                result[name] = {'pinned':item['commit'], 'published':head, 'state':state}
-                print(f"{name}: {item['commit'][:12]} -> {head[:12]} ({state})")
-                continue
             head=latest(name)
             if remote_commit(item['repo'],item['tag'])!=item['commit']:
                 raise RuntimeError('Pinned GitHub tag SHA changed; refusing update')
@@ -201,12 +187,14 @@ def check(engine, models=False):
                         print(f'::warning::Review upstream changes for {name}')
     return 1 if failed else 0
 
-def cargo_valid(folder,tag):
+def cargo_valid(folder,tag,name=None):
     item=tomllib.loads((folder/'Cargo.toml').read_text(encoding='utf-8-sig'))
-    if tag == 'main':
-        if item['package']['name'] != DJVU: raise RuntimeError('Unexpected DjVu package')
-        return
-    if item['workspace']['package']['version']!=tag[1:]:raise RuntimeError('Cargo version does not match tag')
+    if name == DJVU:
+        package=item['package']
+        if package['name'] != DJVU: raise RuntimeError('Unexpected DjVu package')
+    else:
+        package=item['workspace']['package']
+    if package['version'] != tag[1:]: raise RuntimeError('Cargo version does not match tag')
 
 def stage_one(name, tag):
     # Retry after the failed attempt has cleaned up its temporary directory.
@@ -222,26 +210,19 @@ def stage_one(name, tag):
 
 def _stage_once(name, tag):
     cfg=config()['engines'][name]
-    if name == DJVU and tag not in ('main', 'latest'): raise ValueError('Expected DjVu main')
-    sha=cfg['commit'] if name == DJVU and tag == 'main' else remote_commit(cfg['repo'], 'main' if name == DJVU else tag)
-    if name == DJVU: tag='main'
-    if name != DJVU and tag==cfg['tag'] and sha!=cfg['commit']:raise RuntimeError('Pinned tag moved on GitHub')
+    sha=remote_commit(cfg['repo'],tag)
+    if tag==cfg['tag'] and sha!=cfg['commit']:raise RuntimeError('Pinned tag moved on GitHub')
     dest=STAGED/name/f'{tag}-{sha[:12]}'
     if dest.exists():
         if git('rev-parse','HEAD',cwd=dest)!=sha or not clean_source(dest):raise RuntimeError('Staged directory is modified')
-        cargo_valid(dest,tag);print(f'{name}: staged already: {dest}');return
+        cargo_valid(dest,tag,name);print(f'{name}: staged already: {dest}');return
     dest.parent.mkdir(parents=True,exist_ok=True)
     tmp=Path(tempfile.mkdtemp(prefix='.new-',dir=dest.parent))
     try:
-        if name == DJVU:
-            git('init','--quiet',cwd=tmp)
-            git('fetch','--quiet','--depth','1',cfg['repo'],sha,cwd=tmp,timeout=900)
-            git('checkout','--quiet','--detach',sha,cwd=tmp)
-        else:
-            git('clone','--quiet','--depth','1','--single-branch','--branch',tag,
-                cfg['repo'],str(tmp),timeout=900)
+        git('clone','--quiet','--depth','1','--single-branch','--branch',tag,
+            cfg['repo'],str(tmp),timeout=900)
         if git('rev-parse','HEAD',cwd=tmp)!=sha:raise RuntimeError('Remote tag changed during download')
-        cargo_valid(tmp,tag)
+        cargo_valid(tmp,tag,name)
         (tmp/'ARTOFFICECRAFT_SOURCE_ATTESTATION.json').write_text(json.dumps(
              {'repo':cfg['repo'],'tag':tag,'commit':sha},indent=2)+'\n',encoding='utf8')
         tmp.rename(dest)
@@ -255,7 +236,7 @@ def pin(name,tag,approved):
     path=STAGED/name/f'{tag}-{sha[:12]}'
     if not path.is_dir() or git('rev-parse','HEAD',cwd=path)!=sha or not clean_source(path):
         raise RuntimeError('Run stage for exact version first')
-    cargo_valid(path,tag)
+    cargo_valid(path,tag,name)
     history=ROOT/'upstream'/'lock-history';history.mkdir(exist_ok=True,parents=True)
     backup=history/f'lock-{datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")}.json'
     shutil.copy2(LOCK,backup)
@@ -284,7 +265,7 @@ def main():
             if args.tag and args.engine=='all':raise ValueError('Specify only one engine with --tag')
             failed=False
             for name in ENGINES if args.engine=='all' else (args.engine,):
-                try:stage_one(name,args.tag or (('latest' if name == DJVU else latest(name)) if args.latest else config()['engines'][name]['tag']))
+                try:stage_one(name,args.tag or (latest(name) if args.latest else config()['engines'][name]['tag']))
                 except Exception as e: print(f'{name}: ERROR {e}',file=sys.stderr);failed=True
             return 1 if failed else 0
         else:pin(args.engine,args.tag,args.ack_review)

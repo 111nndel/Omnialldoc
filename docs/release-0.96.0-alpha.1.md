@@ -8,6 +8,7 @@
 - Place PDF numbers at the top or bottom, restart numbering after a cover and add horizontal or diagonal text watermarks.
 - Share a copy from any editor using the Android share sheet. Autosave stays with the current file.
 - Export the active sheet to HTML. Include comments in TXT, Markdown or HTML documents and speaker notes in TXT slide outlines when needed.
+- Update the DjVu engine to its first stable API release, djvu-rs 1.0.0.
 - Read bundled DjVu books up to 256 MiB. Search, zoom and recognize text on individual pages.
 - Save space when merging DjVu files that share identical dictionaries.
 - Open File information in any editor to see the full filename and size.

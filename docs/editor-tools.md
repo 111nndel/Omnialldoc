@@ -22,6 +22,7 @@ The bottom panel uses the ordered labels in lib/ui/office_tool_sections.dart. Ea
 
 - Documents can include comments in TXT, Markdown and HTML. Presentations can include speaker notes under each visible slide in TXT. Both options start unchecked. Importing the outline reads the notes as indented text.
 - HTML exports the active sheet as a web page. Formulas become values. The data range can span up to 100,000 cells, including gaps. Text exports have a 4 MiB limit.
+- The Android reader limits each DjVu source page to 67,108,864 pixels and each rendered preview or tile to 4,200,000 pixels.
 - Android opens bundled DjVu books over 64 MiB and up to 256 MiB in read-only mode. Search, zoom, bookmarks, page OCR, text export and sharing remain available. Editing a copy and PDF export require a file of 64 MiB or less.
 - Large books can contain up to 10,000 pages and 20,000 components. The reader limits individual components and combined non-page data to 16 MiB each. Each page must fit within 64 megapixels (67,108,864 pixels).
 - When a merged DjVu file is at most 16 MiB, the reader checks for identical shared dictionaries. It keeps the smaller result only if it reopens with the expected page count. Pages retain their original encoding.

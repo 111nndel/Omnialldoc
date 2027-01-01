@@ -1858,11 +1858,11 @@ dependencies = [
 
 [[package]]
 name = "djvu-bitmap"
-version = "1.0.0-rc.3"
+version = "1.0.0"
 
 [[package]]
 name = "djvu-bzz"
-version = "1.0.0-rc.3"
+version = "1.0.0"
 dependencies = [
  "djvu-zp",
  "thiserror 2.0.21",
@@ -1870,14 +1870,14 @@ dependencies = [
 
 [[package]]
 name = "djvu-iff"
-version = "1.0.0-rc.3"
+version = "1.0.0"
 dependencies = [
  "thiserror 2.0.21",
 ]
 
 [[package]]
 name = "djvu-iw44"
-version = "1.0.0-rc.3"
+version = "1.0.0"
 dependencies = [
  "djvu-pixmap",
  "djvu-zp",
@@ -1887,7 +1887,7 @@ dependencies = [
 
 [[package]]
 name = "djvu-jb2"
-version = "1.0.0-rc.3"
+version = "1.0.0"
 dependencies = [
  "djvu-bitmap",
  "djvu-zp",
@@ -1896,11 +1896,11 @@ dependencies = [
 
 [[package]]
 name = "djvu-pixmap"
-version = "1.0.0-rc.3"
+version = "1.0.0"
 
 [[package]]
 name = "djvu-rs"
-version = "1.0.0-rc.3"
+version = "1.0.0"
 dependencies = [
  "djvu-bitmap",
  "djvu-bzz",
@@ -1920,7 +1920,7 @@ dependencies = [
 
 [[package]]
 name = "djvu-zp"
-version = "1.0.0-rc.3"
+version = "1.0.0"
 dependencies = [
  "thiserror 2.0.21",
 ]

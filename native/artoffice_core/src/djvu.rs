@@ -466,9 +466,26 @@ mod tests {
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../upstream/staged/djvu-rs");
         let pins: Value =
             serde_json::from_str(include_str!("../../../upstream/engines.lock.json")).unwrap();
-        let commit = pins["engines"]["djvu-rs"]["commit"].as_str().unwrap();
-        std::fs::read(root.join(format!("main-{}/tests/fixtures/{name}.djvu", &commit[..12])))
-            .unwrap()
+        let pin = &pins["engines"]["djvu-rs"];
+        let tag = pin["tag"].as_str().unwrap();
+        let commit = pin["commit"].as_str().unwrap();
+        let folder = root.join(format!("{tag}-{}", &commit[..12]));
+        std::fs::read(folder.join(format!("tests/fixtures/{name}.djvu")))
+            .unwrap_or_else(|e| panic!("Missing {name} fixture in {}: {e}", folder.display()))
+    }
+
+    #[test]
+    fn native_resolution_matches_reader_geometry_after_rotation() {
+        for name in ["boy_jb2", "boy_jb2_rotate90"] {
+            let bytes = fixture(name);
+            let doc = reader_document(&bytes).unwrap();
+            let native = doc.page(0).unwrap().size_at_dpi(0.0);
+            let mut sessions = Sessions::default();
+            let opened = command(&bytes, &json!({"op":"open"}), &mut sessions).unwrap();
+            let info: Value = serde_json::from_slice(&opened).unwrap();
+            let page = &info["summary"]["pages"][0];
+            assert_eq!(json!(native), json!([page["width"], page["height"]]));
+        }
     }
 
     #[test]
