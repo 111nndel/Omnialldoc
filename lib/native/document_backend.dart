@@ -12,6 +12,7 @@ import 'grid_window.dart';
 import 'dart:typed_data';
 
 import 'wordcraft_bridge.dart';
+import 'word_pages.dart';
 import 'gridcraft_bridge.dart';
 import 'deckcraft_bridge.dart';
 import 'pdfcraft_bridge.dart';
@@ -293,6 +294,7 @@ final class NativeDocumentBackend
         PdfExportDocuments,
         FormatExportDocuments,
         DocumentStatistics,
+        WordPageDocuments,
         GridDocuments,
         GridFilterDocuments,
         GridSearchDocuments,
@@ -359,6 +361,27 @@ final class NativeDocumentBackend
       _ => throw UnsupportedError('Statistics are already in the preview'),
     };
     return Map<String, dynamic>.from(result as Map);
+  }
+
+  @override
+  Future<WordPage> wordPage(Uint8List bytes, {
+    required int page, int? block, int? cursor, String? draft,
+  }) async => WordPage.receive(await _call('wordPage', bytes, {
+    'page': page, 'block': ?block, 'cursor': ?cursor, 'draft': ?draft,
+  }) as Map);
+
+  @override
+  Future<WordPageHit?> wordHit(int page, double x, double y) async {
+    final hit = await _call('wordHit', null, {'page': page, 'x': x, 'y': y});
+    if (hit case {'block': int block, 'cursor': int cursor}) {
+      return (block: block, cursor: cursor);
+    }
+    return null;
+  }
+
+  @override
+  Future<void> closeWordPages() async {
+    if (_started && !_closed) await _call('wordClose', null, const {});
   }
 
   @override
@@ -562,6 +585,14 @@ void _documentWorkerMain((SendPort, Map<String, Object?>) bootstrap) {
     if (request['png'] case Uint8List image) {
       request['png'] = base64Encode(image);
     }
+    if (kind == NativeDocumentKind.word) {
+      if (operation == 'wordPage') return engine.pages.render(bytes!, request);
+      if (operation == 'wordHit') return engine.pages.hit(request);
+      if (operation == 'wordClose') {
+        engine.close();
+        return true;
+      }
+    }
     if (operation == 'pdfMerge') {
       final source = (payload['source'] as TransferableTypedData)
           .materialize()
@@ -622,12 +653,15 @@ class _NativeEngine {
   final NativeDocumentKind kind;
   final String? library;
   Object? _bridge;
+  WordPageWorker? _pages;
+  WordPageWorker get pages => _pages ??= WordPageWorker(library);
   int? _gridReader;
   WeakReference<Uint8List>? _gridInput;
   int? _deckReader;
   WeakReference<Uint8List>? _deckInput;
 
   void close() {
+    _pages?.close();
     final reader = _gridReader;
     _gridReader = null;
     _gridInput = null;
@@ -700,7 +734,7 @@ class _NativeEngine {
     bool cacheDeckImages = true,
   }) {
     if (operation == 'exportPdf' || operation == 'exportFormat') {
-      close(); // Release parsed workbook and slide readers before exporting.
+      if (kind != NativeDocumentKind.word) close();
       return NativeDocumentCall(
         openNativeCore(libraryPath: library),
         operation == 'exportPdf' ? 'ac_office_pdf' : 'ac_office_export',

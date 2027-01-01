@@ -125,7 +125,9 @@ dependencies = [
  "wordcraft-docbin",
  "wordcraft-docx",
  "wordcraft-formats",
+ "wordcraft-layout",
  "wordcraft-pdf",
+ "wordcraft-render",
  "zeroize",
 ]
 
@@ -5603,6 +5605,20 @@ dependencies = [
  "kurbo",
  "log",
  "thiserror 2.0.21",
+ "wordcraft-doc",
+ "wordcraft-fonts",
+ "wordcraft-geom",
+ "wordcraft-layout",
+]
+
+[[package]]
+name = "wordcraft-render"
+version = "0.22.0"
+dependencies = [
+ "craft-metafile 0.1.0 (git+https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4)",
+ "image",
+ "log",
+ "vello_cpu 0.2.0",
  "wordcraft-doc",
  "wordcraft-fonts",
  "wordcraft-geom",

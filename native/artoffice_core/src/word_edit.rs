@@ -12,7 +12,7 @@ use wordcraft_doc::props::{Align, Highlight, LineSpacing, NumRef, TextColor, Und
 use wordcraft_doc::section::NumFormat;
 use super::{AcResult, decode, protect, MAX_INPUT_BYTES, MAX_TEXT_BYTES};
 
-fn offset(text: &str, units: u64) -> Result<usize,String> {
+pub(super) fn offset(text: &str, units: u64) -> Result<usize,String> {
     let mut consumed=0u64;
     for (byte,c) in text.char_indices() {
         if consumed==units {return Ok(byte)}
@@ -21,7 +21,7 @@ fn offset(text: &str, units: u64) -> Result<usize,String> {
     }
     if consumed==units {Ok(text.len())} else {Err("Selection outside paragraph".into())}
 }
-fn replace_text(p:&mut Paragraph,text:&str)->Result<(),String>{
+pub(super) fn replace_text(p:&mut Paragraph,text:&str)->Result<(),String>{
     if text.contains('\0') || text.contains(wordcraft_doc::para::OBJ) {return Err("Unsupported control character".into())}
     if text.len()>65536 {return Err("Paragraph exceeds 64 KiB".into())}
     // Keep unchanged prefix/suffix runs and paragraph properties intact.
@@ -142,7 +142,7 @@ fn patch(p:&mut Paragraph,j:&J)->Result<(),String>{
     }
     p.touch();Ok(())
 }
-fn editable(p:&Paragraph)->bool {
+pub(super) fn editable(p:&Paragraph)->bool {
     p.objects.is_empty() && !p.runs.iter().any(|r|r.props.ins.is_some()||r.props.del.is_some()||r.props.fmt_change.is_some())
 }
 

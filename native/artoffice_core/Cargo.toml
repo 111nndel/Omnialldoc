@@ -11,6 +11,8 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 wordcraft-doc = { path = "../../upstream/staged/wordcraft/v0.22.0-e059dd7ec2d5/crates/doc" }
 wordcraft-pdf = { path = "../../upstream/staged/wordcraft/v0.22.0-e059dd7ec2d5/crates/pdf" }
+wordcraft-layout = { path = "../../upstream/staged/wordcraft/v0.22.0-e059dd7ec2d5/crates/layout" }
+wordcraft-render = { path = "../../upstream/staged/wordcraft/v0.22.0-e059dd7ec2d5/crates/render" }
 wordcraft-docx = { path = "../../upstream/staged/wordcraft/v0.22.0-e059dd7ec2d5/crates/docx" }
 wordcraft-docbin = { path = "../../upstream/staged/wordcraft/v0.22.0-e059dd7ec2d5/crates/docbin" }
 wordcraft-formats = { path = "../../upstream/staged/wordcraft/v0.22.0-e059dd7ec2d5/crates/formats" }

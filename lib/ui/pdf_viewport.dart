@@ -19,6 +19,7 @@ class PdfViewport extends StatefulWidget {
     required this.pageWidth,
     required this.pageHeight,
     this.turnAxis,
+    this.widthFactor = 1,
     this.onTurn,
     this.onPageTap,
     this.pageIdentity,
@@ -28,6 +29,7 @@ class PdfViewport extends StatefulWidget {
   final Future<Uint8List?>? image;
   final double pageWidth, pageHeight;
   final Axis? turnAxis;
+  final double widthFactor;
   final ValueChanged<int>? onTurn;
   final ValueChanged<Offset>? onPageTap;
   final Object? pageIdentity;
@@ -64,7 +66,7 @@ class PdfViewportState extends State<PdfViewport> {
   void fitWidth() => _fit(_widthScale);
   void fitPage() => _fit(_pageScale);
 
-  void _reveal() => _fit(_widthScale, fraction: widget.highlight?.top ?? 0);
+  void _reveal() => _fit(_widthScale * widget.widthFactor, fraction: widget.highlight?.top ?? 0);
 
   bool _atEdge(int delta) => canTurnAtEdge(
     transform,
@@ -78,6 +80,7 @@ class PdfViewportState extends State<PdfViewport> {
     super.didUpdateWidget(oldWidget);
     if ((widget.pageIdentity ?? widget.image) !=
             (oldWidget.pageIdentity ?? oldWidget.image) ||
+        widget.widthFactor != oldWidget.widthFactor ||
         widget.pageWidth != oldWidget.pageWidth ||
         widget.pageHeight != oldWidget.pageHeight ||
         (widget.highlight != null && widget.highlight != oldWidget.highlight)) {

@@ -85,7 +85,7 @@ def main():
         print(f'{name}: {v["tag"]} {v["commit"][:12]} verified')
     cargo=CARGO.read_text(encoding='utf-8')
     crates = {
-        'wordcraft': ('doc','docx','docbin','formats','pdf'),
+        'wordcraft': ('doc','docx','docbin','formats','pdf','layout','render'),
         'gridcraft': ('core','model','xlsx','calc','numfmt','engine'),
         'deckcraft': ('model','pptx','ppt','format','pdf'),
         'pdfcraft': ('cos','model','annot','edit','forms','crypt','redact','sign','fonts','organize','render'),

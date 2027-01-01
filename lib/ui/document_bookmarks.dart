@@ -73,6 +73,7 @@ class _BookmarksState extends State<_Bookmarks> {
     }
     final tolerance = widget.store.kind == EditorKind.word ? 1.0 : .001;
     return current.index == place.index &&
+        current.wordCursor == place.wordCursor &&
         (current.offset - place.offset).abs() < tolerance;
   }
 

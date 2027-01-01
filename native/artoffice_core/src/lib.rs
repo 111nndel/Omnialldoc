@@ -12,6 +12,7 @@ mod office_pdf;
 mod statistics;
 mod djvu;
 mod word_edit;
+mod word_pages;
 mod grid;
 mod grid_clipboard;
 mod grid_filter;

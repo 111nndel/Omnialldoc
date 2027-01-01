@@ -10,6 +10,7 @@ typedef DocumentPlace = ({
   double offset,
   String? sheet,
   String? cell,
+  int? wordCursor,
 });
 typedef DocumentBookmark = ({String name, DocumentPlace place});
 
@@ -18,7 +19,8 @@ DocumentPlace documentPlace(
   double offset = 0,
   String? sheet,
   String? cell,
-}) => (index: index, offset: offset, sheet: sheet, cell: cell);
+  int? wordCursor,
+}) => (index: index, offset: offset, sheet: sheet, cell: cell, wordCursor: wordCursor);
 
 /// Loaded on demand. Keeping marks outside index.json avoids re-encoding
 /// every book's marks whenever scrolling updates one reading position.
@@ -45,6 +47,7 @@ class BookmarkStore {
             offset: (item['offset'] as num?)?.toDouble() ?? 0,
             sheet: item['sheet'] as String?,
             cell: item['cell'] as String?,
+            wordCursor: item['wordCursor'] as int?,
           ),
         ),
     ];
@@ -61,6 +64,7 @@ class BookmarkStore {
             if (mark.place.offset != 0) 'offset': mark.place.offset,
             'sheet': ?mark.place.sheet,
             'cell': ?mark.place.cell,
+            'wordCursor': ?mark.place.wordCursor,
           },
       ],
     });
