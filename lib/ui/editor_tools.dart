@@ -322,7 +322,13 @@ class EditorToolPanelState extends State<EditorToolPanel> {
                             key: const Key('tool-section-caption'),
                             borderRadius: BorderRadius.circular(12),
                             onTap: () {
-                              if (_overlay.isShowing) {
+                              if (widget.sections.length == 1) {
+                                if (_path.isNotEmpty) {
+                                  openTool(0, []);
+                                } else {
+                                  setExpanded(!expanded);
+                                }
+                              } else if (_overlay.isShowing) {
                                 _overlay.hide();
                               } else {
                                 if (!expanded) setExpanded(true);

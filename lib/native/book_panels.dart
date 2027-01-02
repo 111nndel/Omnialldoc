@@ -10,7 +10,64 @@ String _label(BuildContext context, BookInfo info, int i) {
 }
 
 extension _Panels on _BookScreenState {
+  bool get _comic => _BookScreenState.kind.suffixFor(filename) == 'cbz';
+  String get _contentsLabel => _comic ? 'Страницы' : 'Оглавление';
+
+  Widget _controls() {
+    final chapter = current.chapter;
+    final progress = '${chapter + 1} / ${info!.chapters.length}';
+    final tint = Theme.of(context).brightness == Brightness.dark
+        ? const Color(0xffcbbab4)
+        : _BookScreenState.kind.tint;
+    return EditorToolPanel(
+      key: panel,
+      color: tint,
+      onExpandedChanged: _expanded,
+      undo: undo.isEmpty ? null : () => _restore(undo, redo),
+      redo: redo.isEmpty ? null : () => _restore(redo, undo),
+      sections: [
+        EditorSection('Чтение', [
+          EditorTool(
+            _contentsLabel,
+            Icons.toc_rounded,
+            inline: true,
+            builder: (context) => ListTile(
+              leading: Icon(Icons.toc_rounded, color: tint),
+              title: UiText(_contentsLabel),
+              subtitle: Text(
+                _comic
+                    ? progress
+                    : '$progress · ${_label(context, info!, chapter)}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              onTap: loading ? null : _contents,
+            ),
+          ),
+          if (!_comic) ...[
+            EditorTool(
+              'Найти в книге',
+              Icons.search,
+              builder: (_) => _Search(
+                reader: reader,
+                info: info!,
+                onHit: (hit) =>
+                    _go(hit.chapter, block: hit.block, highlight: true),
+              ),
+            ),
+            EditorTool(
+              'Вид текста',
+              Icons.text_fields_rounded,
+              builder: (_) => _appearance(),
+            ),
+          ],
+        ]),
+      ],
+    );
+  }
+
   Future<void> _contents() async {
+    final chapter = current.chapter;
     final scroll = ScrollController(initialScrollOffset: chapter * 64);
     final index = await showModalBottomSheet<int>(
       context: context,
@@ -21,9 +78,9 @@ extension _Panels on _BookScreenState {
         heightFactor: .78,
         child: Column(
           children: [
-            const UiText(
-              'Оглавление',
-              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 20),
+            UiText(
+              _contentsLabel,
+              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 20),
             ),
             Expanded(
               child: ListView.builder(
@@ -50,100 +107,59 @@ extension _Panels on _BookScreenState {
     if (index != null && mounted) await _go(index);
   }
 
-  Future<void> _search() async {
-    final hit = await showModalBottomSheet<BookHit>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      showDragHandle: true,
-      builder: (context) => _Search(reader: reader, info: info!),
+  Widget _appearance() {
+    Widget setting(
+      String label,
+      double value,
+      double min,
+      double max,
+      int divisions,
+      ValueChanged<double> update,
+    ) => Row(
+      children: [
+        Expanded(child: UiText(label)),
+        Expanded(
+          child: Slider(
+            value: value,
+            min: min,
+            max: max,
+            divisions: divisions,
+            label: value.toStringAsFixed(max == 2 ? 1 : 0),
+            onChangeStart: (_) => beforeDrag = style,
+            onChanged: (v) => _reflow(() => update(v)),
+            onChangeEnd: (_) => _finishDrag(),
+          ),
+        ),
+      ],
     );
-    if (hit != null && mounted) {
-      await _go(hit.chapter, block: hit.block, highlight: true);
-    }
-  }
-
-  Future<void> _appearance() async {
-    await showModalBottomSheet<void>(
-      context: context,
-      useSafeArea: true,
-      isScrollControlled: true,
-      showDragHandle: true,
-      builder: (context) => StatefulBuilder(
-        builder: (context, refresh) {
-          void change(VoidCallback apply) {
-            if (!mounted) return;
-            _reflow(apply);
-            refresh(() {});
-          }
-
-          Widget setting(
-            String label,
-            double value,
-            double min,
-            double max,
-            int divisions,
-            ValueChanged<double> update,
-          ) => Row(
-            children: [
-              Expanded(child: UiText(label)),
-              Expanded(
-                child: Slider(
-                  value: value,
-                  min: min,
-                  max: max,
-                  divisions: divisions,
-                  label: value.toStringAsFixed(max == 2 ? 1 : 0),
-                  onChanged: (v) => change(() => update(v)),
-                ),
-              ),
-            ],
-          );
-          return SafeArea(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const UiText(
-                    'Вид текста',
-                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 20),
-                  ),
-                  setting('Размер шрифта', size, 14, 34, 20, (v) => size = v),
-                  setting(
-                    'Межстрочный интервал',
-                    leading,
-                    1.1,
-                    2,
-                    9,
-                    (v) => leading = v,
-                  ),
-                  setting(
-                    'Поля страницы',
-                    margin,
-                    4,
-                    44,
-                    20,
-                    (v) => margin = v,
-                  ),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: const UiText('Шрифт с засечками'),
-                    value: serif,
-                    onChanged: (v) => change(() => serif = v),
-                  ),
-                ],
-              ),
-            ),
-          );
-        },
-      ),
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        setting('Размер шрифта', size, 14, 34, 20, (v) => size = v),
+        setting('Межстрочный интервал', leading, 1.1, 2, 9, (v) => leading = v),
+        setting('Поля страницы', margin, 4, 44, 20, (v) => margin = v),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const UiText('Шрифт с засечками'),
+          value: serif,
+          onChanged: (v) => _reflow(() {
+            final previous = style;
+            serif = v;
+            _record(previous);
+          }),
+        ),
+      ],
     );
   }
 }
 
 class _Search extends StatefulWidget {
-  const _Search({required this.reader, required this.info});
+  const _Search({
+    required this.reader,
+    required this.info,
+    required this.onHit,
+  });
+  final ValueChanged<BookHit> onHit;
   final BookReader reader;
   final BookInfo info;
 
@@ -154,6 +170,7 @@ class _Search extends StatefulWidget {
 class _SearchState extends State<_Search> {
   final query = TextEditingController();
   List<BookHit>? hits;
+  int limit = 10;
   bool busy = false, failed = false;
   @override
   void dispose() {
@@ -168,6 +185,7 @@ class _SearchState extends State<_Search> {
       busy = true;
       failed = false;
       hits = null;
+      limit = 10;
     });
     try {
       final result = await widget.reader.find(query.text.trim());
@@ -182,63 +200,58 @@ class _SearchState extends State<_Search> {
   @override
   Widget build(BuildContext context) {
     final items = hits;
-    return Padding(
-      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
-      child: FractionallySizedBox(
-        heightFactor: .82,
-        child: CustomScrollView(
-          slivers: [
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                child: TextField(
-                  autofocus: true,
-                  controller: query,
-                  maxLength: 100,
-                  readOnly: busy,
-                  textInputAction: TextInputAction.search,
-                  onSubmitted: (_) => search(),
-                  decoration: InputDecoration(
-                    labelText: tr(context, 'Найти в книге'),
-                    counterText: '',
-                    suffixIcon: IconButton(
-                      icon: const Icon(Icons.search),
-                      tooltip: tr(context, 'Найти'),
-                      onPressed: search,
-                    ),
-                  ),
-                ),
-              ),
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        TextField(
+          controller: query,
+          maxLength: 100,
+          readOnly: busy,
+          textInputAction: TextInputAction.search,
+          onSubmitted: (_) => search(),
+          onChanged: (_) {
+            if (hits != null || failed) {
+              setState(() {
+                hits = null;
+                failed = false;
+              });
+            }
+          },
+          decoration: InputDecoration(
+            labelText: tr(context, 'Найти в книге'),
+            counterText: '',
+            suffixIcon: IconButton(
+              icon: const Icon(Icons.search),
+              tooltip: tr(context, 'Найти'),
+              onPressed: search,
             ),
-            if (busy)
-              const SliverToBoxAdapter(child: LinearProgressIndicator()),
-            if (failed || items?.isEmpty == true || (items?.length ?? 0) > 100)
-              SliverToBoxAdapter(
-                child: Center(
-                  child: UiText(
-                    failed
-                        ? 'Не удалось выполнить поиск'
-                        : items!.isEmpty
-                        ? 'Ничего не найдено'
-                        : 'Показаны первые 100 совпадений',
-                  ),
-                ),
-              ),
-            if (items != null)
-              SliverList.builder(
-                itemCount: items.length.clamp(0, 100),
-                itemBuilder: (context, i) {
-                  final hit = items[i];
-                  return ListTile(
-                    title: Text(_label(context, widget.info, hit.chapter)),
-                    subtitle: Text(hit.snippet),
-                    onTap: () => Navigator.pop(context, hit),
-                  );
-                },
-              ),
-          ],
+          ),
         ),
-      ),
+        if (busy) const LinearProgressIndicator(),
+        if (failed || items?.isEmpty == true || (items?.length ?? 0) > 100)
+          UiText(
+            failed
+                ? 'Не удалось выполнить поиск'
+                : items!.isEmpty
+                ? 'Ничего не найдено'
+                : 'Показаны первые 100 совпадений',
+          ),
+        if (items != null) ...[
+          for (final hit in items.take(limit))
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(_label(context, widget.info, hit.chapter)),
+              subtitle: Text(hit.snippet),
+              onTap: () => widget.onHit(hit),
+            ),
+          if (items.length > limit && limit < 100)
+            TextButton(
+              onPressed: () => setState(() => limit += 10),
+              child: const UiText('Ещё совпадения'),
+            ),
+        ],
+      ],
     );
   }
 }
