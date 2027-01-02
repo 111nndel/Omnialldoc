@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
@@ -16,7 +17,10 @@ import 'book_reader.dart';
 import 'editor_file_actions.dart';
 import 'file_information.dart';
 
+part 'book_flow.dart';
 part 'book_panels.dart';
+
+typedef _BookStyle = ({bool serif, double size, double leading, double margin});
 
 class BookScreen extends StatefulWidget {
   const BookScreen({
@@ -43,16 +47,20 @@ class _BookScreenState extends State<BookScreen> {
   String get filename => widget.launch?.name ?? '';
   BookInfo? info;
   late Uint8List source;
-  List<BookBlock> blocks = const [];
+  late final chapters = _BookChapters(reader);
+  final panel = GlobalKey<EditorToolPanelState>();
+  bool toolsExpanded = false;
+  _Place? start, highlighted;
+  _Place current = (chapter: 0, block: 0);
+  int generation = 0;
+  final undo = <_BookStyle>[], redo = <_BookStyle>[];
+  _BookStyle? beforeDrag;
+  _BookStyle get style =>
+      (serif: serif, size: size, leading: leading, margin: margin);
   String? failure;
   bool loading = true, focus = false;
   bool serif = true;
   double size = 19, leading = 1.5, margin = 20;
-  int chapter = 0, anchor = 0, generation = 0, visible = 0;
-  int? highlighted;
-  final viewport = GlobalKey();
-  final keys = <int, GlobalKey>{};
-  bool scheduled = false;
 
   @override
   void initState() {
@@ -115,10 +123,10 @@ class _BookScreenState extends State<BookScreen> {
   }
 
   void _save() {
-    if (blocks.isEmpty) return;
+    if (start == null) return;
     widget.draft?.live?.move({
-      'chapter': chapter,
-      'block': visible,
+      'chapter': current.chapter,
+      'block': current.block,
       'size': size,
       'leading': leading,
       'margin': margin,
@@ -126,91 +134,113 @@ class _BookScreenState extends State<BookScreen> {
     });
   }
 
+  void _onVisible(_Place place) {
+    if (loading || current == place) return;
+    final changed = current.chapter != place.chapter;
+    current = place;
+    _save();
+    if (changed && toolsExpanded) setState(() {});
+  }
+
+  // Undo applies to reading preferences only. A slider gesture is one step.
+  void _record(_BookStyle previous) {
+    if (style == previous) return;
+    undo.add(previous);
+    if (undo.length > 50) undo.removeAt(0);
+    redo.clear();
+  }
+
+  void _finishDrag() {
+    if (beforeDrag case final previous?) {
+      setState(() => _record(previous));
+      beforeDrag = null;
+    }
+  }
+
   void _reflow(VoidCallback apply) {
     setState(() {
       apply();
-      _anchor(visible);
+      start = current;
+      generation++;
+      _save();
     });
   }
 
-  void _anchor(int index) {
-    anchor = visible = index.clamp(0, blocks.length - 1);
-    keys.clear();
-    generation++;
-    _save();
+  void _restore(List<_BookStyle> from, List<_BookStyle> to) {
+    _reflow(() {
+      to.add(style);
+      final previous = from.removeLast();
+      size = previous.size;
+      margin = previous.margin;
+      leading = previous.leading;
+      serif = previous.serif;
+    });
+  }
+
+  void _expanded(bool value) {
+    if (!value) FocusScope.of(context).unfocus();
+    setState(() => toolsExpanded = value);
+  }
+
+  void _toggleFocus() {
+    if (toolsExpanded) {
+      panel.currentState?.setExpanded(false);
+    } else {
+      setState(() => focus = !focus);
+    }
   }
 
   Future<void> _go(int index, {int block = 0, bool highlight = false}) async {
     if (!mounted || index < 0 || index >= info!.chapters.length) return;
-    if (blocks.isNotEmpty && loading) return;
+    if (start != null && loading) return;
     try {
-      if (!loading && index != chapter) setState(() => loading = true);
-      final next = index == chapter && blocks.isNotEmpty
-          ? blocks
-          : await reader.chapter(index);
+      if (!loading) setState(() => loading = true);
+      final next = await chapters.read(index);
       if (!mounted) return;
-      if (next.isEmpty) throw const FormatException();
+      if (toolsExpanded) {
+        panel.currentState
+          ?..back()
+          ..setExpanded(false);
+      }
       setState(() {
-        blocks = next;
-        chapter = index;
-        _anchor(block);
-        highlighted = highlight ? anchor : null;
+        current = (chapter: index, block: block.clamp(0, next.length - 1));
+        start = current;
+        generation++;
+        highlighted = highlight ? current : null;
         loading = false;
+        _save();
       });
     } catch (_) {
       if (!mounted) return;
       setState(() {
         loading = false;
-        if (blocks.isEmpty) failure = 'Не удалось прочитать раздел';
+        if (start == null) failure = 'Не удалось прочитать раздел';
       });
-      if (blocks.isNotEmpty) notice('Не удалось прочитать раздел');
+      if (start != null) notice('Не удалось прочитать раздел');
     }
   }
 
-  // Keep the first visible paragraph stable across reflow and width changes.
-  bool _onScroll(ScrollNotification change) {
-    if (change.depth != 0 || scheduled) return false;
-    scheduled = true;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      scheduled = false;
-      if (!mounted || loading) return;
-      final box = viewport.currentContext?.findRenderObject() as RenderBox?;
-      if (box == null || !box.hasSize) return;
-      int? first;
-      for (final entry in keys.entries) {
-        final child =
-            entry.value.currentContext?.findRenderObject() as RenderBox?;
-        if (child == null || !child.attached || !child.hasSize) continue;
-        final y = child.localToGlobal(Offset.zero, ancestor: box).dy;
-        if (y + child.size.height > 1 &&
-            y < box.size.height &&
-            (first == null || entry.key < first)) {
-          first = entry.key;
-        }
-      }
-      if (first != null && visible != first) {
-        visible = first;
-        _save();
-      }
-    });
-    return false;
-  }
-
-  Widget _block(int i) {
-    final item = blocks[i];
+  Widget _block(_Place place, BookBlock item, double? previous) {
     final colors = DocumentColors.of(context);
     final heading = item.kind == 'heading',
         quote = item.kind == 'quote',
         image = item.kind == 'image';
+    final vertical = heading ? 12.0 : 6.0;
     return Container(
-      key: keys.putIfAbsent(i, () => GlobalKey()),
-      color: highlighted == i ? colors.highlight : null,
+      color: highlighted == place ? colors.highlight : null,
       padding: EdgeInsets.symmetric(
         horizontal: image ? 4 : margin + (quote ? 12 : 0),
-        vertical: heading ? 12 : 6,
+        vertical: vertical,
       ),
       child: image
-          ? _Illustration(reader: reader, chapter: chapter, block: i)
+          ? _Illustration(
+              previousHeight: previous == null
+                  ? null
+                  : (previous - 2 * vertical).clamp(0, double.infinity),
+              reader: reader,
+              chapter: place.chapter,
+              block: place.block,
+            )
           : Text(
               item.value,
               textAlign: heading ? TextAlign.center : TextAlign.start,
@@ -226,135 +256,21 @@ class _BookScreenState extends State<BookScreen> {
     );
   }
 
-  Widget _page() {
-    // Two lazy lists share an origin. Jump directly to a bookmark without
-    // laying out every preceding paragraph or image.
-    const center = ValueKey('book-start');
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: () => setState(() => focus = !focus),
-      child: NotificationListener<ScrollNotification>(
-        onNotification: _onScroll,
-        child: ColoredBox(
-          key: viewport,
-          color: DocumentColors.of(context).paper,
-          child: CustomScrollView(
-            key: ValueKey(generation),
-            center: center,
-            primary: false,
-            slivers: [
-              SliverList.builder(
-                itemCount: anchor,
-                itemBuilder: (_, i) => _block(anchor - 1 - i),
-              ),
-              SliverList.builder(
-                key: center,
-                itemCount: blocks.length - anchor,
-                itemBuilder: (_, i) => _block(anchor + i),
-              ),
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 16),
-                  child: Center(
-                    child: chapter + 1 < info!.chapters.length
-                        ? FilledButton.tonalIcon(
-                            onPressed: loading ? null : () => _go(chapter + 1),
-                            icon: const Icon(Icons.arrow_forward_rounded),
-                            label: const UiText('Следующий раздел'),
-                          )
-                        : Text(
-                            tr(context, 'Конец книги'),
-                            style: TextStyle(
-                              color: DocumentColors.of(context).ink,
-                            ),
-                          ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _controls() {
-    final count = info!.chapters.length;
-    return Material(
-      color: Theme.of(context).colorScheme.surfaceContainer,
-      child: SafeArea(
-        top: false,
-        child: Row(
-          children: [
-            IconButton(
-              tooltip: tr(context, 'Предыдущий раздел'),
-              icon: const Icon(Icons.chevron_left),
-              onPressed: chapter == 0 || loading
-                  ? null
-                  : () => _go(chapter - 1),
-            ),
-            Expanded(
-              child: TextButton(
-                onPressed: loading ? null : _contents,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      _label(context, info!, chapter),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        const Icon(Icons.toc_rounded, size: 18),
-                        const SizedBox(width: 4),
-                        Flexible(
-                          child: FittedBox(
-                            child: Text('${chapter + 1} / $count'),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            IconButton(
-              tooltip: tr(context, 'Следующий раздел'),
-              icon: const Icon(Icons.chevron_right),
-              onPressed: chapter + 1 >= count || loading
-                  ? null
-                  : () => _go(chapter + 1),
-            ),
-            if (kind.suffixFor(filename) != 'cbz') ...[
-              IconButton(
-                tooltip: tr(context, 'Найти в книге'),
-                icon: const Icon(Icons.search),
-                onPressed: loading ? null : _search,
-              ),
-              IconButton(
-                tooltip: tr(context, 'Вид текста'),
-                icon: const Icon(Icons.text_fields_rounded),
-                onPressed: loading ? null : _appearance,
-              ),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
-    final ready = blocks.isNotEmpty;
+    final ready = start != null;
     return PopScope(
-      canPop: !focus,
+      canPop: !focus && !toolsExpanded,
       onPopInvokedWithResult: (popped, result) {
-        if (!popped && focus) setState(() => focus = false);
+        if (popped) return;
+        if (toolsExpanded) {
+          panel.currentState?.handleBack();
+        } else if (focus) {
+          _toggleFocus();
+        }
       },
       child: Scaffold(
-        appBar: focus
+        appBar: focus || toolsExpanded
             ? null
             : AppBar(
                 toolbarHeight: editorToolbarHeight(context),
@@ -371,8 +287,8 @@ class _BookScreenState extends State<BookScreen> {
                     bookmarks: ready && !loading
                         ? (
                             current: () => documentPlace(
-                              chapter,
-                              offset: visible.toDouble(),
+                              current.chapter,
+                              offset: current.block.toDouble(),
                             ),
                             jump: (p) => _go(p.index, block: p.offset.toInt()),
                           )
@@ -413,12 +329,20 @@ class _BookScreenState extends State<BookScreen> {
             : !ready
             ? const Center(child: CircularProgressIndicator())
             : SafeArea(
-                top: focus,
+                top: focus || toolsExpanded,
                 bottom: focus,
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
-                    _page(),
+                    _BookFlow(
+                      key: ValueKey(generation),
+                      start: start!,
+                      chapters: chapters,
+                      count: info!.chapters.length,
+                      onVisible: _onVisible,
+                      render: _block,
+                      onTap: _toggleFocus,
+                    ),
                     if (loading)
                       const Align(
                         alignment: Alignment.topCenter,
@@ -427,7 +351,14 @@ class _BookScreenState extends State<BookScreen> {
                   ],
                 ),
               ),
-        bottomNavigationBar: focus || !ready ? null : _controls(),
+        bottomNavigationBar: focus || !ready
+            ? null
+            : Padding(
+                padding: EdgeInsets.only(
+                  bottom: MediaQuery.viewInsetsOf(context).bottom,
+                ),
+                child: _controls(),
+              ),
       ),
     );
   }
