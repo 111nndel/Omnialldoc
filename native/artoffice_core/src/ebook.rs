@@ -165,6 +165,53 @@ struct Flow {
     blocks: Vec<(&'static str, String)>,
     text: String,
     style: &'static str,
+    kindle: bool,
+}
+
+// KF8 references are base 32. ebook-rs 0.24 expands all-digit references
+// as decimal image paths and leaves alphanumeric references in the markup.
+// Resolve both forms against local archive entries only.
+fn image_path(archive: &EpubArchive, root: &str, value: &str, kindle: bool) -> Option<String> {
+    if value.len() > 1024 {
+        return None;
+    }
+    let decoded = decode_html_entities(value);
+    let name = decoded.split(['?', '#']).next()?;
+    if name.is_empty() || name.starts_with("//") {
+        return None;
+    }
+    if kindle {
+        let embedding = name.strip_prefix("kindle:embed:").or_else(|| {
+            if !decoded.contains("?mime=image/") {
+                return None;
+            }
+            name.strip_prefix("images/img_")?
+                .split_once('.')
+                .map(|(index, _)| index)
+        });
+        if let Some(code) =
+            embedding.filter(|s| s.len() <= 8 && s.bytes().all(|b| b.is_ascii_alphanumeric()))
+        {
+            if let Ok(number) = u32::from_str_radix(code, 32) {
+                for ext in ["jpg", "png", "gif", "webp", "bmp"] {
+                    let path = format!("OEBPS/images/img_{number:04}.{ext}");
+                    if archive.contains(&path) {
+                        return Some(path);
+                    }
+                }
+            }
+        }
+    }
+    if name.contains(':') {
+        return None;
+    }
+    [
+        resolve_relative_path(root, name),
+        format!("OEBPS/{name}"),
+        name.to_owned(),
+    ]
+    .into_iter()
+    .find(|p| archive.contains(p))
 }
 impl Flow {
     fn flush(&mut self) {
@@ -227,18 +274,11 @@ impl Flow {
                             .get("src")
                             .or_else(|| attributes.get("href"))
                             .or_else(|| attributes.get("xlink:href"));
-                        if let Some(value) = src
-                            .filter(|v| v.len() <= 1024 && !v.contains(':') && !v.starts_with("//"))
+                        if let Some(path) =
+                            src.and_then(|v| image_path(archive, root, v, self.kindle))
                         {
-                            let name = decode_html_entities(value);
-                            let path = resolve_relative_path(root, &name);
-                            if let Some(path) = [path, format!("OEBPS/{name}"), name]
-                                .into_iter()
-                                .find(|p| archive.contains(p))
-                            {
-                                self.flush();
-                                self.blocks.push(("image", path));
-                            }
+                            self.flush();
+                            self.blocks.push(("image", path));
                         }
                         continue;
                     }
@@ -328,6 +368,7 @@ impl Reader {
                 .rsplit_once('/')
                 .map_or("", |(dir, _)| dir);
             let mut flow = Flow {
+                kindle: matches!(ext, "azw3" | "azw" | "mobi"),
                 style: "text",
                 ..Default::default()
             };
@@ -601,6 +642,37 @@ mod tests {
             flow.blocks,
             vec![("text", "One".to_owned()), ("text", "Two".to_owned())]
         );
+    }
+    #[test]
+    fn kindle_images_use_the_correct_local_record_and_never_fetch_remote_content() {
+        let mut archive = EpubArchive::empty();
+        for path in [
+            "OEBPS/images/img_0010.jpg",
+            "OEBPS/images/img_0032.png",
+            "OEBPS/images/img_0024.png",
+            "OPS/cover.jpg",
+        ] {
+            archive.insert(path, vec![1]);
+        }
+        let picture = |name| image_path(&archive, "OPS", name, true);
+        assert_eq!(
+            picture("kindle:embed:000O?mime=image/png").as_deref(),
+            Some("OEBPS/images/img_0024.png")
+        );
+        assert_eq!(
+            picture("images/img_0010.jpg?mime=image/png").as_deref(),
+            Some("OEBPS/images/img_0032.png")
+        );
+        assert_eq!(
+            picture("images/img_0010.jpg").as_deref(),
+            Some("OEBPS/images/img_0010.jpg")
+        );
+        assert_eq!(
+            picture("cover.jpg?size=2").as_deref(),
+            Some("OPS/cover.jpg")
+        );
+        assert!(picture("https://example.org/cover.jpg").is_none());
+        assert!(image_path(&archive, "OPS", "kindle:embed:000O", false).is_none());
     }
     #[test]
     fn cbz_images_are_requested_by_position() {
