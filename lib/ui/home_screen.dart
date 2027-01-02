@@ -2,6 +2,7 @@ import '../capture/capture_platform.dart';
 import '../capture/capture_screen.dart';
 import '../native/grid_clipboard.dart';
 import '../native/djvu_photos.dart';
+import '../native/book_screen.dart';
 import '../platform/application_storage.dart';
 import '../platform/stored_choice.dart';
 import '../platform/document_files.dart';
@@ -265,7 +266,7 @@ class _HomeScreenState extends State<HomeScreen> {
       final canonical = launch?.name?.toLowerCase().endsWith('.${kind.extension}') ?? false;
       final live = LiveDocument(store,kind,id:earlier?.id,
         source:origin ?? entry?.source,
-        writable:writable && canonical && kind != EditorKind.djvu,
+        writable:writable && canonical && !kind.reader,
         onDetached:()=>message('Исходник изменился или недоступен. Правки сохранены в приложении.'));
       live.position=earlier?.position ?? const {};
       session = DraftSession(
@@ -306,6 +307,9 @@ class _HomeScreenState extends State<HomeScreen> {
           onRemember: remember,
           draft: session,
           files: widget.files,
+        ),
+        EditorKind.book => BookScreen(
+          launch: launch, draft: session, onRemember: remember, files: widget.files,
         ),
         EditorKind.pdf || EditorKind.djvu => NativePdfScreen(
           djvu: kind == EditorKind.djvu,
@@ -930,14 +934,14 @@ class _HomeScreenState extends State<HomeScreen> {
             children: [
               for (final kind in <EditorKind?>[...EditorKind.values, null])
                 SizedBox(
-                  width: cell,
+                  width: kind == null ? width : cell,
                   child: _QuickCard(
                     key: ValueKey('quick-${kind?.name ?? 'open'}'),
                     kind: kind,
-                    horizontal: columns == 1,
+                    horizontal: kind == null || columns == 1,
                     onTap: opening ? null : switch (kind) {
                       null => chooseKind,
-                      EditorKind.djvu => () => pickFile(EditorKind.djvu),
+                      EditorKind.djvu || EditorKind.book => () => pickFile(kind),
                       _ => () => open(kind, launch: const EditorLaunch(create: true)),
                     },
                   ),
@@ -1094,7 +1098,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         ),
                         const SizedBox(height: 6),
                         UiText(
-                          '${file.kind.format} · ${file.modified.day}.${file.modified.month} · рабочая копия',
+                          '${file.kind.formatFor(file.name)} · ${file.modified.day}.${file.modified.month} · рабочая копия',
                           style: TextStyle(
                             fontSize: 14,
                             color: colors.onSurfaceVariant,
@@ -1318,7 +1322,7 @@ class _QuickCard extends StatelessWidget {
     final action = Icon(
       switch (format) {
         null => Icons.chevron_right,
-        EditorKind.djvu => Icons.folder_open_outlined,
+        EditorKind.djvu || EditorKind.book => Icons.folder_open_outlined,
         _ => Icons.add,
       },
       color: colors.onSurfaceVariant,
@@ -1336,7 +1340,7 @@ class _QuickCard extends StatelessWidget {
       excludeSemantics: true,
       label: tr(context, switch (format) {
         null => 'Открыть файл с устройства',
-        EditorKind.djvu => format.openLabel,
+        EditorKind.djvu || EditorKind.book => format.openLabel,
         _ => format.label,
       }),
       child: Material(

@@ -1,3 +1,4 @@
+import 'package:artofficecraft_mobile/native/book_reader.dart';
 import 'package:artofficecraft_mobile/native/grid_layout.dart';
 
 import 'grid_layout_fixture.dart';
@@ -379,6 +380,7 @@ void main() {
         'deckcraft': 'deckcraft-pptx',
         'pdfcraft': 'pdfcraft-cos',
         'djvu-rs': 'djvu-rs',
+        'ebook-rs': 'ebook-rs',
       };
       final engines = info['engines'] as Map;
       expect(engines.keys.toSet(), crates.keys.toSet());
@@ -387,6 +389,11 @@ void main() {
         final engine = engines[entry.key] as Map;
         expect(engine['commit'], matches(RegExp(r'^[0-9a-f]{40}$')));
         expect(engine['tag'], 'v${versions[entry.value]}');
+        if (entry.key == 'ebook-rs') {
+          expect(engine['repo'], 'https://github.com/SV-stark/ebook-rs.git');
+          const pinned = String.fromEnvironment('EBOOK_PIN');
+          if (pinned.isNotEmpty) expect(engine['commit'], pinned);
+        }
         if (entry.key == 'djvu-rs') {
           // Also check the exact revision supplied by the CI checkout.
           expect(engine['repo'], 'https://github.com/matyushkin/djvu-rs.git');
@@ -505,6 +512,20 @@ void main() {
       } finally {
         await closeDocumentBackend(backend);
       }
+    }
+    final ebooks = NativeBookReader();
+    try {
+      final story = utf8.encode('<FictionBook><body>'
+          '<section><title><p>First</p></title><p>The tide</p></section>'
+          '<section><title><p>Second</p></title><p>Луна и море</p></section>'
+          '</body></FictionBook>');
+      final opened = await ebooks.open(story, 'fb2', 'Coast.fb2');
+      expect(opened.chapters, ['First','Second']);
+      final hit = (await ebooks.find('ЛУНА')).single;
+      expect(hit.chapter, 1);
+      expect((await ebooks.chapter(hit.chapter))[hit.block].value, 'Луна и море');
+    } finally {
+      await ebooks.close();
     }
     // Generated with djvu-rs, two 32x24 pages with a black bar at y=4 and y=12.
     final book = base64Decode(
@@ -632,7 +653,7 @@ void main() {
           EditorKind.word => NativeDocumentKind.word,
           EditorKind.excel => NativeDocumentKind.grid,
           EditorKind.slides => NativeDocumentKind.deck,
-          EditorKind.djvu => throw StateError('Read only'),
+          EditorKind.djvu || EditorKind.book => throw StateError('Read only'),
           EditorKind.pdf => NativeDocumentKind.pdf,
         };
         final backend = NativeDocumentBackend.tryOpen(nativeKind)!;
@@ -659,7 +680,7 @@ void main() {
                 launch: launch,
                 draft: draft,
               ),
-              EditorKind.djvu => throw StateError('Read only'),
+              EditorKind.djvu || EditorKind.book => throw StateError('Read only'),
               EditorKind.pdf => NativePdfScreen(
                 backend: backend,
                 launch: launch,

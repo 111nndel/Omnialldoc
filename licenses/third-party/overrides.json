@@ -176,5 +176,20 @@
         "sha256": "7aa87a70e18c9c160b5a14e24b46a8e407858b21fed635920c701657b4bd7976"
       }
     ]
+  },
+  {
+    "packages": [
+      "whatlang"
+    ],
+    "version": "0.18.0",
+    "repository": "https://github.com/greyblake/whatlang-rs",
+    "license": "MIT",
+    "commit": "584009bbdbd715681fc1c144ac986814104bedbc",
+    "texts": [
+      {
+        "path": "licenses/third-party/whatlang-0.18.0/LICENSE",
+        "sha256": "9fb62b415784b27e358a03677cac6b56de73425f4fdbb5f4ecf19650af5dfe0c"
+      }
+    ]
   }
 ]

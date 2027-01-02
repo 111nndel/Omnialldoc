@@ -123,7 +123,7 @@ class WorkspaceStore extends ChangeNotifier {
           final entry = WorkspaceFile.fromJson(
             Map<String, dynamic>.from(item as Map),
           );
-          final name = '${entry.id}.${entry.kind.extension}';
+          final name = '${entry.id}.${entry.kind.suffixFor(entry.name)}';
           if (existing?.contains(name) ??
               await File('${root.path}/$name').exists()) {
             next.add(entry);
@@ -244,7 +244,7 @@ class WorkspaceStore extends ChangeNotifier {
       digest: replaceSource ? digest : old?.digest ?? digest,
       position: position ?? old?.position ?? const {},
     );
-    final file = File('${root.path}/${entry.id}.${kind.extension}');
+    final file = File('${root.path}/${entry.id}.${kind.suffixFor(name)}');
     await write(file);
     await _saveRecent(root, entry);
     return entry;
@@ -267,7 +267,7 @@ class WorkspaceStore extends ChangeNotifier {
   }
 
   Future<File> copyOf(WorkspaceFile entry) async =>
-      File('${(await _root()).path}/${entry.id}.${entry.kind.extension}');
+      File('${(await _root()).path}/${entry.id}.${entry.kind.suffixFor(entry.name)}');
 
   Future<void> link(String id, String? source, String? digest) =>
       _serialize(() async {
@@ -364,7 +364,7 @@ class WorkspaceStore extends ChangeNotifier {
 
   Future<Uint8List> read(WorkspaceFile entry) async {
     final file = File(
-      '${(await _root()).path}/${entry.id}.${entry.kind.extension}',
+      '${(await _root()).path}/${entry.id}.${entry.kind.suffixFor(entry.name)}',
     );
     if (await file.length() > 128 * 1024 * 1024) {
       throw const FormatException('Файл слишком большой');

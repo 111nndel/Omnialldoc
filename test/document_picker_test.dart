@@ -1,3 +1,4 @@
+import 'package:artofficecraft_mobile/native/book_screen.dart';
 import 'package:artofficecraft_mobile/platform/document_files.dart';
 import 'package:artofficecraft_mobile/workspace/editor_launch.dart';
 import 'package:artofficecraft_mobile/workspace/workspace_store.dart';
@@ -40,10 +41,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     final cards = [
-      for (final name in [
-        ...EditorKind.values.map((kind) => kind.name),
-        'open',
-      ])
+      for (final name in [...EditorKind.values.map((kind) => kind.name)])
         find.byKey(ValueKey('quick-$name')),
     ];
     expect(cards.map(tester.getSize).toSet(), hasLength(1));
@@ -52,7 +50,10 @@ void main() {
     expect(rects.map((rect) => rect.top).toSet(), hasLength(3));
     expect(rects[4].left, rects[0].left);
     expect(rects[4].top, rects[5].top);
-    expect(find.text('Открыть книгу'), findsNothing);
+    expect(find.byIcon(Icons.menu_book_rounded), findsOneWidget);
+    final open = tester.getRect(find.byKey(const ValueKey('quick-open')));
+    expect(open.width, greaterThan(rects[0].width));
+    expect(open.top, greaterThan(rects.last.bottom));
     final picker = find.bySemanticsLabel('Открыть файл с устройства');
     expect(picker, findsOneWidget);
     for (final label in ['Файлы', 'Избранное']) {
@@ -92,14 +93,18 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        if (kind == EditorKind.djvu) {
-          final book = find.byKey(const ValueKey('quick-djvu'));
+        final extensions = [
+          ...kind.extensions,
+          if (kind == EditorKind.book) 'zip',
+        ];
+        if (kind.reader) {
+          final book = find.byKey(ValueKey('quick-${kind.name}'));
           expect(book, findsOneWidget);
           await tester.ensureVisible(book);
           await tester.pumpAndSettle();
           await tester.tap(book);
           await tester.pumpAndSettle();
-          expect(requests.single['fileExtensionsFilter'], ['djvu', 'djv']);
+          expect(requests.single['fileExtensionsFilter'], extensions);
           expect(find.byType(BottomSheet), findsNothing);
           requests.clear();
         }
@@ -130,13 +135,16 @@ void main() {
           EditorKind.word => NativeDocumentKind.word,
           EditorKind.excel => NativeDocumentKind.grid,
           EditorKind.slides => NativeDocumentKind.deck,
-          EditorKind.pdf || EditorKind.djvu => NativeDocumentKind.pdf,
+          EditorKind.pdf ||
+          EditorKind.djvu ||
+          EditorKind.book => NativeDocumentKind.pdf,
         });
         final screen = switch (kind) {
           EditorKind.word => NativeWordScreen(backend: backend),
           EditorKind.excel => NativeGridScreen(backend: backend),
           EditorKind.slides => NativeDeckScreen(backend: backend),
           EditorKind.pdf => NativePdfScreen(backend: backend),
+          EditorKind.book => const BookScreen(),
           EditorKind.djvu => const NativePdfScreen(djvu: true),
         };
         await tester.pumpWidget(MaterialApp(home: screen));
@@ -148,9 +156,14 @@ void main() {
         for (final request in requests) {
           expect(request['mimeTypesFilter'], [
             ...kind.openMimeTypes,
+            if (kind == EditorKind.book) ...[
+              'application/zip',
+              'application/xml',
+              'text/xml',
+            ],
             if (kind != EditorKind.pdf) 'application/octet-stream',
           ]);
-          expect(request['fileExtensionsFilter'], kind.extensions);
+          expect(request['fileExtensionsFilter'], extensions);
           expect(request['copyFileToCacheDir'], isTrue);
           expect(request['mimeTypesFilter'], isNot(contains('*/*')));
         }
@@ -167,7 +180,7 @@ void main() {
         EditorKind.word => NativeDocumentKind.word,
         EditorKind.excel => NativeDocumentKind.grid,
         EditorKind.slides => NativeDocumentKind.deck,
-        EditorKind.djvu => throw StateError("Read only"),
+        EditorKind.djvu || EditorKind.book => throw StateError("Read only"),
         EditorKind.pdf => NativeDocumentKind.pdf,
       });
       const launch = EditorLaunch(create: true);
@@ -187,7 +200,7 @@ void main() {
           files: files,
           launch: launch,
         ),
-        EditorKind.djvu => throw StateError("Read only"),
+        EditorKind.djvu || EditorKind.book => throw StateError("Read only"),
         EditorKind.pdf => NativePdfScreen(
           backend: backend,
           files: files,
@@ -202,7 +215,7 @@ void main() {
         EditorKind.word => 'Сохранить как DOCX',
         EditorKind.excel => 'Сохранить копию',
         EditorKind.slides => 'Сохранить копию PPTX',
-        EditorKind.djvu => throw StateError("Read only"),
+        EditorKind.djvu || EditorKind.book => throw StateError("Read only"),
         EditorKind.pdf => 'Сохранить PDF',
       };
       await tester.tap(find.text(saveLabel));

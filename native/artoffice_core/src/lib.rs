@@ -11,6 +11,7 @@ mod office_export;
 mod office_pdf;
 mod statistics;
 mod djvu;
+mod ebook;
 mod word_edit;
 mod word_pages;
 mod grid;
@@ -96,7 +97,7 @@ pub extern "C" fn ac_engine_info()->AcResult {
     protect(||{
         let sources:serde_json::Value=serde_json::from_str(include_str!("../../../upstream/engines.lock.json")).map_err(|e|e.to_string())?;
         serde_json::to_vec(&json!({"abi":1,"coreVersion":env!("CARGO_PKG_VERSION"),"engines":sources["engines"],
-            "capabilities":["xlsx.goal.seek","pdf.page.number","pdf.page.watermark","xlsx.conditional.format","pptx.text.format","office.export.pdf","djvu.export.pdf","djvu.page.organize","djvu.page.ocr","djvu.page.render","djvu.page.text","djvu.outline","office.import","doc.import","xls.import","ppt.import","docx.table.edit","docx.paragraph.edit","docx.paragraph.insert","docx.paragraph.list","docx.outline.navigation","docx.character.format","docx.paragraph.format","xlsx.cell.formula","xlsx.cell.style","xlsx.clipboard","xlsx.find","xlsx.window.view","xlsx.reader.session","xlsx.layout.geometry","xlsx.line.resize","xlsx.line.structure","xlsx.range.fill","pptx.slide.text","pptx.slide.duplicate","pptx.image.reader","pdf.page.organize","pdf.page.rotate_range","pdf.page.extract","pdf.document.merge","pdf.page.text","pdf.page.text.insert","pdf.page.ocr.layer","pdf.document.find","pdf.page.render","image.ocr"]})).map_err(|e|e.to_string())
+            "capabilities":["ebook.read","ebook.search","xlsx.goal.seek","pdf.page.number","pdf.page.watermark","xlsx.conditional.format","pptx.text.format","office.export.pdf","djvu.export.pdf","djvu.page.organize","djvu.page.ocr","djvu.page.render","djvu.page.text","djvu.outline","office.import","doc.import","xls.import","ppt.import","docx.table.edit","docx.paragraph.edit","docx.paragraph.insert","docx.paragraph.list","docx.outline.navigation","docx.character.format","docx.paragraph.format","xlsx.cell.formula","xlsx.cell.style","xlsx.clipboard","xlsx.find","xlsx.window.view","xlsx.reader.session","xlsx.layout.geometry","xlsx.line.resize","xlsx.line.structure","xlsx.range.fill","pptx.slide.text","pptx.slide.duplicate","pptx.image.reader","pdf.page.organize","pdf.page.rotate_range","pdf.page.extract","pdf.document.merge","pdf.page.text","pdf.page.text.insert","pdf.page.ocr.layer","pdf.document.find","pdf.page.render","image.ocr"]})).map_err(|e|e.to_string())
     })
 }
 

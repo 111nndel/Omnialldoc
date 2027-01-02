@@ -35,7 +35,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - name: Verify the five pinned engines and run Rust tests
+      - name: Verify the six pinned engines and run Rust tests
         run: |
           python tools/engine_updater.py stage
           python tools/sync_native_pins.py

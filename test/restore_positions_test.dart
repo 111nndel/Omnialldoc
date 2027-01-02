@@ -146,7 +146,8 @@ void main() {
     await draft.close();
   });
 
-  for (final kind in EditorKind.values) {
+  // The reflowing reader has paragraph-based restart coverage in book_reader_test.
+  for (final kind in [...editableKinds, EditorKind.djvu]) {
     testWidgets(
       'Restores the saved position in the ${kind.name} editor after a restart',
       (tester) async {
@@ -368,6 +369,8 @@ void main() {
         await tester.tap(find.text('Проверка'));
         await tester.pumpAndSettle();
         switch (kind) {
+          case EditorKind.book:
+            throw StateError('Uses book_reader_test');
           case EditorKind.word:
             expect(find.text('line 4'), findsOneWidget);
           case EditorKind.excel:
@@ -383,6 +386,8 @@ void main() {
         await tester.tap(find.text('Возврат'));
         await tester.pumpAndSettle();
         switch (kind) {
+          case EditorKind.book:
+            throw StateError('Uses book_reader_test');
           case EditorKind.word:
             expect(find.text('line 60'), findsOneWidget);
           case EditorKind.excel:

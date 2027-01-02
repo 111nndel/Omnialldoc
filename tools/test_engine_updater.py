@@ -94,6 +94,19 @@ class UpdaterTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 m.version(t)
 
+    def test_ebook_root_is_pinned_to_its_own_stable_release(self):
+        item = m.config()['engines'][m.EBOOK]
+        self.assertEqual(item['repo'], 'https://github.com/SV-stark/ebook-rs.git')
+        with patch.object(m, '_metadata', return_value={'tag_name': item['tag']}) as read:
+            self.assertEqual(m.latest(m.EBOOK), item['tag'])
+            read.assert_called_once_with('https://api.github.com/repos/SV-stark/ebook-rs/releases/latest')
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            (folder/'Cargo.toml').write_text('[package]\nname = "ebook-rs"\nversion = "0.24.0"\n')
+            m.cargo_valid(folder, 'v0.24.0', m.EBOOK)
+            with self.assertRaisesRegex(RuntimeError,'Unexpected'):
+                m.cargo_valid(folder, 'v0.24.0', m.DJVU)
+
     def test_djvu_latest_uses_official_stable_release(self):
         with patch.object(m, '_metadata', return_value={'tag_name': 'v1.0.0'}) as read:
             self.assertEqual(m.latest(m.DJVU), 'v1.0.0')
@@ -124,7 +137,7 @@ class UpdaterTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError,'version'):
                 m.cargo_valid(folder,'v1.0.1',m.DJVU)
             manifest.write_text('[package]\nname = "other"\nversion = "1.0.0"\n')
-            with self.assertRaisesRegex(RuntimeError,'Unexpected DjVu package'):
+            with self.assertRaisesRegex(RuntimeError,'Unexpected djvu-rs package'):
                 m.cargo_valid(folder,'v1.0.0',m.DJVU)
 
     def test_pins(self):

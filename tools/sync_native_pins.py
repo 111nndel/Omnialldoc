@@ -2,7 +2,7 @@
 
 This script does not fetch or execute downloaded source code.
 It refuses dirty or mismatched upstream checkouts, including untracked compiler
-inputs. All five adapters use the exact approved commits.
+inputs. All six adapters use the exact approved commits.
 """
 from engine_updater import config, clean_source
 import json
@@ -90,6 +90,7 @@ def main():
         'deckcraft': ('model','pptx','ppt','format','pdf'),
         'pdfcraft': ('cos','model','annot','edit','forms','crypt','redact','sign','fonts','organize','render'),
         'djvu-rs': ('',),
+        'ebook-rs': ('',),
     }
     roots = {}
     for engine, parts in crates.items():

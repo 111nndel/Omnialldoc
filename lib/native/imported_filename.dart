@@ -4,7 +4,9 @@ import '../workspace/editor_kind.dart';
 
 String pickedFilename(String path, EditorKind kind) {
   final raw = path.split(Platform.pathSeparator).last;
-  final suffix = raw.split('.').last.toLowerCase();
+  final suffix = raw.toLowerCase().endsWith('.fb2.zip')
+      ? 'fb2.zip'
+      : raw.split('.').last.toLowerCase();
   return raw.contains('.') && kind.extensions.contains(suffix)
       ? raw
       : importedFilename(path, kind.extension);

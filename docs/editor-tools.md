@@ -10,6 +10,7 @@ The bottom panel uses the ordered labels in lib/ui/office_tool_sections.dart. Ea
 | Spreadsheets | Insert → Chart adds bar, area, pie and doughnut charts. Data → Data validation accepts whole numbers, decimals, text length or one list item per line. Tap the arrow beside the formula bar to pick a value. |
 | Presentations | Select text in the input field before opening formatting. Apply or clear the selection style to continue typing. With no selection the whole box changes. Under Animation, choose an entrance and duration for a selected object. |
 | PDF and DjVu | Export → Recognize multiple pages scans up to 16 pages offline, skipping pages with text or no results. Confirm the page list to commit the PDF edit or save a DjVu copy. Cancel to discard the batch. |
+| Book | Tap a section title to browse the contents. Search jumps to a paragraph. Adjust typeface, font size, line spacing and margins. Tap text to hide the controls, or tap a picture to zoom. |
 | DjVu | Open file → Create DjVu from photos accepts up to 32 images in order. Use the file menu to save the resulting DjVu on your device. Add photo appends pages to a copy. Page range rotates scans without recompressing them. |
 
 The large-book reader indexes standard independent scans by file offset. Shared dictionaries, global metadata, outlines and nonstandard layouts use the full catalog reader.
@@ -24,6 +25,7 @@ The large-book reader indexes standard independent scans by file offset. Shared 
 | Spreadsheets | Sheet count, active sheet, data range, nonempty cells and formulas. Style-only cells are excluded. |
 | Presentations | Total slides, hidden slides and slides with speaker notes. |
 | PDF | Page count, current page size in millimetres, searchable text when copying is allowed, encryption, signature presence and copying permission. Signature validity is not checked. |
+| Book | Title and author when present, section count and original file size. |
 | DjVu | Title and author when present, page count, current page dimensions in pixels, scan resolution and searchable text. |
 
 **Save in another format** remembers the import format across tab changes and reopening from Recent files. CSV offers comma, semicolon or tab and selects the delimiter detected on import. Tabular TXT and TAB default to TSV. These hints apply to new imports. Older copies without import information keep their usual defaults.
@@ -34,6 +36,8 @@ The large-book reader indexes standard independent scans by file offset. Shared 
 
 - Documents can include comments in TXT, Markdown and HTML. Presentations can include speaker notes under each visible slide in TXT. Both options start unchecked. Importing the outline reads the notes as indented text.
 - HTML exports the active sheet as a web page. Formulas become values. The data range can span up to 100,000 cells, including gaps. Text exports have a 4 MiB limit.
+- Book opens DRM-free EPUB, KEPUB, FB2, FB2.ZIP, MOBI, AZW, AZW3, KFX, LIT and CBZ files up to 64 MiB. FB2 and individual ZIP entries are limited to 16 MiB, expanded ZIP data to 96 MiB and combined section markup to 32 MiB. FB2.ZIP must contain one FB2 file.
+- The reader reflows text and displays supported embedded images. Some layouts, illustrations and notes may be missing. LIT support is primarily for text. AZW uses the unencrypted MOBI container. It ignores remote resources and scripts. CBZ displays each image as a page. Search lists up to 100 matching paragraphs. Long chapters are split into smaller sections.
 - The Android reader limits each DjVu source page to 67,108,864 pixels and each rendered preview or tile to 4,200,000 pixels.
 - Android opens bundled DjVu books over 64 MiB and up to 256 MiB in read-only mode. Search, zoom, bookmarks, page OCR, text export and sharing remain available. Editing a copy and PDF export require a file of 64 MiB or less.
 - Large books can contain up to 10,000 pages and 20,000 components. The reader limits individual components and combined non-page data to 16 MiB each. Each page must fit within 64 megapixels (67,108,864 pixels).

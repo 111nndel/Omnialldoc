@@ -1,6 +1,6 @@
 # Omnialldoc
 
-Open-source Android office suite for documents, spreadsheets, presentations, PDF and DjVu. **Offline OCR** turns photos into editable text and fills in supported document fields.
+Open-source Android office suite for documents, spreadsheets, presentations, PDF, DjVu and e-books. **Offline OCR** turns photos into editable text and fills in supported document fields.
 
 **[Download the Android APK](https://github.com/111nndel/Omnialldoc/releases)** · [Scanner and dictation](docs/capture.md) · [All editor tools](docs/editor-tools.md) · [Build and contribute](CONTRIBUTING.md)
 
@@ -16,15 +16,11 @@ Open-source Android office suite for documents, spreadsheets, presentations, PDF
 | [<img src="docs/images/pdf.webp" width="240" alt="A two-page itinerary with tools for page numbers, watermarks and rotation">](docs/images/pdf.webp) | [<img src="docs/images/djvu.webp" width="240" alt="The first page of a three-page illustrated guide to the Moon in the DjVu reader">](docs/images/djvu.webp) | [<img src="docs/images/passport-ocr.png" width="240" alt="Five editable fields from a sample passport with options to create a document or spreadsheet">](docs/images/passport-ocr.png) |
 | Edit pages | Read scans | Fill fields |
 
-<details>
-<summary>Home and open files</summary>
+| Home | Book | Open files |
+| :---: | :---: | :---: |
+| [<img src="docs/images/home.webp" width="240" alt="Six shortcuts and the file picker on the home screen">](docs/images/home.webp) | [<img src="docs/images/book.webp" width="240" alt="Reading Low Tide in FB2 with section navigation, search and text settings">](docs/images/book.webp) | [<img src="docs/images/open-files.webp" width="240" alt="Five open tabs with a star and a close button on each">](docs/images/open-files.webp) |
+| Open a file | Read a book | Switch tabs |
 
-Tap the number in the top bar to switch between open files.
-
-[<img src="docs/images/home.webp" width="246" alt="Home with quick access to all five editors, file search and the scan button">](docs/images/home.webp)
-[<img src="docs/images/open-files.webp" width="257" alt="Open files showing five tabs, each with a star and a close button">](docs/images/open-files.webp)
-
-</details>
 
 The scanner example uses a [U.S. Department of State sample passport](https://travel.state.gov/en/passports/apply/help/security-design.html). Review the flagged fields, then create a document or spreadsheet. You can also copy the text or save it as TXT.
 
@@ -37,6 +33,7 @@ The scanner example uses a [U.S. Department of State sample passport](https://tr
 | Presentations · PPTX | Format selected text, edit notes, animate objects and present with transitions. |
 | PDF | Search, annotate, fill forms, add page numbers and watermarks, and recognize multiple scanned pages at once. |
 | DjVu | Create books from photos, read aloud, merge, rotate or extract pages and add searchable text. |
+| Books | Read EPUB, KEPUB, FB2, FB2.ZIP, MOBI, AZW, AZW3, KFX, LIT and CBZ offline. Jump to sections, search text, bookmark paragraphs and adjust type. |
 
 **File menu → File information** shows the full name, size and statistics for the open file. **Share a copy** opens the Android share sheet with the current working file and leaves autosave in place.
 
@@ -44,7 +41,7 @@ Use **File menu → Export to PDF** to preview a document, spreadsheet, presenta
 
 ## Saving files
 
-Writable DOCX, XLSX, PPTX and PDF files autosave to the original. **Save as** switches autosave to the new file. Imported files use a local working copy. DjVu edits and exports always create separate copies.
+Writable DOCX, XLSX, PPTX and PDF files autosave to the original. **Save as** switches autosave to the new file. Imported files use a local working copy. DjVu edits and exports always create separate copies. Books open read-only and remember your place on this device. DRM-protected books are unsupported.
 
 **File menu → Save in another format** creates a copy and leaves the current file open. Working copies remember the source format when a matching writer is available, including the detected CSV delimiter.
 
@@ -69,6 +66,6 @@ Conversion can lose macros, embedded objects, formulas and formatting. Check com
 
 On version 0.83.0 or earlier, install the signed APK from Releases over the existing app once to restore updates.
 
-The Android app uses five Rust engines and a Flutter interface written in Dart. Menus are available in English and Russian. [Windows and Linux builds are archived](docs/desktop-portable.txt). Additional e-book formats are planned.
+The Android app uses six Rust engines and a Flutter interface written in Dart. Menus are available in English and Russian. [Windows and Linux builds are archived](docs/desktop-portable.txt).
 
 [MIT license](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md) · [Build checks](docs/CI_AND_SIGNING.md)

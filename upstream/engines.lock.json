@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "policy": "Pin all five engines to stable release tags and their verified commits.",
+  "policy": "Pin all six engines to stable release tags and their verified commits.",
   "engines": {
     "wordcraft": {
       "repo": "https://github.com/storytold/wordcraft.git",
@@ -26,6 +26,11 @@
       "repo": "https://github.com/matyushkin/djvu-rs.git",
       "tag": "v1.0.0",
       "commit": "521898d62323bedd7aeea864d07d9627e2bf6ae8"
+    },
+    "ebook-rs": {
+      "repo": "https://github.com/SV-stark/ebook-rs.git",
+      "tag": "v0.24.0",
+      "commit": "ad4b5448ff26e8c58264ebd37663254ea9748c1a"
     }
   }
 }

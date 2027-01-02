@@ -61,6 +61,7 @@ class _BookmarksState extends State<_Bookmarks> {
 
   String location(DocumentPlace place) => switch (widget.store.kind) {
     EditorKind.excel => '${place.sheet} · ${place.cell}',
+    EditorKind.book => '${tr(context, 'Раздел')} ${place.index + 1} · ${place.offset.floor()+1}',
     EditorKind.slides => tr(context, 'Слайд ${place.index + 1}'),
     EditorKind.word when place.printedPage != null =>
       tr(context, 'Страница ${place.printedPage! + 1}'),

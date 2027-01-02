@@ -74,7 +74,8 @@ class AndroidChecksTests(unittest.TestCase):
     def write_test_pin(root):
         (root / 'upstream').mkdir()
         (root / 'upstream/engines.lock.json').write_text(json.dumps({
-            'engines': {'djvu-rs': {'commit': 'test-djvu-pin'}},
+            'engines': {'djvu-rs': {'commit': 'test-djvu-pin'},
+                        'ebook-rs': {'commit': 'test-ebook-pin'}},
         }))
 
     def test_offline_integration_builds_and_drives_one_apk(self):
@@ -104,6 +105,8 @@ class AndroidChecksTests(unittest.TestCase):
                 for command in [build, drive]:
                     self.assertIn(f'--target=integration_test/{target}.dart', command.args[0])
                     self.assertEqual('--dart-define=DJVU_PIN=test-djvu-pin' in command.args[0],
+                                     not recognition_only)
+                    self.assertEqual('--dart-define=EBOOK_PIN=test-ebook-pin' in command.args[0],
                                      not recognition_only)
                 self.assertEqual([call.args[0][-2:] for call in capture.call_args_list[-4:]],
                                  [['wifi', 'disable'], ['data', 'disable'],
