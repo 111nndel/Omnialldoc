@@ -43,7 +43,8 @@ bool canShareDocument(DocumentFiles files) =>
 
 String sharedFilename(String name, EditorKind kind) {
   final leaf = name.split(RegExp(r'[/\\]')).last.trim();
-  final dot = leaf.lastIndexOf('.');
+  final ext = kind.suffixFor(leaf);
+  final dot = ext == 'fb2.zip' ? leaf.length - ext.length - 1 : leaf.lastIndexOf('.');
   final stem = (dot < 0 ? leaf : leaf.substring(0, dot))
       .replaceAll(
         RegExp(r'[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069:*?"<>|]'),
@@ -59,7 +60,7 @@ String sharedFilename(String name, EditorKind kind) {
     if (remaining < 0) break;
     result.write(ch);
   }
-  return '${result.isEmpty ? 'Document' : result}.${kind.extension}';
+  return '${result.isEmpty ? 'Document' : result}.$ext';
 }
 
 /// The sole dependency on the existing Android/iOS file-dialog plugin.
@@ -97,7 +98,7 @@ final class MobileDocumentFiles implements DocumentFiles, ShareDocumentFiles {
       await write(file);
       await documentChannel.invokeMethod<void>('shareFile', {
         'path': file.path,
-        'mime': kind.mimeType,
+        'mime': kind == EditorKind.book ? kind.mimeForSave(name) : kind.mimeType,
       });
     } catch (_) {
       await directory.delete(recursive: true);
@@ -112,9 +113,10 @@ final class MobileDocumentFiles implements DocumentFiles, ShareDocumentFiles {
       FlutterFileDialog.pickFile(
         params: OpenFileDialogParams(
           copyFileToCacheDir: !keepUri,
-          fileExtensionsFilter: kind.extensions,
+          fileExtensionsFilter: [...kind.extensions, if (kind == EditorKind.book) 'zip'],
           mimeTypesFilter: [
             ...kind.openMimeTypes,
+            if (kind == EditorKind.book) ...['application/zip','application/xml','text/xml'],
             // SAF assigns this to uncommon extensions. The extension filter still applies.
             if (kind != EditorKind.pdf) 'application/octet-stream',
           ],

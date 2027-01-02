@@ -23,6 +23,9 @@ class AndroidIntentTests(unittest.TestCase):
                          'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
                          'application/vnd.openxmlformats-officedocument.presentationml.presentation'} <= expected)
         self.assertNotIn('application/octet-stream', expected)
+        self.assertNotIn('application/zip', expected)
+        self.assertTrue({'application/epub+zip', 'application/x-fictionbook+xml',
+                         'application/x-mobipocket-ebook', 'application/vnd.comicbook+zip'} <= expected)
         for action in ('VIEW', 'SEND'):
             filters = [f for f in activity.findall('intent-filter')
                        if any(a.get(key + 'name') == 'android.intent.action.' + action for a in f.findall('action'))]

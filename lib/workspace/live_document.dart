@@ -54,7 +54,7 @@ class LiveDocument {
   Map<String, dynamic>? _lastEdit;
   Timer? _timer;
   bool get local => _expected == null;
-  bool get canWrite => source != null && writable && kind != EditorKind.djvu;
+  bool get canWrite => source != null && writable && !kind.reader;
 
   Future<void> startDjvu(DjvuSnapshot snapshot, String name) async {
     if (kind != EditorKind.djvu) throw StateError('Expected DjVu');

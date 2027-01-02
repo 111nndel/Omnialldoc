@@ -11,8 +11,14 @@ class FormatIcon extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = compact ? kind.tint : Colors.white;
+    final color = !compact
+        ? Colors.white
+        : kind == EditorKind.book &&
+              Theme.of(context).brightness == Brightness.dark
+        ? const Color(0xffc7b5ae)
+        : kind.tint;
     final glyph = switch (kind) {
+      EditorKind.book => Icon(Icons.menu_book_rounded, color: color),
       EditorKind.djvu => CustomPaint(
         size: Size.square(compact ? 24 : 30),
         painter: _DjvuMark(color),

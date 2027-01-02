@@ -52,7 +52,7 @@ feature PR before tagging. Avoid running a full branch build followed by an
 identical tag build. The four editor groups share one integration APK via
 `integration_test/office_suite.dart`. Individual test files remain runnable.
 
-For native changes also run the Rust tests, verify all five pins with
+For native changes also run the Rust tests, verify all six pins with
 `tools/sync_native_pins.py`, and review updated dependency notices. Exercise real
 engine operations on an Android 16 QA emulator using `tools/test_android_editors.ps1`.
 The integration test build temporarily enables VM-service networking; **rebuild the
@@ -66,7 +66,7 @@ physical-phone or complex Office-document fidelity.
 
 This is an independent Flutter app using WordCraft, GridCraft, DeckCraft
 and PDFCraft from the ArtCraft organization. It is not the `storytold/artcraft`
-AI image/video application and has no single upstream Git history. The DjVu reader uses matyushkin/djvu-rs. The five
+AI image/video application and has no single upstream Git history. The DjVu reader uses matyushkin/djvu-rs. The Book reader uses SV-stark/ebook-rs with default features disabled. The six
 engine sources and exact pins are listed in `upstream/engines.lock.json`.
 Do not claim affiliation or endorsement. Keep LICENSE, THIRD_PARTY_NOTICES.md and
 all upstream/dependency notices when distributing your work.

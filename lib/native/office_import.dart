@@ -31,7 +31,7 @@ Future<OfficeCopy> prepareOfficeCopy(
   final dot = name.lastIndexOf('.');
   var source = dot < 0 ? kind.extension : name.substring(dot + 1).toLowerCase();
   final target = kind.extension;
-  if (kind == EditorKind.djvu || kind == EditorKind.pdf) {
+  if (kind.reader || kind == EditorKind.pdf) {
     throw ArgumentError.value(kind, 'kind');
   }
   // Some providers drop the original suffix when making the SAF cache copy.

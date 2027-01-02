@@ -9,7 +9,9 @@ LOCK=ROOT/'upstream'/'engines.lock.json'
 STAGED=ROOT/'upstream'/'staged'
 DJVU='djvu-rs'
 DJVU_REPO='https://github.com/matyushkin/djvu-rs.git'
-ENGINES=('wordcraft','gridcraft','deckcraft','pdfcraft',DJVU)
+EBOOK='ebook-rs'
+OWNERS={DJVU:'matyushkin', EBOOK:'SV-stark'}
+ENGINES=('wordcraft','gridcraft','deckcraft','pdfcraft',DJVU,EBOOK)
 
 def version(tag):
     m=re.fullmatch(r'v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)',tag)
@@ -20,7 +22,7 @@ def config():
     x=json.loads(LOCK.read_text(encoding='utf-8'))
     if x.get('schema_version')!=1 or set(x['engines'])!=set(ENGINES):raise ValueError('Invalid lock file')
     for name,item in x['engines'].items():
-        expected = DJVU_REPO if name == DJVU else f'https://github.com/storytold/{name}.git'
+        expected = f"https://github.com/{OWNERS.get(name, 'storytold')}/{name}.git"
         if item['repo'] != expected: raise ValueError('Untrusted repository')
         version(item['tag'])
         if not re.fullmatch('[a-f0-9]{40}',item['commit']):raise ValueError('Invalid SHA-1')
@@ -54,7 +56,7 @@ def remote_commit(repo,tag):
     return sha
 
 def latest(name):
-    owner = 'matyushkin' if name == DJVU else 'storytold'
+    owner = OWNERS.get(name, 'storytold')
     j = _metadata(f'https://api.github.com/repos/{owner}/{name}/releases/latest')
     tag=j['tag_name'];version(tag)
     if j.get('prerelease') or j.get('draft'):raise RuntimeError('Unstable release')
@@ -189,9 +191,9 @@ def check(engine, models=False):
 
 def cargo_valid(folder,tag,name=None):
     item=tomllib.loads((folder/'Cargo.toml').read_text(encoding='utf-8-sig'))
-    if name == DJVU:
+    if name in OWNERS:
         package=item['package']
-        if package['name'] != DJVU: raise RuntimeError('Unexpected DjVu package')
+        if package['name'] != name: raise RuntimeError(f'Unexpected {name} package')
     else:
         package=item['workspace']['package']
     if package['version'] != tag[1:]: raise RuntimeError('Cargo version does not match tag')

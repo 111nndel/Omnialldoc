@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:artofficecraft_mobile/native/book_reader.dart';
 import 'package:artofficecraft_mobile/native/document_backend.dart';
 import 'package:artofficecraft_mobile/native/word_pages.dart';
 import 'package:artofficecraft_mobile/native/native_build_info.dart';
@@ -20,6 +21,24 @@ void check(bool condition, String message) {
 Future<void> main() async {
   final info = await readNativeBuildInfo();
   check(info?['abi'] == 1, 'Native build info/ABI unavailable');
+  {
+    // More than the native session cap to catch leaks across tab switches.
+    final fb2 = utf8.encode('<FictionBook><body><section><title><p>Sea</p></title>'
+        '<p>High tide</p></section></body></FictionBook>');
+    for (var i = 0; i < 5; i++) {
+      final reader = NativeBookReader();
+      try {
+        final book = await reader.open(fb2, 'fb2', 'Sea.fb2');
+        check(book.chapters.single == 'Sea', 'Missing book section');
+        final hit = (await reader.find('TIDE')).single;
+        final blocks = await reader.chapter(hit.chapter);
+        check(blocks[hit.block].value == 'High tide', 'Book navigation failed');
+      } finally {
+        await reader.close();
+      }
+    }
+    stdout.writeln('PASS book worker: reopen, search, paragraph lookup');
+  }
   {
     // Same two-page synthetic scan as the Android import test.
     final source = base64Decode(

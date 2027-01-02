@@ -160,7 +160,7 @@ class OpenFilesButton extends StatelessWidget {
                                       item.name.split('.').last.toLowerCase(),
                                     )
                                     ? null
-                                    : Text(item.kind.format),
+                                    : Text(item.kind.formatFor(item.name)),
                                 onTap: () => Navigator.pop(context, item),
                                 trailing: Row(
                                   mainAxisSize: MainAxisSize.min,

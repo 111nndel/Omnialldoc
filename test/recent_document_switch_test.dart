@@ -86,7 +86,7 @@ void main() {
           EditorKind.word => NativeDocumentKind.word,
           EditorKind.excel => NativeDocumentKind.grid,
           EditorKind.slides => NativeDocumentKind.deck,
-          EditorKind.djvu => throw StateError('Read only'),
+          EditorKind.djvu || EditorKind.book => throw StateError('Read only'),
           EditorKind.pdf => NativeDocumentKind.pdf,
         };
         final backend = FakeDocumentBackend(nativeKind);
@@ -119,7 +119,7 @@ void main() {
             launch: launch,
             onRemember: remember,
           ),
-          EditorKind.djvu => throw StateError('Read only'),
+          EditorKind.djvu || EditorKind.book => throw StateError('Read only'),
           EditorKind.pdf => NativePdfScreen(
             backend: backend,
             renderer: MemoryPdfRenderer(),

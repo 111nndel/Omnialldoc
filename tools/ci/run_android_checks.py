@@ -134,6 +134,7 @@ def integration_check(device, adb, output, *, recognition_only):
     if not recognition_only:
         pins = json.loads((ROOT / 'upstream/engines.lock.json').read_text(encoding='utf-8'))
         flags.append(f"--dart-define=DJVU_PIN={pins['engines']['djvu-rs']['commit']}")
+        flags.append(f"--dart-define=EBOOK_PIN={pins['engines']['ebook-rs']['commit']}")
     directory = output / 'screenshots'
     if directory.exists():
         shutil.rmtree(directory)

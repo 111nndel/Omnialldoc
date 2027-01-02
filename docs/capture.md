@@ -45,7 +45,7 @@ Android updates use the repository ID and verify the APK name, tag, checksum and
 
 ## Updating model assets
 
-Run `python tools/engine_updater.py check --models` to compare all five Rust engines, the hosted model files and the matching RussianDocsOCR port and reference. Review changes in `upstream/reports/latest-check.json`. This command leaves the pins and installed models unchanged.
+Run `python tools/engine_updater.py check --models` to compare all six Rust engines, the hosted model files and the matching RussianDocsOCR port and reference. Review changes in `upstream/reports/latest-check.json`. This command leaves the pins and installed models unchanged.
 
 `assets/offline-models.json` pins the PP-OCR detector, recognizer and alphabet, the RussianDocsOCR Latin recognizer and its configuration, and the GigaAM dictation model and tokens. To update a compatible pack, edit its source, artifact URLs, byte counts, SHA‑256 digests and attribution together. Update paired files together when the new version changes their layout. `python tools/offline_models.py` stages the files before a build. CI checks the exact manifest and the asset bytes inside the APK. The app validates the unpacked files locally before use. New architectures or tensor contracts require an adapter change and a fresh on-device comparison before release.
 

@@ -68,7 +68,9 @@ class AndroidIncomingDocuments implements IncomingDocuments {
         .replaceAll(RegExp(r'[\x00-\x1f\x7f]'), '')
         .trim();
     if (name.length > 255) name = name.substring(0, 255);
-    final extension = name.contains('.')
+    final extension = name.toLowerCase().endsWith('.fb2.zip')
+        ? 'fb2.zip'
+        : name.contains('.')
         ? name.split('.').last.toLowerCase()
         : '';
     final byName = EditorKind.values
@@ -81,6 +83,13 @@ class AndroidIncomingDocuments implements IncomingDocuments {
     if (byName != null &&
         byType != null &&
         byName != byType &&
+        !(byName == EditorKind.book &&
+            extension == 'fb2' &&
+            const {
+              'application/xml',
+              'text/xml',
+              'text/plain',
+            }.contains(type)) &&
         !(type == 'application/json' && extension == 'scjson') &&
         !(type == 'text/plain' &&
             const {'csv', 'tab', 'tsv', 'slk', 'scjson'}.contains(extension))) {
@@ -146,9 +155,12 @@ class AndroidIncomingDocuments implements IncomingDocuments {
         channel.invokeMethod<void>('release', {'path': path});
     try {
       final raw = item['name'] as String? ?? '';
-      final (kind, name) = selected == null
+      final (kind, name) = selected == null || selected == EditorKind.book
           ? identify(raw, item['mime'] as String?)
           : (selected, pickedFilename(raw, selected));
+      if (selected == EditorKind.book && kind != selected) {
+        throw const FormatException('Unsupported book type');
+      }
       final file = File(path);
       final length = await file.length();
       if (kind == EditorKind.djvu &&
@@ -179,7 +191,7 @@ class AndroidIncomingDocuments implements IncomingDocuments {
         name,
         bytes,
         source: item['uri'] as String?,
-        writable: item['writable'] == true && raw == name,
+        writable: !editor.reader && item['writable'] == true && raw == name,
         digest: digest is String && RegExp(r'^[0-9a-f]{64}$').hasMatch(digest)
             ? digest
             : null,
