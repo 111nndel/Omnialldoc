@@ -18,7 +18,7 @@ Open-source Android office suite for documents, spreadsheets, presentations, PDF
 
 | Home | Book | Open files |
 | :---: | :---: | :---: |
-| [<img src="docs/images/home.webp" width="240" alt="Six shortcuts and the file picker on the home screen">](docs/images/home.webp) | [<img src="docs/images/book.webp" width="240" alt="Reading Low Tide in FB2 with section navigation, search and text settings">](docs/images/book.webp) | [<img src="docs/images/open-files.webp" width="240" alt="Five open tabs with a star and a close button on each">](docs/images/open-files.webp) |
+| [<img src="docs/images/home.webp" width="240" alt="Six shortcuts and the file picker on the home screen">](docs/images/home.webp) | [<img src="docs/images/book.webp" width="240" alt="Low Tide in FB2 with the shared Read toolbar">](docs/images/book.webp) | [<img src="docs/images/open-files.webp" width="240" alt="Five open tabs with a star and a close button on each">](docs/images/open-files.webp) |
 | Open a file | Read a book | Switch tabs |
 
 
@@ -33,7 +33,7 @@ The scanner example uses a [U.S. Department of State sample passport](https://tr
 | Presentations · PPTX | Format selected text, edit notes, animate objects and present with transitions. |
 | PDF | Search, annotate, fill forms, add page numbers and watermarks, and recognize multiple scanned pages at once. |
 | DjVu | Create books from photos, read aloud, merge, rotate or extract pages and add searchable text. |
-| Books | Read EPUB, KEPUB, FB2, FB2.ZIP, MOBI, AZW, AZW3, KFX, LIT and CBZ offline. Jump to sections, search text, bookmark paragraphs and adjust type. |
+| Books | Read EPUB, KEPUB, FB2, FB2.ZIP, MOBI, AZW, AZW3, KFX, LIT and CBZ offline. Scroll across sections, bookmark paragraphs and open **Read** for contents, search and text settings. |
 
 **File menu → File information** shows the full name, size and statistics for the open file. **Share a copy** opens the Android share sheet with the current working file and leaves autosave in place.
 

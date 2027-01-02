@@ -258,12 +258,14 @@ class _SearchState extends State<_Search> {
 
 class _Illustration extends StatefulWidget {
   const _Illustration({
+    this.previousHeight,
     required this.reader,
     required this.chapter,
     required this.block,
   });
   final BookReader reader;
   final int chapter, block;
+  final double? previousHeight;
   @override
   State<_Illustration> createState() => _IllustrationState();
 }
@@ -284,9 +286,9 @@ class _IllustrationState extends State<_Illustration> {
       builder: (context, result) {
         if (result.hasError) return unavailable;
         if (!result.hasData) {
-          return const SizedBox(
-            height: 160,
-            child: Center(child: CircularProgressIndicator()),
+          return SizedBox(
+            height: widget.previousHeight ?? 160,
+            child: const Center(child: CircularProgressIndicator()),
           );
         }
         final picture = Image(
@@ -297,6 +299,9 @@ class _IllustrationState extends State<_Illustration> {
             policy: ResizeImagePolicy.fit,
           ),
           fit: BoxFit.contain,
+          frameBuilder: (_, child, frame, _) => frame == null
+              ? SizedBox(height: widget.previousHeight ?? 160)
+              : child,
           semanticLabel: tr(context, 'Изображение'),
           errorBuilder: (_, _, _) => unavailable,
         );

@@ -10,7 +10,7 @@ The bottom panel uses the ordered labels in lib/ui/office_tool_sections.dart. Ea
 | Spreadsheets | Insert → Chart adds bar, area, pie and doughnut charts. Data → Data validation accepts whole numbers, decimals, text length or one list item per line. Tap the arrow beside the formula bar to pick a value. |
 | Presentations | Select text in the input field before opening formatting. Apply or clear the selection style to continue typing. With no selection the whole box changes. Under Animation, choose an entrance and duration for a selected object. |
 | PDF and DjVu | Export → Recognize multiple pages scans up to 16 pages offline, skipping pages with text or no results. Confirm the page list to commit the PDF edit or save a DjVu copy. Cancel to discard the batch. |
-| Book | Tap a section title to browse the contents. Search jumps to a paragraph. Adjust typeface, font size, line spacing and margins. Tap text to hide the controls, or tap a picture to zoom. |
+| Book | Scroll through sections continuously. Expand **Read** to see your position, browse the contents, search or change typeface, size, spacing and margins. Undo and redo apply to reading settings. Tap text to hide the controls or a picture to zoom. CBZ has a page index. |
 | DjVu | Open file → Create DjVu from photos accepts up to 32 images in order. Use the file menu to save the resulting DjVu on your device. Add photo appends pages to a copy. Page range rotates scans without recompressing them. |
 
 The large-book reader indexes standard independent scans by file offset. Shared dictionaries, global metadata, outlines and nonstandard layouts use the full catalog reader.

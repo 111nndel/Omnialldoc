@@ -1,4 +1,5 @@
 import 'package:artofficecraft_mobile/native/book_reader.dart';
+import 'package:artofficecraft_mobile/native/book_screen.dart';
 import 'package:artofficecraft_mobile/native/grid_layout.dart';
 
 import 'grid_layout_fixture.dart';
@@ -513,12 +514,12 @@ void main() {
         await closeDocumentBackend(backend);
       }
     }
+    final story = utf8.encode('<FictionBook><body>'
+        '<section><title><p>First</p></title><p>The tide</p></section>'
+        '<section><title><p>Second</p></title><p>Луна и море</p></section>'
+        '</body></FictionBook>');
     final ebooks = NativeBookReader();
     try {
-      final story = utf8.encode('<FictionBook><body>'
-          '<section><title><p>First</p></title><p>The tide</p></section>'
-          '<section><title><p>Second</p></title><p>Луна и море</p></section>'
-          '</body></FictionBook>');
       final opened = await ebooks.open(story, 'fb2', 'Coast.fb2');
       expect(opened.chapters, ['First','Second']);
       final hit = (await ebooks.find('ЛУНА')).single;
@@ -527,6 +528,24 @@ void main() {
     } finally {
       await ebooks.close();
     }
+    await tester.pumpWidget(MaterialApp(
+      theme: OfficeTheme.build(Brightness.dark),
+      home: BookScreen(launch: EditorLaunch(bytes: story, name: 'Coast.fb2')),
+    ));
+    final nextText = find.text('Луна и море');
+    for (var i = 0; i < 240 && nextText.evaluate().isEmpty; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    expect(find.text('The tide'), findsOneWidget);
+    expect(nextText, findsOneWidget);
+    expect(find.text('Чтение'), findsOneWidget);
+    expect(find.text('Найти в книге'), findsNothing);
+    await tester.tap(find.byKey(const Key('tool-section-caption')));
+    await tester.pumpAndSettle();
+    expect(find.text('1 / 2 · First'), findsOneWidget);
+    expect(find.text('Найти в книге'), findsOneWidget);
+    expect(find.text('Вид текста'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
     // Generated with djvu-rs, two 32x24 pages with a black bar at y=4 and y=12.
     final book = base64Decode(
         'QVQmVEZPUk0AAACSREpWTURJUk0AAAAmgQACAAAAPgAAAG7//8iJKoJGiR7qzgE8LbuAzkny'

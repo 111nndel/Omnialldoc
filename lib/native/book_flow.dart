@@ -55,7 +55,7 @@ class _BookFlow extends StatefulWidget {
   final _BookChapters chapters;
   final int count;
   final ValueChanged<_Place> onVisible;
-  final Widget Function(_Place, BookBlock) render;
+  final Widget Function(_Place, BookBlock, double?) render;
   final VoidCallback onTap;
   @override
   State<_BookFlow> createState() => _BookFlowState();
@@ -64,6 +64,9 @@ class _BookFlow extends StatefulWidget {
 class _BookFlowState extends State<_BookFlow> {
   // Signed row numbers on either side of the jump target, which is row zero.
   final starts = SplayTreeMap<int, int>();
+  // SliverList compensates for size changes above the viewport. Retain four
+  // bytes per row so a placeholder for evicted text has the original height.
+  final heights = <int, Float32List>{};
   late int first = widget.start.chapter, last = widget.start.chapter;
   late int lower = -widget.start.block;
   late int upper;
@@ -76,7 +79,9 @@ class _BookFlowState extends State<_BookFlow> {
   void initState() {
     super.initState();
     starts[lower] = first;
-    upper = lower + widget.chapters.get(first)!.length;
+    final count = widget.chapters.get(first)!.length;
+    heights[first] = Float32List(count);
+    upper = lower + count;
     // Reuse neighbouring rows immediately when the user adjusts a slider.
     for (final step in [-1, 1]) {
       var index = widget.start.chapter;
@@ -91,10 +96,12 @@ class _BookFlowState extends State<_BookFlow> {
 
   void _extend(int chapter, int length) {
     if (chapter < first) {
+      heights[chapter] = Float32List(length);
       lower -= length;
       first = chapter;
       starts[lower] = first;
     } else if (chapter > last) {
+      heights[chapter] = Float32List(length);
       last = chapter;
       starts[upper] = last;
       upper += length;
@@ -136,16 +143,18 @@ class _BookFlowState extends State<_BookFlow> {
     final content = row < lower || row >= upper
         ? null
         : widget.chapters.get(index);
+    final height = heights[index]?[place.block] ?? 0;
+    final previous = height > 0 ? height : null;
     if (content == null) {
       unawaited(_load(index));
-      return const SizedBox(
-        height: 80,
-        child: Center(child: CircularProgressIndicator()),
+      return SizedBox(
+        height: previous ?? 80,
+        child: const Center(child: CircularProgressIndicator()),
       );
     }
     return KeyedSubtree(
       key: keys.putIfAbsent(row, GlobalKey.new),
-      child: widget.render(place, content[place.block]),
+      child: widget.render(place, content[place.block], previous),
     );
   }
 
@@ -164,6 +173,8 @@ class _BookFlowState extends State<_BookFlow> {
         final child =
             entry.value.currentContext?.findRenderObject() as RenderBox?;
         if (child == null || !child.attached || !child.hasSize) continue;
+        final place = _place(entry.key);
+        heights[place.chapter]![place.block] = child.size.height;
         final y = child.localToGlobal(Offset.zero, ancestor: box).dy;
         if (y + child.size.height > 1 &&
             y < box.size.height &&

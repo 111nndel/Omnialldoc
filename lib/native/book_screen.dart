@@ -220,19 +220,23 @@ class _BookScreenState extends State<BookScreen> {
     }
   }
 
-  Widget _block(_Place place, BookBlock item) {
+  Widget _block(_Place place, BookBlock item, double? previous) {
     final colors = DocumentColors.of(context);
     final heading = item.kind == 'heading',
         quote = item.kind == 'quote',
         image = item.kind == 'image';
+    final vertical = heading ? 12.0 : 6.0;
     return Container(
       color: highlighted == place ? colors.highlight : null,
       padding: EdgeInsets.symmetric(
         horizontal: image ? 4 : margin + (quote ? 12 : 0),
-        vertical: heading ? 12 : 6,
+        vertical: vertical,
       ),
       child: image
           ? _Illustration(
+              previousHeight: previous == null
+                  ? null
+                  : (previous - 2 * vertical).clamp(0, double.infinity),
               reader: reader,
               chapter: place.chapter,
               block: place.block,
